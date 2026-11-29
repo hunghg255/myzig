@@ -151,24 +151,46 @@ pub const ImageOptions = struct {
     size: ?types.Size = null,
 };
 
-/// A picture; false (and nothing drawn) if it can't be decoded.
+/// A picture; false (and nothing drawn) if it can't be decoded. Sized
+/// from its header where it has one; a large one decodes on a thread and
+/// shows a faint box until it is in, and one shown small keeps only the
+/// pixels it shows.
 pub fn image(c: *Context, opts: ImageOptions) bool {
-    const k = @import("images.zig").Images.key(opts.key);
-    // Sized from the decoded picture; packed only when it is drawn.
-    const e = c.text.images.info(k, opts.bytes) orelse return false;
+    const images = @import("images.zig");
+    const base = images.Images.key(opts.key);
+    // Its size in pixels: from its header, else decoded now.
+    const dims: images.Dims = images.headerDims(opts.bytes) orelse d: {
+        const e = c.text.images.info(base, opts.bytes) orelse return false;
+        break :d .{ .w = e.width, .h = e.height };
+    };
     const src: ?[4]f32 = if (opts.source) |r| .{ r.x, r.y, r.w, r.h } else null;
-    const w: f32 = (if (opts.source) |r| r.w else @as(f32, @floatFromInt(e.width))) / 2;
-    const h: f32 = (if (opts.source) |r| r.h else @as(f32, @floatFromInt(e.height))) / 2;
+    const w: f32 = (if (opts.source) |r| r.w else @as(f32, @floatFromInt(dims.w))) / 2;
+    const h: f32 = (if (opts.source) |r| r.h else @as(f32, @floatFromInt(dims.h))) / 2;
     const s = @min(1, @min(opts.max_width / @max(w, 1), opts.max_height / @max(h, 1)));
     const size = opts.size orelse types.Size{ .w = @round(w * s), .h = @round(h * s) };
-    const i = c.leaf(.{ .width = .{ .px = size.w }, .height = .{ .px = size.h }, .radius = opts.radius, .corners = opts.corners }, .{ .image = .{ .key = k, .bytes = opts.bytes, .opacity = opts.opacity, .source = src, .pixelated = opts.pixelated } }, null);
+    // A sprite's source is in the sheet's own pixels, and pixel art keeps
+    // its pixels: those are kept whole.
+    const side = if (opts.source != null or opts.pixelated) images.max_side else images.fitSide(@max(size.w, size.h), c.scale);
+    const k = images.sideKey(base, side);
+    var pending = false;
+    switch (c.text.images.lookup(k, opts.bytes, side)) {
+        .failed => return false,
+        .pending => {
+            pending = true;
+            // Drawn once the thread is done.
+            c.frameIn(1.0 / 60.0);
+        },
+        .ready => {},
+    }
+    const i = c.leaf(.{ .width = .{ .px = size.w }, .height = .{ .px = size.h }, .radius = opts.radius, .corners = opts.corners, .background = if (pending) c.theme.text.alpha(0.06) else null }, .{ .image = .{ .key = k, .bytes = opts.bytes, .opacity = opts.opacity, .source = src, .pixelated = opts.pixelated, .side = side } }, null);
     if (opts.label.len > 0) c.describe(c.node(i).id, .{ .role = .image, .label = opts.label });
     return true;
 }
 
-/// A picture's size in pixels, decoded (and kept) by its key; null when
-/// it doesn't decode.
+/// A picture's size in pixels: from its header, else decoded (and kept)
+/// by its key; null when it doesn't decode.
 pub fn imageSize(c: *Context, name: []const u8, bytes: []const u8) ?types.Size {
+    if (@import("images.zig").headerDims(bytes)) |d| return .{ .w = @floatFromInt(d.w), .h = @floatFromInt(d.h) };
     const e = c.text.images.info(@import("images.zig").Images.key(name), bytes) orelse return null;
     return .{ .w = @floatFromInt(e.width), .h = @floatFromInt(e.height) };
 }

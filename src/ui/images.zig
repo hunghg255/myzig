@@ -4,6 +4,12 @@
 //! sample (premultiplied). Made small on the first picture, it doubles
 //! when one doesn't fit, up to `size`; when full, emptied and packed again,
 //! and the frame painted again.
+//!
+//! A large picture decodes on a thread of its own (`lookup`): the frame
+//! that first shows it sizes it from its header and draws it once it is
+//! in, rather than waiting the tenth of a second a screenshot takes. A
+//! picture shown small keeps only the pixels it shows (`fitSide`), so a
+//! thumbnail of a screenshot costs kilobytes, not megabytes.
 const std = @import("std");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
@@ -40,6 +46,60 @@ pub const Decoded = struct {
 
 /// Decoded pictures kept at most (the oldest go first).
 const max_kept_bytes = 64 * 1024 * 1024;
+/// Pictures of at least this many pixels decode on a thread; smaller ones
+/// take a few milliseconds and decode where they are asked for.
+const async_pixels = 512 * 512;
+/// Pictures decoding at once on threads; more wait for one to finish.
+const max_running = 2;
+const threads = !builtin.single_threaded;
+
+/// A picture's size in pixels.
+pub const Dims = struct { w: u32, h: u32 };
+
+/// A picture asked for: decoded, decoding on a thread (its size from its
+/// header), or not a picture.
+pub const Lookup = union(enum) {
+    ready: Decoded,
+    pending: Dims,
+    failed,
+};
+
+/// The longest side kept for a picture shown `longest` points long at
+/// `scale`: a step of 128, 256, 512 or `max_side` pixels, so a window
+/// resized does not decode it again.
+pub fn fitSide(longest: f32, scale: f32) u32 {
+    const px = longest * @max(scale, 2);
+    var side: u32 = 128;
+    while (side < max_side and @as(f32, @floatFromInt(side)) < px) side *= 2;
+    return side;
+}
+
+/// The key of picture `k` kept `side` pixels long at most.
+pub fn sideKey(k: u64, side: u32) u64 {
+    return if (side >= max_side) k else std.hash.Wyhash.hash(side, std.mem.asBytes(&k));
+}
+
+/// A decode on a thread: a copy of the bytes in, the pixels out (in
+/// `std.heap.smp_allocator`, copied to the atlas's allocator when in).
+const Job = struct {
+    key: u64,
+    side: u32,
+    dims: Dims,
+    bytes: []u8,
+    thread: ?std.Thread = null,
+    done: std.atomic.Value(bool) = .init(false),
+    result: ?Decoded = null,
+
+    fn run(j: *Job) void {
+        j.result = load(std.heap.smp_allocator, j.bytes, j.side) catch null;
+        j.done.store(true, .release);
+    }
+
+    fn start(j: *Job) bool {
+        j.thread = std.Thread.spawn(.{ .stack_size = 1 << 20 }, run, .{j}) catch return false;
+        return true;
+    }
+};
 
 /// Where packed pictures go instead of `pixels`: the GPU's texture, so no
 /// copy of the atlas is kept in memory (a window on Metal or Direct3D 11).
@@ -70,8 +130,15 @@ pub const Images = struct {
     generation: u64 = 0,
     /// Emptied during a frame: its earlier pictures must be painted again.
     reset_during_frame: bool = false,
+    /// Decodes on threads, running or waiting.
+    jobs: std.ArrayList(*Job) = .empty,
+    /// Every picture decodes where it is asked for (tests that look at the
+    /// first frame).
+    sync: bool = false,
 
     pub fn deinit(im: *Images) void {
+        for (im.jobs.items) |j| im.dropJob(j);
+        im.jobs.deinit(im.gpa);
         if (im.pixels.len > 0) im.gpa.free(im.pixels);
         im.entries.deinit(im.gpa);
         for (im.decoded.values()) |d| if (d) |x| im.gpa.free(x.bgra);
@@ -82,7 +149,7 @@ pub const Images = struct {
     /// Sizing a picture needs only this: it is packed when drawn.
     pub fn info(im: *Images, k: u64, bytes: []const u8) ?Decoded {
         if (im.decoded.get(k)) |d| return d;
-        const d = load(im.gpa, bytes) catch null;
+        const d = load(im.gpa, bytes, max_side) catch null;
         if (d) |x| im.kept_bytes += x.bgra.len;
         im.decoded.put(im.gpa, k, d) catch {
             if (d) |x| im.gpa.free(x.bgra);
@@ -90,6 +157,106 @@ pub const Images = struct {
         };
         im.evict(k);
         return d;
+    }
+
+    /// The picture `k`, kept `side` pixels long at most (`fitSide`; keyed
+    /// by `sideKey`): decoded, or decoding on a thread when it is large,
+    /// which a frame drawn later finds done. Never waits for a thread.
+    pub fn lookup(im: *Images, k: u64, bytes: []const u8, side: u32) Lookup {
+        im.collect();
+        if (im.decoded.get(k)) |d| return if (d) |x| .{ .ready = x } else .failed;
+        for (im.jobs.items) |j| if (j.key == k) return .{ .pending = j.dims };
+        const dims = headerDims(bytes);
+        if (threads and !im.sync) if (dims) |d| if (@as(u64, d.w) * d.h >= async_pixels) {
+            if (im.startJob(k, bytes, side, d)) return .{ .pending = d };
+        };
+        const got = load(im.gpa, bytes, side) catch null;
+        im.hold(k, got);
+        return if (got) |x| .{ .ready = x } else .failed;
+    }
+
+    /// Whether decodes are under way on threads: frames must come until
+    /// they are in.
+    pub fn decoding(im: *const Images) bool {
+        return im.jobs.items.len > 0;
+    }
+
+    fn hold(im: *Images, k: u64, d: ?Decoded) void {
+        if (d) |x| im.kept_bytes += x.bgra.len;
+        im.decoded.put(im.gpa, k, d) catch {
+            if (d) |x| {
+                im.kept_bytes -= x.bgra.len;
+                im.gpa.free(x.bgra);
+            }
+            return;
+        };
+        im.evict(k);
+    }
+
+    fn startJob(im: *Images, k: u64, bytes: []const u8, side: u32, dims: Dims) bool {
+        const j = im.gpa.create(Job) catch return false;
+        j.* = .{ .key = k, .side = side, .dims = dims, .bytes = im.gpa.dupe(u8, bytes) catch {
+            im.gpa.destroy(j);
+            return false;
+        } };
+        im.jobs.append(im.gpa, j) catch {
+            im.gpa.free(j.bytes);
+            im.gpa.destroy(j);
+            return false;
+        };
+        if (im.running() < max_running) {
+            if (!j.start()) j.done.store(true, .release);
+        }
+        return true;
+    }
+
+    fn running(im: *const Images) usize {
+        var n: usize = 0;
+        for (im.jobs.items) |j| if (j.thread != null and !j.done.load(.acquire)) {
+            n += 1;
+        };
+        return n;
+    }
+
+    /// Takes in the decodes that are done, and starts those waiting.
+    fn collect(im: *Images) void {
+        if (im.jobs.items.len == 0) return;
+        var i: usize = 0;
+        while (i < im.jobs.items.len) {
+            const j = im.jobs.items[i];
+            if (!j.done.load(.acquire)) {
+                i += 1;
+                continue;
+            }
+            _ = im.jobs.orderedRemove(i);
+            if (j.thread) |t| t.join();
+            j.thread = null;
+            var d: ?Decoded = null;
+            if (j.result) |r| {
+                if (im.gpa.dupe(u8, r.bgra)) |px| {
+                    d = r;
+                    d.?.bgra = px;
+                } else |_| {}
+                std.heap.smp_allocator.free(r.bgra);
+                j.result = null;
+            }
+            // Another decode of it may have been kept meanwhile.
+            if (!im.decoded.contains(j.key)) im.hold(j.key, d) else if (d) |x| im.gpa.free(x.bgra);
+            im.dropJob(j);
+        }
+        for (im.jobs.items) |j| {
+            if (im.running() >= max_running) break;
+            if (j.thread == null and !j.done.load(.acquire)) {
+                if (!j.start()) j.done.store(true, .release);
+            }
+        }
+    }
+
+    fn dropJob(im: *Images, j: *Job) void {
+        if (j.thread) |t| t.join();
+        if (j.result) |r| std.heap.smp_allocator.free(r.bgra);
+        im.gpa.free(j.bytes);
+        im.gpa.destroy(j);
     }
 
     /// Over budget: the oldest go (not `keep`); they decode again if they
@@ -246,6 +413,19 @@ pub const Images = struct {
         return e;
     }
 
+    /// The picture `k` (`sideKey`) in the atlas, as `get`, but kept `side`
+    /// pixels long and never waiting for a thread: null while it decodes.
+    pub fn getFit(im: *Images, k: u64, bytes: []const u8, side: u32) ?Entry {
+        if (im.entries.get(k)) |e| return e;
+        const d = switch (im.lookup(k, bytes, side)) {
+            .ready => |x| x,
+            .pending, .failed => return null,
+        };
+        const e = im.pack(d) catch return null;
+        im.entries.put(im.gpa, k, e) catch {};
+        return e;
+    }
+
     fn pack(im: *Images, d: Decoded) !Entry {
         if (im.side == 0) im.side = initial_side;
         if (im.pixels.len == 0 and im.sink == null) {
@@ -294,14 +474,51 @@ pub const Images = struct {
 
 const Raw = struct { width: u32, height: u32, bgra: []u8 };
 
-/// Decodes and scales a picture to keep.
-fn load(gpa: std.mem.Allocator, bytes: []const u8) !Decoded {
+/// A picture's size from its header (PNG, JPEG, GIF, BMP), without
+/// decoding it; null for other formats or a header that makes no sense.
+pub fn headerDims(b: []const u8) ?Dims {
+    if (b.len >= 24 and std.mem.eql(u8, b[0..8], "\x89PNG\r\n\x1a\n") and std.mem.eql(u8, b[12..16], "IHDR"))
+        return sane(std.mem.readInt(u32, b[16..20], .big), std.mem.readInt(u32, b[20..24], .big));
+    if (b.len >= 10 and std.mem.eql(u8, b[0..4], "GIF8"))
+        return sane(std.mem.readInt(u16, b[6..8], .little), std.mem.readInt(u16, b[8..10], .little));
+    if (b.len >= 26 and b[0] == 'B' and b[1] == 'M')
+        return sane(@abs(std.mem.readInt(i32, b[18..22], .little)), @abs(std.mem.readInt(i32, b[22..26], .little)));
+    if (b.len >= 4 and b[0] == 0xFF and b[1] == 0xD8) {
+        var i: usize = 2;
+        while (i + 9 < b.len) {
+            if (b[i] != 0xFF) return null;
+            const m = b[i + 1];
+            if (m == 0xFF) {
+                i += 1;
+                continue;
+            }
+            if (m == 0xD8 or m == 0x01 or (m >= 0xD0 and m <= 0xD7)) {
+                i += 2;
+                continue;
+            }
+            const len = std.mem.readInt(u16, b[i + 2 ..][0..2], .big);
+            // A start of frame (not DHT, JPG or DAC): its height, then width.
+            if (m >= 0xC0 and m <= 0xCF and m != 0xC4 and m != 0xC8 and m != 0xCC)
+                return sane(std.mem.readInt(u16, b[i + 7 ..][0..2], .big), std.mem.readInt(u16, b[i + 5 ..][0..2], .big));
+            i += 2 + len;
+        }
+    }
+    return null;
+}
+
+fn sane(w: u32, h: u32) ?Dims {
+    if (w == 0 or h == 0 or w > 1 << 15 or h > 1 << 15) return null;
+    return .{ .w = w, .h = h };
+}
+
+/// Decodes and scales a picture to keep, `side` pixels long at most.
+fn load(gpa: std.mem.Allocator, bytes: []const u8, side: u32) !Decoded {
     if (!portable) {
-        const f = try imageio.decodeFit(gpa, bytes, max_side);
+        const f = try imageio.decodeFit(gpa, bytes, side);
         return .{ .width = f.width, .height = f.height, .w = f.w, .h = f.h, .bgra = f.bgra };
     }
     const d = try decode(gpa, bytes);
-    const scaled = fit(gpa, d.bgra, d.width, d.height) catch |e| {
+    const scaled = fit(gpa, d.bgra, d.width, d.height, side) catch |e| {
         gpa.free(d.bgra);
         return e;
     };
@@ -314,25 +531,25 @@ fn decode(gpa: std.mem.Allocator, bytes: []const u8) !Raw {
         const d = try imageio.decode(gpa, bytes);
         return .{ .width = d.width, .height = d.height, .bgra = d.bgra };
     }
-    const d = png_decode.decode(gpa, bytes) catch |err| {
-        // On Windows, what the system decodes: JPEG, GIF, BMP, WebP...
-        if (builtin.os.tag == .windows and !build_options.portable) {
-            const w = @import("../windows/wic.zig").decode(gpa, bytes) catch return err;
+    // On Windows, the system's decoder first: PNG the same to the pixel,
+    // eight times faster than myzig's; JPEG, GIF, BMP, WebP besides.
+    if (builtin.os.tag == .windows and !build_options.portable) {
+        if (@import("../windows/wic.zig").decode(gpa, bytes)) |w| {
             return .{ .width = w.width, .height = w.height, .bgra = w.bgra };
-        }
-        return err;
-    };
+        } else |_| {}
+    }
+    const d = try png_decode.decode(gpa, bytes);
     return .{ .width = d.width, .height = d.height, .bgra = d.bgra };
 }
 
 const Scaled = struct { w: u32, h: u32, bgra: []u8 };
 
-/// The picture within `max_side`, averaging the pixels each new one covers.
-fn fit(gpa: std.mem.Allocator, bgra: []u8, w: u32, h: u32) !Scaled {
+/// The picture within `side`, averaging the pixels each new one covers.
+fn fit(gpa: std.mem.Allocator, bgra: []u8, w: u32, h: u32, side: u32) !Scaled {
     const longest = @max(w, h);
-    if (longest <= max_side) return .{ .w = w, .h = h, .bgra = bgra };
-    const nw = @max(1, w * max_side / longest);
-    const nh = @max(1, h * max_side / longest);
+    if (longest <= side) return .{ .w = w, .h = h, .bgra = bgra };
+    const nw = @max(1, w * side / longest);
+    const nh = @max(1, h * side / longest);
     const out = try gpa.alloc(u8, nw * nh * 4);
     for (0..nh) |y| {
         const sy0 = y * h / nh;
@@ -398,7 +615,7 @@ test "pictures pack, scale down and come back by key" {
     const big = try gpa.alloc(u8, 2048 * 2 * 4);
     defer gpa.free(big);
     @memset(big, 200);
-    const s = try fit(gpa, big, 2048, 2);
+    const s = try fit(gpa, big, 2048, 2, max_side);
     defer gpa.free(s.bgra);
     try std.testing.expectEqual(@as(u32, 1024), s.w);
     try std.testing.expectEqual(@as(u32, 1), s.h);
@@ -475,4 +692,58 @@ test "pictures go to a sink and come back to memory where they were" {
     try std.testing.expectEqual(im.side, tex.side);
     im.useCpu();
     try std.testing.expectEqualSlices(u8, tex.px, im.pixels);
+}
+
+test "a picture's size comes from its header" {
+    const gpa = std.testing.allocator;
+    var px: [3 * 2 * 4]u8 = @splat(0);
+    const png = try @import("png.zig").encode(gpa, .{ .bytes = &px, .width = 3, .height = 2 });
+    defer gpa.free(png);
+    try std.testing.expectEqual(Dims{ .w = 3, .h = 2 }, headerDims(png).?);
+    // A JPEG: SOI, an APP0 segment, then a baseline start of frame.
+    const jpeg = [_]u8{ 0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 11, 8, 0x01, 0xE0, 0x02, 0x80, 3, 0, 0, 0 };
+    try std.testing.expectEqual(Dims{ .w = 640, .h = 480 }, headerDims(&jpeg).?);
+    const gif = "GIF89a\x10\x00\x20\x00";
+    try std.testing.expectEqual(Dims{ .w = 16, .h = 32 }, headerDims(gif).?);
+    try std.testing.expect(headerDims("not a picture") == null);
+}
+
+test "a large picture decodes on a thread, a small one at once, each as small as it is shown" {
+    const gpa = std.testing.allocator;
+    var im: Images = .{ .gpa = gpa };
+    defer im.deinit();
+    const big = try gpa.alloc(u8, 800 * 600 * 4);
+    defer gpa.free(big);
+    @memset(big, 0x80);
+    const png = try @import("png.zig").encode(gpa, .{ .bytes = big, .width = 800, .height = 600 });
+    defer gpa.free(png);
+    // Shown 96 points wide: 256 pixels kept at most.
+    const side = fitSide(96, 1.25);
+    try std.testing.expectEqual(@as(u32, 256), side);
+    const k = sideKey(Images.key("shot"), side);
+    try std.testing.expect(k != Images.key("shot"));
+    const first = im.lookup(k, png, side);
+    try std.testing.expectEqual(Dims{ .w = 800, .h = 600 }, first.pending);
+    try std.testing.expect(im.decoding());
+    try std.testing.expect(im.getFit(k, png, side) == null);
+    var tries: usize = 0;
+    const d = while (tries < 2000) : (tries += 1) {
+        switch (im.lookup(k, png, side)) {
+            .ready => |x| break x,
+            .pending => std.Io.sleep(std.testing.io, .fromMilliseconds(1), .awake) catch {},
+            .failed => return error.TestUnexpectedResult,
+        }
+    } else return error.TestUnexpectedResult;
+    try std.testing.expect(!im.decoding());
+    try std.testing.expectEqual(@as(u32, 800), d.width);
+    try std.testing.expectEqual(@as(u32, 256), d.w);
+    try std.testing.expectEqual(@as(u32, 192), d.h);
+    try std.testing.expect(im.getFit(k, png, side) != null);
+    // Small: decoded where it is asked for.
+    var px = [_]u8{ 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255 };
+    const small = try @import("png.zig").encode(gpa, .{ .bytes = &px, .width = 2, .height = 2 });
+    defer gpa.free(small);
+    try std.testing.expect(im.lookup(Images.key("dot"), small, 128) == .ready);
+    // Gone while decoding: freed with the atlas.
+    _ = im.lookup(sideKey(Images.key("again"), 512), png, 512);
 }

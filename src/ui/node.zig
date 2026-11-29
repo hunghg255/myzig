@@ -22,6 +22,9 @@ pub const Content = union(enum) {
         source: ?[4]f32 = null,
         /// Sampled from the nearest texel (pixel art) rather than smoothed.
         pixelated: bool = false,
+        /// The longest side kept, in pixels (`images.fitSide`), decoded on
+        /// a thread when large; 0: as large as pictures are kept, at once.
+        side: u32 = 0,
     };
 
     pub const Icon = struct {

@@ -127,7 +127,7 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
                     .clip = clip4,
                 });
             },
-            .image => |im| if (c.text.images.get(im.key, im.bytes)) |e| push(c, out, .{
+            .image => |im| if (if (im.side == 0) c.text.images.get(im.key, im.bytes) else c.text.images.getFit(im.key, im.bytes, im.side)) |e| push(c, out, .{
                 // A picture (an SVG, a canvas) is drawn at the window's
                 // pixels: on the pixel grid, at its pixel size, or it blurs
                 // (at 125%, between pixels).

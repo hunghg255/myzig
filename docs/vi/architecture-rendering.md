@@ -277,7 +277,7 @@ Cả hai có cùng giao diện: font, layout đã shape và xuống dòng đư�
 - Chúng được xếp theo kiểu shelf packing.
 - Atlas đầy thì lớn lên, rồi reset, và frame được paint lại.
 
-Ảnh (`ui.image`) được giải mã một lần: ImageIO trên macOS, `png_decode.zig` ở nơi khác. Chúng được thu nhỏ để không vượt cạnh của atlas và xếp vào một atlas BGRA (`images.zig`). Atlas đầy thì được làm rỗng và xếp lại.
+Ảnh (`ui.image`) được giải mã một lần: ImageIO trên macOS, Windows Imaging Component rồi tới `png_decode.zig` trên Windows, `png_decode.zig` ở nơi khác. Ảnh từ 512×512 pixel trở lên được giải mã ở một luồng riêng, trên bản sao của dữ liệu; các frame tiếp tục được yêu cầu cho tới khi giải mã xong. Mỗi ảnh được thu nhỏ theo cạnh nó được hiển thị (`fitSide`: 128 tới 1024 pixel), giữ dưới một key riêng cho cạnh đó (`sideKey`), và xếp vào một atlas BGRA (`images.zig`). Atlas đầy thì được làm rỗng và xếp lại.
 
 <a id="surfaces"></a>
 

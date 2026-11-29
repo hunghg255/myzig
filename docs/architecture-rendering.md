@@ -397,10 +397,13 @@ across frames, carets, and the glyph atlas.
 - They are shelf packed.
 - An atlas grows when full, then resets, and the frame is painted again.
 
-Pictures (`ui.image`) are decoded once: ImageIO on macOS,
-`png_decode.zig` elsewhere. They are scaled to at most the atlas's side
-and packed into one BGRA atlas (`images.zig`). It is emptied and packed
-again when full.
+Pictures (`ui.image`) are decoded once: ImageIO on macOS, the Windows
+Imaging Component then `png_decode.zig` on Windows, `png_decode.zig`
+elsewhere. Those of 512×512 pixels or more decode on a thread, on a copy
+of their bytes; frames ask for more until they are in. Each is scaled
+to the side it is shown at (`fitSide`: 128 to 1024 pixels), kept under
+a key for that side (`sideKey`), and packed into one BGRA atlas
+(`images.zig`). It is emptied and packed again when full.
 
 ## Surfaces
 

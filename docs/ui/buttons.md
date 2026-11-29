@@ -168,21 +168,27 @@ false, drawing nothing, if they cannot be decoded.
 - A picture keeps its proportions. It is shown at half its pixel size
   (its pixels are taken as 2× ones), never larger, within the maximum
   room.
-- It is decoded once per key, scaled to at most 1024 pixels on its
-  longest side, and packed into one image atlas the renderers sample.
+- It is decoded once per key and packed into one image atlas the
+  renderers sample. It keeps only the pixels it is shown at: 128, 256,
+  512 or at most 1024 on its longest side, by its size and the window's
+  scale. A thumbnail of a screenshot costs kilobytes, not megabytes.
+- A picture of 512×512 pixels or more decodes on a thread. It is sized
+  from its header (PNG, JPEG, GIF, BMP) and shows a faint box for the
+  frame or two until it is in. Smaller ones decode at once.
 - A new picture under a key already used shows the old one. Give a
   changed picture a new key.
-- `ui.imageSize(c, key, bytes)` is its size in pixels as decoded, null
-  when it doesn't decode. Use it to size the picture with `size`
+- `ui.imageSize(c, key, bytes)` is its size in pixels, read from its
+  header or decoded, null when it doesn't decode. Use it to size the picture with `size`
   yourself, as a viewer that zooms and pans does.
 
 <details>
 <summary>Which formats decode</summary>
 
 - macOS: ImageIO, which reads PNG, JPEG, HEIC and more.
+- Windows: the Windows Imaging Component first (PNG, JPEG, GIF, BMP,
+  TIFF, ICO, WebP), about eight times faster than myzig's PNG decoder,
+  then myzig's PNG decoder.
 - Elsewhere: myzig's PNG decoder.
-- Windows also uses the Windows Imaging Component for the rest: JPEG,
-  GIF, BMP, TIFF, ICO, WebP.
 
 </details>
 

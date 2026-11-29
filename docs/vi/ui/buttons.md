@@ -142,16 +142,17 @@ _ = ui.image(c, .{ .key = "logo", .bytes = logo, .max_width = 120, .label = "myz
 **Hành vi**
 
 - Ảnh giữ nguyên tỉ lệ. Nó hiển thị bằng nửa kích thước pixel (pixel được coi là pixel 2×), không bao giờ lớn hơn, trong khoảng trống tối đa.
-- Ảnh được giải mã một lần cho mỗi key, thu nhỏ để cạnh dài nhất tối đa 1024 pixel, rồi xếp vào một atlas ảnh duy nhất mà các renderer lấy mẫu.
+- Ảnh được giải mã một lần cho mỗi key rồi xếp vào một atlas ảnh duy nhất mà các renderer lấy mẫu. Ảnh chỉ giữ số pixel cần để hiển thị: cạnh dài nhất 128, 256, 512 hoặc tối đa 1024 pixel, tùy kích thước hiển thị và tỉ lệ của cửa sổ. Thumbnail của một ảnh chụp màn hình chỉ tốn vài KB thay vì vài MB.
+- Ảnh từ 512×512 pixel trở lên được giải mã ở một luồng riêng. Kích thước lấy từ header (PNG, JPEG, GIF, BMP), và trong một hai frame đầu ảnh hiện thành một ô mờ cho tới khi giải mã xong. Ảnh nhỏ hơn được giải mã ngay.
 - Ảnh mới dưới một key đã dùng vẫn hiện ảnh cũ. Ảnh thay đổi thì hãy cho nó key mới.
-- `ui.imageSize(c, key, bytes)` là kích thước pixel sau khi giải mã, null nếu không giải mã được. Dùng nó để tự đặt `size` cho ảnh, như một trình xem ảnh có zoom và kéo.
+- `ui.imageSize(c, key, bytes)` là kích thước pixel, đọc từ header hoặc sau khi giải mã, null nếu không giải mã được. Dùng nó để tự đặt `size` cho ảnh, như một trình xem ảnh có zoom và kéo.
 
 <details>
 <summary>Định dạng nào giải mã được</summary>
 
 - macOS: ImageIO, đọc được PNG, JPEG, HEIC và nhiều định dạng khác.
+- Windows: Windows Imaging Component trước (PNG, JPEG, GIF, BMP, TIFF, ICO, WebP), nhanh hơn bộ giải mã PNG của myzig khoảng tám lần, rồi mới tới bộ giải mã PNG của myzig.
 - Nơi khác: bộ giải mã PNG của myzig.
-- Windows còn dùng Windows Imaging Component cho các định dạng còn lại: JPEG, GIF, BMP, TIFF, ICO, WebP.
 
 </details>
 

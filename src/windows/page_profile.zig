@@ -67,3 +67,25 @@ test "a forced appearance is WebView2's preferred color scheme" {
     try std.testing.expectEqual(@as(i32, 0), colorScheme(.system));
     try std.testing.expectEqual(@as(i32, 2), colorScheme(.dark));
 }
+
+// ICoreWebView2Environment10: controllers of a named profile.
+const iid_env10 = com.GUID.parse("ee0eb9df-6f12-46ce-b53f-3f47b9c928e0");
+const env_create_controller = 3;
+const env10_create_options = 20;
+const env10_create_with_options = 21;
+const opts_put_profile_name = 4;
+const w = @import("win32.zig");
+
+/// Creates a page's controller in the profile `name` (`PageOptions.profile`;
+/// null, or a runtime before 1.0.1185: the default one).
+pub fn createController(env: com.Object, hwnd: w.HWND, name: ?[*:0]const u16, handler: com.Object) com.HRESULT {
+    const n = name orelse return com.call(env, env_create_controller, .{ hwnd, handler });
+    const env10 = com.query(env, &iid_env10) orelse return com.call(env, env_create_controller, .{ hwnd, handler });
+    defer com.release(env10);
+    var options: ?com.Object = null;
+    if (com.failed(com.call(env10, env10_create_options, .{&options})) or options == null)
+        return com.call(env, env_create_controller, .{ hwnd, handler });
+    defer com.release(options);
+    _ = com.call(options.?, opts_put_profile_name, .{n});
+    return com.call(env10, env10_create_with_options, .{ hwnd, options.?, handler });
+}

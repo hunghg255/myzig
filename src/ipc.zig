@@ -22,7 +22,75 @@ pub const Call = struct {
     window: *Window,
     /// The page that called: the window's, or a web view's in its native UI.
     page: ?*anyopaque = null,
+    /// The call's id in the page, and the document it came from.
+    id: u64 = 0,
+    generation: u32 = 0,
+    /// Set by `later`: the method answers through the `Reply` it took.
+    deferred: bool = false,
+
+    /// Answers the call later, as `ipcMain.handle` returning a promise:
+    /// the page's promise waits until `resolve` or `reject` of the reply
+    /// this returns, from the main thread, on a later turn of the loop.
+    /// What the method returns is then ignored. A reply to a document the
+    /// page has left, or to a window that closed, is dropped.
+    pub fn later(call: *Call) Reply {
+        call.deferred = true;
+        return .{ .window = call.window, .page = call.page, .id = call.id, .generation = call.generation };
+    }
 };
+
+/// A call answered later (`Call.later`). Small: keep it by value. Main
+/// thread only; answer it once.
+pub const Reply = struct {
+    window: *Window,
+    page: ?*anyopaque,
+    id: u64,
+    generation: u32,
+
+    /// Resolves the page's promise with `value`, written as JSON.
+    pub fn resolve(r: Reply, value: anytype) void {
+        r.send(true, value, "");
+    }
+
+    /// Rejects the page's promise with an `Error` of `message`.
+    pub fn reject(r: Reply, message: []const u8) void {
+        r.send(false, {}, message);
+    }
+
+    /// Whether the document that called is still there to answer.
+    pub fn pending(r: Reply) bool {
+        return r.target() != null;
+    }
+
+    fn target(r: Reply) ?PagePtr {
+        const p = r.page orelse return null;
+        for (r.window.app.windows.items) |w| if (w == r.window) {
+            const page: PagePtr = @ptrCast(@alignCast(p));
+            if (w.page != page and std.mem.indexOfScalar(PagePtr, w.web_views.items, page) == null) return null;
+            return if (page.core.generation == r.generation) page else null;
+        };
+        return null;
+    }
+
+    fn send(r: Reply, ok: bool, value: anytype, message: []const u8) void {
+        const page = r.target() orelse return;
+        const gpa = r.window.app.gpa;
+        var aw: std.Io.Writer.Allocating = .init(gpa);
+        defer aw.deinit();
+        aw.writer.print("{{\"t\":\"reply\",\"id\":{d},", .{r.id}) catch return;
+        if (ok) {
+            aw.writer.writeAll("\"ok\":true,\"v\":") catch return;
+            writeJson(value, &aw.writer) catch return;
+        } else {
+            aw.writer.writeAll("\"ok\":false,\"e\":") catch return;
+            std.json.Stringify.encodeJsonString(message, .{}, &aw.writer) catch return;
+        }
+        aw.writer.writeByte('}') catch return;
+        page.enqueue(aw.written(), false);
+    }
+};
+
+const PagePtr = @typeInfo(@FieldType(Window, "page")).optional.child;
 
 pub const Service = struct {
     name: []const u8,
@@ -157,9 +225,12 @@ pub fn handleMessage(window: *Window, page: anytype, body_in: []const u8) void {
         var aw: std.Io.Writer.Allocating = .init(a);
         aw.writer.print("{{\"t\":\"reply\",\"id\":{d},", .{id}) catch return;
         const mark = aw.written().len;
-        const result = if (pageTrusted(page, a)) callMethod(app, window, page, a, env.m, env.a, &aw.writer) else error.Untrusted;
+        var call: Call = .{ .arena = a, .window = window, .page = page, .id = id, .generation = page.core.generation };
+        const result = if (pageTrusted(page, a)) callMethod(app, &call, a, env.m, env.a, &aw.writer) else error.Untrusted;
         // The method may have closed the window: its page is gone.
         if (!stillOpen(app, window, page)) return;
+        // It answers later (`Call.later`), unless it failed first.
+        if (call.deferred) if (result) |_| return else |_| {};
         result catch |err| {
             aw.shrinkRetainingCapacity(mark);
             aw.writer.writeAll("\"ok\":false,\"e\":") catch return;
@@ -223,12 +294,12 @@ fn pageTrusted(page: anytype, a: std.mem.Allocator) bool {
     return page.core.isTrusted(url);
 }
 
-fn callMethod(app: *App, window: *Window, page: anytype, arena: std.mem.Allocator, method: []const u8, args: []const std.json.Value, out: *std.Io.Writer) !void {
+fn callMethod(app: *App, call: *Call, arena: std.mem.Allocator, method: []const u8, args: []const std.json.Value, out: *std.Io.Writer) !void {
+    _ = arena;
     const dot = std.mem.indexOfScalar(u8, method, '.') orelse return error.UnknownMethod;
     const svc = app.bindings.services.get(method[0..dot]) orelse return error.UnknownService;
     try out.writeAll("\"ok\":true,\"v\":");
-    var call: Call = .{ .arena = arena, .window = window, .page = page };
-    try svc.dispatch(svc.ctx, &call, method[dot + 1 ..], args, out);
+    try svc.dispatch(svc.ctx, call, method[dot + 1 ..], args, out);
 }
 
 /// Whether `window` still shows `page`, after app code that may close it.

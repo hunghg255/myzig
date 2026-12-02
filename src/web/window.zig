@@ -117,6 +117,11 @@ pub const Window = struct {
         self.full_screen = on;
     }
 
+    /// Shows the window; the focus goes to it here (Windows' alone keeps it where it was).
+    pub fn showInactive(self: *Window) void {
+        self.show();
+    }
+
     pub fn show(self: *Window) void {
         self.visible = true;
     }

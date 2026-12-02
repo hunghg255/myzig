@@ -307,6 +307,11 @@ pub const Window = struct {
         if (on) gtk.api.gtk_window_fullscreen(win) else gtk.api.gtk_window_unfullscreen(win);
     }
 
+    /// Shows the window; the focus goes to it here (Windows' alone keeps it where it was).
+    pub fn showInactive(self: *Window) void {
+        self.show();
+    }
+
     pub fn show(self: *Window) void {
         const win = self.gtkwindow orelse return;
         if (self.flyout != null) events.placeFlyout(self);

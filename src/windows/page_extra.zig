@@ -44,6 +44,8 @@ pub const Op = struct {
         pdf: types.PdfCallback,
         cookies: types.CookiesCallback,
         settle: Settle,
+        print: types.PrintCallback,
+        devtools: types.DevToolsCallback,
     };
 
     pub fn create(page: *Page, data: Data) ?*Op {
@@ -198,6 +200,8 @@ pub fn abandon(page: *Page) void {
             .pdf => |cb| cb.func(cb.ctx, null, "the page closed"),
             .cookies => |cb| cb.func(cb.ctx, null, "the page closed"),
             .settle => |s| s.cb.func(s.cb.ctx, "the page closed"),
+            .print => |cb| cb.func(cb.ctx, .failed),
+            .devtools => |cb| cb.func(cb.ctx, .{ .err = "the page closed" }),
             .download => {},
         }
     }
@@ -224,15 +228,17 @@ pub fn printToPdf(page: *Page, o: types.PdfOptions, cb: types.PdfCallback) void 
     if (com.failed(hr)) failOp(op, "Page.printToPDF failed");
 }
 
-fn devtools(wv: com.Object, method: [*:0]const u16, params: [*:0]const u16, handler: com.Object) com.HRESULT {
+pub fn devtools(wv: com.Object, method: [*:0]const u16, params: [*:0]const u16, handler: com.Object) com.HRESULT {
     return com.call(wv, wv_call_dev_tools, .{ method, params, handler });
 }
 
-fn failOp(op: *Op, why: []const u8) void {
+pub fn failOp(op: *Op, why: []const u8) void {
     if (op.page != null) switch (op.data) {
         .pdf => |cb| cb.func(cb.ctx, null, why),
         .cookies => |cb| cb.func(cb.ctx, null, why),
         .settle => |s| s.cb.func(s.cb.ctx, why),
+        .print => |cb| cb.func(cb.ctx, .failed),
+        .devtools => |cb| cb.func(cb.ctx, .{ .err = why }),
         .download => {},
     };
     op.finish();

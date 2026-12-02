@@ -278,6 +278,11 @@ pub const Window = struct {
         if (on != self.isFullScreen()) objc.msg(void, self.nswindow, "toggleFullScreen:", .{@as(?objc.Object, null)});
     }
 
+    /// Shows the window; the focus goes to it here (Windows' alone keeps it where it was).
+    pub fn showInactive(self: *Window) void {
+        self.show();
+    }
+
     pub fn show(self: *Window) void {
         if (self.popover != null) return events.showPopover(self);
         if (self.flyout) |f| {

@@ -37,6 +37,12 @@ pub const MessageOptions = struct {
     buttons: []const []const u8 = &.{},
     /// A checkbox under the detail ("Don't ask again"), off when empty.
     checkbox: []const u8 = "",
+    /// The button Enter presses (an index of `buttons`); Escape presses the last.
+    default: usize = 0,
+    /// The dialog window's own title (Windows, Linux); the app's name when empty.
+    caption: []const u8 = "",
+    /// The `*myzig.Window` it is modal to, shown over it (Windows); null: the app's.
+    owner: ?*anyopaque = null,
 };
 
 pub const MessageResult = struct {

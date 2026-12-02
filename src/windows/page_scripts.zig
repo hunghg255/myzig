@@ -23,7 +23,8 @@ pub fn add(page: *Page, source: []const u8, all_frames: bool) void {
     defer page.gpa.free(wrapped);
     const script = com.wide(page.gpa, wrapped) catch return;
     defer page.gpa.free(script);
-    _ = com.withHandler(page, added, addCall, .{ wv, script.ptr });
+    page.scripts_pending += 1;
+    if (com.failed(com.withHandler(page, added, addCall, .{ wv, script.ptr }))) page.scripts_pending -= 1;
 }
 
 fn addCall(wv: com.Object, script: [*:0]const u16, handler: com.Object) com.HRESULT {
@@ -33,6 +34,9 @@ fn addCall(wv: com.Object, script: [*:0]const u16, handler: com.Object) com.HRES
 /// WebView2 tells the id of a script it added.
 fn added(ctx: ?*anyopaque, hr: usize, id: usize) void {
     const page = Page.alive(ctx) orelse return;
+    page.scripts_pending -|= 1;
+    // A window.open's page waits for its scripts (page_opener.zig).
+    defer if (page.adoption != null) @import("page_opener.zig").attachWhenReady(page);
     if (com.failed(@bitCast(@as(u32, @truncate(hr)))) or id == 0) return;
     const p: [*:0]const u16 = @ptrFromInt(id);
     const span = std.mem.span(p);

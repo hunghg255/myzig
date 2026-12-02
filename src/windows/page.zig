@@ -21,6 +21,9 @@ const memory = @import("page_memory.zig");
 const Window = @import("window.zig").Window;
 
 const scripts = @import("page_scripts.zig");
+const opener = @import("page_opener.zig");
+const native = @import("page_native.zig");
+const profiles = @import("page_profile.zig");
 const embed_mod = @import("page_embed.zig");
 pub const origin = "http://myzig.localhost";
 
@@ -32,7 +35,6 @@ pub const WM_FLUSH = w.WM_APP + 1;
 
 // Vtable indices, from WebView2.h (each interface extends the previous
 // version, so they stay valid for newer runtimes).
-const env_create_controller = 3;
 const ctl_put_bounds = 6;
 const ctl_get_zoom = 7;
 const ctl_put_zoom = 8;
@@ -108,6 +110,10 @@ pub const Page = struct {
     waiting: bool = false,
     /// Set for a page inside native UI (`ui.webView`): where it goes.
     embed: ?*embed_mod.Embed = null,
+    /// The `window.open` it answers, until its web view is made and its scripts are in.
+    adoption: ?*opener.Adoption = null,
+    /// Scripts WebView2 has not confirmed yet (`page_scripts.added`).
+    scripts_pending: u32 = 0,
 
     pub fn create(window: *Window, options: window_types.PageOptions) !*Page {
         return open(window, options, null);
@@ -120,7 +126,7 @@ pub const Page = struct {
         const self = try gpa.create(Page);
         self.* = .{ .window = window, .gpa = gpa, .options = options, .core = .init(gpa, window, window.app, options), .embed = embed };
         live.append(std.heap.page_allocator, self) catch {};
-        self.load(options.url);
+        if (options.opener) |o| self.adoption = opener.take(o) else self.load(options.url);
         self.waiting = true;
         webview2.environment.get(window.app.environ, profile, window.app.options.secure_origins, .{ .ctx = self, .func = envReady });
         return self;
@@ -140,6 +146,8 @@ pub const Page = struct {
         };
         scheme.abandon(self);
         extra.abandon(self);
+        if (self.adoption) |a| opener.abandon(a);
+        self.adoption = null;
         const host = if (self.embed) |e| embed_mod.drop(self, e) else null;
         if (self.controller != null or host != null) {
             // Not from inside a handler of WebView2 (a completion may close
@@ -176,15 +184,13 @@ pub const Page = struct {
             self.waiting = false;
             return;
         };
-        const hr = com.withHandler(self, controllerReady, createController, .{ e, hwnd });
+        const name = if (self.options.profile) |p| com.wide(self.gpa, p) catch null else null;
+        defer if (name) |n| self.gpa.free(n);
+        const hr = com.withHandler(self, controllerReady, profiles.createController, .{ e, hwnd, if (name) |n| n.ptr else null });
         if (com.failed(hr)) {
             self.waiting = false;
             std.log.err("myzig: creating the WebView2 controller failed (HRESULT 0x{x:0>8})", .{@as(u32, @bitCast(hr))});
         }
-    }
-
-    fn createController(env: com.Object, hwnd: w.HWND, handler: com.Object) com.HRESULT {
-        return com.call(env, env_create_controller, .{ hwnd, handler });
     }
 
     fn controllerReady(ctx: ?*anyopaque, hr: usize, controller: usize) void {
@@ -217,16 +223,21 @@ pub const Page = struct {
         };
         if (self.core.user_agent != null or self.core.uaSuffix().len > 0) self.applyUserAgent(self.core.user_agent orelse "");
         scripts.addAll(self);
-        var token: i64 = 0;
-        _ = com.withHandler(self, messageReceived, addEvent, .{ wv, @as(usize, wv_add_message), &token });
+        if (self.adoption == null) self.listenMessages();
         events.register(self);
         scheme.register(self);
         memory.refresh(self);
         if (@import("../appearance.zig").chosen != .system) @import("page_profile.zig").applyColorScheme(wv);
         if (self.core.zoom != 1) _ = com.call(self.controller.?, ctl_put_zoom, .{self.core.zoom});
         if (self.embed) |e| e.setUp(self) else self.resize();
-        self.navigate();
+        if (self.adoption != null) opener.attachWhenReady(self) else self.navigate();
         if (self.embed == null and self.window.isFocused()) self.focus();
+    }
+
+    /// The bridge's messages; a window.open's web view, once attached (page_opener.zig).
+    pub fn listenMessages(self: *Page) void {
+        var token: i64 = 0;
+        _ = com.withHandler(self, messageReceived, addEvent, .{ self.webview orelse return, @as(usize, wv_add_message), &token });
     }
 
     pub fn addEvent(wv: com.Object, index: usize, token: *i64, handler: com.Object) com.HRESULT {
@@ -574,20 +585,16 @@ pub const Page = struct {
         extra.printToPdf(self, opts, cb);
     }
 
-    /// The cookies a request to `url_filter` sends, or all of them.
-    pub fn listCookies(self: *Page, url_filter: ?[]const u8, cb: types.CookiesCallback) void {
-        extra.listCookies(self, url_filter, cb);
-    }
+    /// The cookies a request to a URL sends, or all of them; and changes.
+    pub const listCookies = extra.listCookies;
+    pub const setCookie = extra.setCookie;
+    pub const deleteCookie = extra.deleteCookie;
+    pub const clearCookies = extra.clearCookies;
 
-    pub fn setCookie(self: *Page, cookie: types.Cookie, cb: types.DoneCallback) void {
-        extra.setCookie(self, cookie, cb);
-    }
-
-    pub fn deleteCookie(self: *Page, name: []const u8, domain: []const u8, path: []const u8, cb: types.DoneCallback) void {
-        extra.deleteCookie(self, name, domain, path, cb);
-    }
-
-    pub fn clearCookies(self: *Page, cb: types.DoneCallback) void {
-        extra.clearCookies(self, cb);
-    }
+    // Electron's webContents (page_native.zig): silent printing, the
+    // DevTools protocol, trusted typing.
+    pub const printSilently = native.printSilently;
+    pub const callDevTools = native.callDevTools;
+    pub const insertText = native.insertText;
+    pub const sendKey = native.sendKey;
 };

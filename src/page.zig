@@ -409,6 +409,12 @@ pub const Page = struct {
 
     /// The page as one PDF page as tall as the document (WKWebView's
     /// createPDF, macOS 11+): the paper size and margins are not used.
+    // WebView2's alone (`page_fallback.zig`): no silent printing nor DevTools protocol here.
+    pub const printSilently = @import("page_fallback.zig").printSilently;
+    pub const callDevTools = @import("page_fallback.zig").callDevTools;
+    pub const insertText = @import("page_fallback.zig").insertText;
+    pub const sendKey = @import("page_fallback.zig").sendKey;
+
     pub fn printToPdf(self: *Page, opts: types.PdfOptions, cb: types.PdfCallback) void {
         extra.printToPdf(self, opts, cb);
     }

@@ -69,6 +69,8 @@ pub const PageOptions = plat.window.PageOptions;
 pub const Asset = plat.window.Asset;
 /// Typed IPC for pages.
 pub const Call = @import("ipc.zig").Call;
+/// A call answered later (`call.later()`), as a promise of `ipcMain.handle`.
+pub const Reply = @import("ipc.zig").Reply;
 pub const Event = @import("ipc.zig").Event;
 pub const NotificationAction = @import("app_types.zig").NotificationAction;
 pub const NotificationSender = @import("app_types.zig").NotificationSender;
@@ -122,6 +124,12 @@ pub const windowState = @import("window_state.zig").key;
 pub const WindowState = window_types.WindowState;
 /// Locale, recent documents, open at login, URL schemes, file types, power.
 pub const system = @import("system.zig");
+/// The screens (`screen.displays`) and printers (`printers.list`): Windows.
+pub const screen = @import("devices.zig").screen;
+pub const printers = @import("devices.zig").printers;
+pub const Display = @import("devices.zig").Display;
+pub const Printer = @import("devices.zig").Printer;
+pub const ScreenRect = @import("devices.zig").Rect;
 /// The Keychain, the Credential Manager, the keyring.
 pub const secrets = @import("secrets.zig");
 pub const dialog = plat.dialog;
@@ -200,12 +208,15 @@ test {
     _ = @import("ui/metal_present_test.zig");
     _ = @import("notify_types.zig");
     _ = @import("ipc.zig");
+    _ = @import("page_fallback.zig");
+    _ = @import("devices.zig");
     switch (builtin.os.tag) {
         .windows => {
             _ = @import("windows/page_lifetime_test.zig");
             _ = @import("windows/page_memory_test.zig");
             _ = @import("windows/page_visibility.zig");
             _ = @import("windows/page_profile.zig");
+            _ = @import("windows/page_native.zig");
             _ = @import("windows/webview2.zig");
             _ = @import("windows/winrt.zig");
             _ = @import("windows/toast_xml.zig");

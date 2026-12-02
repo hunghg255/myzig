@@ -12,6 +12,7 @@ const scheme = @import("page_scheme.zig");
 const extra = @import("page_extra.zig");
 const Page = @import("page.zig").Page;
 const ipc = @import("../ipc.zig");
+const opener = @import("page_opener.zig");
 
 const wv_add_navigation_starting = 7;
 const wv_add_content_loading = 9;
@@ -19,6 +20,7 @@ const wv_add_navigation_completed = 15;
 const wv_add_permission_requested = 23;
 const wv_add_new_window_requested = 44;
 const wv_add_title_changed = 46;
+const wv_add_window_close_requested = 59;
 const wv4_add_download_starting = 75;
 const nav_get_uri = 3;
 const nav_get_user = 4;
@@ -57,6 +59,7 @@ pub fn register(page: *Page) void {
         .{ wv_add_title_changed, titleChanged },
         .{ wv_add_new_window_requested, newWindowRequested },
         .{ wv_add_permission_requested, permissionRequested },
+        .{ wv_add_window_close_requested, windowCloseRequested },
     };
     inline for (list) |e| _ = com.withHandler(page, e[1], Page.addEvent, .{ wv, @as(usize, e[0]), &token });
     if (com.query(wv, &iid_webview4)) |wv4| {
@@ -196,13 +199,32 @@ fn newWindowRequested(ctx: ?*anyopaque, _: usize, args_ptr: usize) void {
     const page = pageOf(ctx) orelse return;
     const gpa = page.gpa;
     const args: com.Object = @ptrFromInt(args_ptr);
-    // WebView2 must not open windows of its own.
-    _ = com.call(args, newwin_put_handled, .{@as(i32, 1)});
-    const url = uriOf(page, args, newwin_get_uri) orelse return;
+    // WebView2 must not open windows of its own: handled, unless a window
+    // of the app answers it (page_opener.zig sets one or the other).
+    const adoption = opener.begin(args);
+    if (adoption == null) _ = com.call(args, newwin_put_handled, .{@as(i32, 1)});
+    const url = uriOf(page, args, newwin_get_uri) orelse {
+        if (adoption) |a| opener.afterListener(a);
+        return;
+    };
     defer gpa.free(url);
     var user: i32 = 0;
     _ = com.call(args, newwin_get_is_user_initiated, .{&user});
-    page.core.newWindow(url, user != 0);
+    const name = opener.name(args, gpa);
+    defer if (name) |n| gpa.free(n);
+    // The app may answer with a window of its own (`NewWindow.opener`).
+    var req: types.NewWindow = .{ .url = url, .user_gesture = user != 0, .name = name orelse "", .opener = @ptrCast(adoption) };
+    page.core.newWindowWith(&req);
+    if (adoption) |a| opener.afterListener(a);
+}
+
+/// The page's script closes its window (`window.close()` of a window a
+/// script opened): closed as the user would, asking `on_close_request`,
+/// out of WebView2's handler.
+fn windowCloseRequested(ctx: ?*anyopaque, _: usize, _: usize) void {
+    const page = pageOf(ctx) orelse return;
+    if (page.embed != null) return;
+    if (page.window.hwnd) |h| _ = @import("win32.zig").PostMessageW(h, @import("win32.zig").WM_CLOSE, 0, 0);
 }
 
 fn permissionRequested(ctx: ?*anyopaque, _: usize, args_ptr: usize) void {
@@ -216,6 +238,8 @@ fn permissionRequested(ctx: ?*anyopaque, _: usize, args_ptr: usize) void {
         2 => .camera,
         3 => .geolocation,
         4 => .notifications,
+        6 => .clipboard_read,
+        8 => .file_system, // COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE
         else => return, // WebView2 asks the user about the others
     };
     const url = uriOf(page, args, perm_get_uri) orelse return;

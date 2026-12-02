@@ -88,14 +88,44 @@ pub fn message(opts: MessageOptions) MessageResult {
         .critical => 0x10,
     };
     const n = opts.buttons.len;
+    // MB_OK, MB_OKCANCEL, MB_YESNOCANCEL: their buttons take the labels (`relabel`).
     const kind: u32 = if (n >= 3) 3 else if (n == 2) 1 else 0;
-    const r = w.MessageBoxW(null, w.wide(&text, body), std.unicode.utf8ToUtf16LeStringLiteral("myzig"), kind | icon);
-    // IDOK 1, IDCANCEL 2, IDYES 6, IDNO 7.
-    const button: usize = switch (r) {
-        1, 6 => 0,
-        7 => 1,
-        2 => if (n >= 3) 2 else 1,
-        else => 0,
+    const ids: []const i32 = if (n >= 3) &.{ 6, 7, 2 } else if (n == 2) &.{ 1, 2 } else &.{1};
+    const def: u32 = @intCast(@min(opts.default, ids.len - 1));
+    labels = .{ .ids = ids, .buttons = opts.buttons };
+    hook = SetWindowsHookExW(5, relabel, null, GetCurrentThreadId()); // WH_CBT
+    defer if (hook) |h| {
+        _ = UnhookWindowsHookEx(h);
+        hook = null;
     };
-    return .{ .button = button };
+    var cap: [256]u16 = undefined;
+    const caption = if (opts.caption.len > 0) w.wide(&cap, opts.caption) else std.unicode.utf8ToUtf16LeStringLiteral("myzig");
+    const owner: ?w.HWND = if (opts.owner) |o| @as(*@import("window.zig").Window, @ptrCast(@alignCast(o))).hwnd else @ptrCast(GetActiveWindow());
+    // MB_TASKMODAL without an owner: the app's windows wait for it.
+    const modal: u32 = if (owner == null) 0x2000 else 0;
+    const r = w.MessageBoxW(owner, w.wide(&text, body), caption, kind | icon | (def << 8) | modal);
+    for (ids, 0..) |id, i| if (id == r) return .{ .button = i };
+    return .{ .button = ids.len - 1 };
+}
+
+/// The labels the message box about to show takes (one at a time, the main thread's).
+var labels: struct { ids: []const i32 = &.{}, buttons: []const []const u8 = &.{} } = .{};
+var hook: ?*anyopaque = null;
+extern "user32" fn SetWindowsHookExW(id: i32, proc: *const fn (i32, usize, isize) callconv(.winapi) isize, inst: ?*anyopaque, thread: u32) callconv(.winapi) ?*anyopaque;
+extern "user32" fn UnhookWindowsHookEx(h: *anyopaque) callconv(.winapi) i32;
+extern "user32" fn CallNextHookEx(h: ?*anyopaque, code: i32, wp: usize, lp: isize) callconv(.winapi) isize;
+extern "user32" fn SetDlgItemTextW(dlg: *anyopaque, id: i32, text: [*:0]const u16) callconv(.winapi) i32;
+extern "kernel32" fn GetCurrentThreadId() callconv(.winapi) u32;
+
+/// As the box activates (HCBT_ACTIVATE), its buttons take the app's labels.
+fn relabel(code: i32, wp: usize, lp: isize) callconv(.winapi) isize {
+    if (code == 5) if (@as(?*anyopaque, @ptrFromInt(wp))) |dlg| {
+        for (labels.ids, 0..) |id, i| if (i < labels.buttons.len) {
+            var t: [128]u16 = undefined;
+            _ = SetDlgItemTextW(dlg, id, w.wide(&t, labels.buttons[i]));
+        };
+        if (hook) |h| _ = UnhookWindowsHookEx(h);
+        hook = null;
+    };
+    return CallNextHookEx(null, code, wp, lp);
 }

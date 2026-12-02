@@ -49,9 +49,25 @@ pub const NewWindow = struct {
     /// blocker lets only these through.
     user_gesture: bool = false,
     handled: bool = false,
+    /// The name `window.open` gave it ("" for none, or `_blank`): a later
+    /// `window.open` of the same name goes to the same window.
+    name: []const u8 = "",
+    /// Where the backend can make a window of the app the page's
+    /// `window.open` result (WebView2): pass it as the new window's
+    /// `PageOptions.opener` while the event runs, and that window's page is
+    /// the one the script gets, with its `opener`, its name and its blob:
+    /// URLs. Null elsewhere: open a window of `url` instead.
+    opener: ?*Opener = null,
 };
 
-pub const Permission = enum { camera, microphone, geolocation, notifications };
+/// The page a `window.open` waits for (`NewWindow.opener`, `PageOptions.opener`).
+pub const Opener = opaque {};
+
+/// What a page asks for. `file_system` is the File System Access API's
+/// read and write access (`showDirectoryPicker`, a handle's
+/// `requestPermission`) and `clipboard_read` reading the clipboard, which
+/// WebView2 asks the app about; WebKit never does.
+pub const Permission = enum { camera, microphone, geolocation, notifications, file_system, clipboard_read };
 
 pub const PermissionRequest = struct {
     /// Asked together, as the camera and microphone of a call.
@@ -300,6 +316,42 @@ pub const PdfOptions = struct {
     margin_bottom: f64 = 0.4,
     margin_left: f64 = 0.4,
     background: bool = false,
+};
+
+/// `Page.printSilently`: the document to a printer without a dialog, as
+/// Electron's `webContents.print({ silent: true })`. Inches; zero sizes
+/// leave the paper to the printer.
+pub const PrintOptions = struct {
+    /// The printer's name (`system.printers`); empty for the default one.
+    printer: []const u8 = "",
+    /// The paper; 0 for the printer's own.
+    width: f64 = 0,
+    height: f64 = 0,
+    landscape: bool = false,
+    margin_top: f64 = 0,
+    margin_right: f64 = 0,
+    margin_bottom: f64 = 0,
+    margin_left: f64 = 0,
+    background: bool = true,
+    copies: u32 = 1,
+};
+
+pub const PrintStatus = enum { printed, printer_unavailable, failed, unsupported };
+
+/// Called once the document went to the printer, or why not.
+pub const PrintCallback = struct {
+    ctx: ?*anyopaque,
+    func: *const fn (ctx: ?*anyopaque, status: PrintStatus) void,
+};
+
+/// A key `Page.sendKey` presses in the focused element, as the user would.
+pub const Key = enum { enter, tab, escape, backspace };
+
+/// The answer of a DevTools protocol method, as JSON, or its error; both
+/// live while the callback runs.
+pub const DevToolsCallback = struct {
+    ctx: ?*anyopaque,
+    func: *const fn (ctx: ?*anyopaque, result: EvalResult) void,
 };
 
 /// Called with the PDF (null and why when it failed); it lives while the

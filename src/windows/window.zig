@@ -510,6 +510,12 @@ pub const Window = struct {
         _ = w.SetFocus(h);
     }
 
+    /// Shows the window without taking the focus from the one that has it
+    /// (Electron's `showInactive`): a second screen's window.
+    pub fn showInactive(self: *Window) void {
+        if (self.hwnd) |h| _ = w.ShowWindow(h, 4); // SW_SHOWNOACTIVATE
+    }
+
     pub fn hide(self: *Window) void {
         if (self.hwnd) |h| _ = w.ShowWindow(h, 0);
     }

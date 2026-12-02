@@ -200,8 +200,15 @@ pub const Core = struct {
     /// for web URLs.
     pub fn newWindow(c: *Core, url: []const u8, user_gesture: bool) void {
         var req: types.NewWindow = .{ .url = url, .user_gesture = user_gesture };
-        c.fire(.{ .new_window = &req });
+        c.newWindowWith(&req);
+    }
+
+    /// The same, for a backend that knows the window's name or can answer
+    /// with a window of the app (`NewWindow.opener`).
+    pub fn newWindowWith(c: *Core, req: *types.NewWindow) void {
+        c.fire(.{ .new_window = req });
         if (req.handled) return;
+        const url = req.url;
         if (std.ascii.startsWithIgnoreCase(url, "http://") or std.ascii.startsWithIgnoreCase(url, "https://"))
             _ = shell.openUrl(url);
     }

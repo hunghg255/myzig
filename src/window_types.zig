@@ -50,6 +50,15 @@ pub const PageOptions = struct {
     inspectable: bool = true,
     /// Hears the page's events and answers its questions (`PageEvent`).
     on_event: ?page_types.PageListener = null,
+    /// A profile of its own: cookies, storage and cache apart from other
+    /// pages', as Electron's `session.fromPartition("persist:<name>")`.
+    /// Null shares the default one. WebView2 only (named profiles);
+    /// WebKit's pages share theirs.
+    profile: ?[]const u8 = null,
+    /// The `window.open` this page answers (`NewWindow.opener`): it shows
+    /// what the opener's script writes or navigates it to, and `url` is
+    /// not loaded. Give it the opener's `profile`.
+    opener: ?*page_types.Opener = null,
 };
 
 pub const Content = union(enum) {

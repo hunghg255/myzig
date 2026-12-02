@@ -48,6 +48,12 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
         .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "mainthread", .module = mainthread } },
     });
+    // Serial ports (COM), as Node's serialport.
+    _ = b.addModule("serial", .{
+        .root_source_file = b.path("plugins/serial/src/serial.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
     if (os == .macos) {
         for (frameworks) |f| myzig.linkFramework(f, .{});
         myzig.linkSystemLibrary("objc", .{});

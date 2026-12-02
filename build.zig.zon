@@ -10,8 +10,9 @@
         "src",
         // build.zig imports its steps (`zig build check-msl`).
         "tools/msl",
-        // build.zig's `mainthread` and `updater` modules.
+        // build.zig's `mainthread`, `updater` and `serial` modules.
         "plugins/mainthread/src",
         "plugins/updater/src",
+        "plugins/serial/src",
     },
 }

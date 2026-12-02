@@ -119,6 +119,8 @@ Biến môi trường `MYZIG_ASSETS_DIR` ghi đè `assets_dir`. `MYZIG_DEV_URL` 
 | `safari_tab_focus` | false | Tab chỉ tới ô nhập chữ và phần tử có tabindex (bên dưới) |
 | `inspectable` | true | có cho mở công cụ kiểm tra web không (chuột phải > Inspect Element) |
 | `on_event` | null | nghe event của trang và trả lời câu hỏi của nó ([event](#page-events)) |
+| `profile` | null | profile WebView2 riêng: cookie và storage tách biệt ([Chuyển từ Electron](electron.md#sessions)) |
+| `opener` | null | `window.open` mà trang này trả lời ([Chuyển từ Electron](electron.md#windows-the-page-opens)) |
 
 `user_agent_suffix`:
 
@@ -160,6 +162,7 @@ Bản thân trang có phần còn lại, như nhau trên mọi nền tảng:
 | `eval(js)`, `evalResult(js, cb)` | [chạy script](#evaluating-scripts) |
 | `findInPage(text, opts, cb)`, `stopFind()` | [tìm chữ](#finding-text) |
 | `print()`, `printToPdf(opts, cb)` | [in](#printing) |
+| `printSilently(opts, cb)`, `insertText(text)`, `sendKey(key)`, `callDevTools(method, params, cb)` | của WebView2, như `webContents` của Electron ([Chuyển từ Electron](electron.md#webcontents)) |
 | `listCookies`, `setCookie`, `deleteCookie`, `clearCookies` | [cookie](#cookies) |
 
 Các method của trang chạy trên main thread, nơi các method đã bind và listener vốn chạy.

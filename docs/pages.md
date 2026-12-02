@@ -143,6 +143,8 @@ from a dev server instead ([The frontend](frontend.md#dev-servers)).
 | `safari_tab_focus` | false | Tab reaches only text fields and elements with a tabindex (below) |
 | `inspectable` | true | whether the web inspector may open (right click > Inspect Element) |
 | `on_event` | null | hears the page's events and answers its questions ([events](#page-events)) |
+| `profile` | null | a WebView2 profile of its own: cookies and storage apart ([Coming from Electron](electron.md#sessions)) |
+| `opener` | null | the `window.open` it answers ([Coming from Electron](electron.md#windows-the-page-opens)) |
 
 `user_agent_suffix`:
 
@@ -190,6 +192,7 @@ The page itself has the rest, the same on every platform:
 | `eval(js)`, `evalResult(js, cb)` | [evaluating scripts](#evaluating-scripts) |
 | `findInPage(text, opts, cb)`, `stopFind()` | [finding text](#finding-text) |
 | `print()`, `printToPdf(opts, cb)` | [printing](#printing) |
+| `printSilently(opts, cb)`, `insertText(text)`, `sendKey(key)`, `callDevTools(method, params, cb)` | WebView2's, as Electron's `webContents` ([Coming from Electron](electron.md#webcontents)) |
 | `listCookies`, `setCookie`, `deleteCookie`, `clearCookies` | [cookies](#cookies) |
 
 Page methods run on the main thread, where bound methods and listeners

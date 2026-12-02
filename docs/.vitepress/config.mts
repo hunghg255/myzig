@@ -31,7 +31,7 @@ const guide = [
   },
   {
     text: 'Web pages',
-    items: [page('Pages', '/pages'), page('Bindings', '/bindings'), page('The frontend', '/frontend')],
+    items: [page('Pages', '/pages'), page('Bindings', '/bindings'), page('The frontend', '/frontend'), page('Coming from Electron', '/electron')],
   },
   {
     text: 'Everything else',
@@ -128,7 +128,7 @@ const plugins = [
     text: 'Plugins',
     items: [
       page('Using and writing plugins', '/plugins'),
-      ...['fetch', 'websocket', 'sqlite', 'watch', 'updater', 'terminal', 'glass', 'game', 'signals', 'mainthread', 'loading'].map((name) =>
+      ...['fetch', 'websocket', 'sqlite', 'watch', 'updater', 'terminal', 'glass', 'game', 'signals', 'mainthread', 'loading', 'serial'].map((name) =>
         page(name, `/plugins/${name}`),
       ),
     ],

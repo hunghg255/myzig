@@ -29,6 +29,7 @@ Mỗi plugin chính thức nằm trong `plugins/<name>` của repository myzig. 
 - [game](plugins/game.md): vòng lặp game theo bước cố định, camera và gamepad, cho native UI.
 - [signals](plugins/signals.md): state toàn cục bằng signal, computed và effect, bản port của alien-signals.
 - [mainthread](plugins/mainthread.md): chuyển việc về main thread từ bất kỳ thread nào khác; các plugin khác dựa trên nó.
+- [serial](plugins/serial.md): cổng nối tiếp (COM), như serialport của Node: các cổng kèm id USB, đọc và ghi từ một thread (Windows).
 
 | plugin | module | trang | native UI | chỉ Zig |
 |---|---|:-:|:-:|:-:|
@@ -42,12 +43,13 @@ Mỗi plugin chính thức nằm trong `plugins/<name>` của repository myzig. 
 | game | `game`, `gamepad` | | có | `gamepad` |
 | signals | `signals` | | có | có |
 | mainthread | `mainthread` | | | có |
+| serial | `serial` | | | có |
 
 <a id="using-a-plugin"></a>
 
 ## Dùng một plugin
 
-**updater và mainthread** đi kèm myzig. Package của myzig export chúng, và bản release có sẵn mã nguồn của chúng. App phụ thuộc vào một bản release thì lấy chúng từ đó: `b.dependency("myzig", ...).module("updater")`.
+**updater, mainthread và serial** đi kèm myzig. Package của myzig export chúng, và bản release có sẵn mã nguồn của chúng. App phụ thuộc vào một bản release thì lấy chúng từ đó: `b.dependency("myzig", ...).module("updater")`.
 
 **Các plugin khác** là dependency của package của app. Thêm plugin cạnh myzig trong `build.zig.zon`, dưới dạng đường dẫn vào một bản checkout của myzig:
 

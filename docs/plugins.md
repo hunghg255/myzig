@@ -45,6 +45,8 @@ is a package of its own with:
   effects, a port of alien-signals.
 - [mainthread](plugins/mainthread.md): work handed to the main thread from
   any other; the other plugins build on it.
+- [serial](plugins/serial.md): serial (COM) ports, as Node's serialport:
+  the ports with their USB ids, read and written from a thread (Windows).
 
 | plugin | modules | pages | native UI | Zig only |
 |---|---|:-:|:-:|:-:|
@@ -58,10 +60,11 @@ is a package of its own with:
 | game | `game`, `gamepad` | | yes | `gamepad` |
 | signals | `signals` | | yes | yes |
 | mainthread | `mainthread` | | | yes |
+| serial | `serial` | | | yes |
 
 ## Using a plugin
 
-**updater and mainthread** come with myzig. Its own package exports them,
+**updater, mainthread and serial** come with myzig. Its own package exports them,
 and its release ships their sources. An app that depends on a release takes
 them from it: `b.dependency("myzig", ...).module("updater")`.
 

@@ -16,6 +16,7 @@ const labels: Record<string, string> = {
   Pages: 'Trang web',
   Bindings: 'Liên kết Zig và JavaScript',
   'The frontend': 'Frontend',
+  'Coming from Electron': 'Chuyển từ Electron',
   'Everything else': 'Các chủ đề khác',
   'Native UI in browsers': 'Giao diện native trên trình duyệt',
   Languages: 'Đa ngôn ngữ',

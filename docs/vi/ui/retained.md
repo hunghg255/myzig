@@ -210,6 +210,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Style của island lấy từ frame, nên view bên ngoài có thể dời nó mỗi frame.
 - Binding `.layout` đánh dấu box của nó và các box chứa nó. Chỉ những box đó được đo lại.
 - Các box giữ nguyên vị trí khi box island, vùng nhìn và kích thước của chúng không đổi.
+- Khi chỉ box island dời chỗ (một trang cuộn bằng offset), các box dời theo. Chúng không được sắp xếp lại. Box nào lọt vào vùng nhìn thì được sắp xếp. Bước dời trên lưới 1/16 point cho đúng vị trí mà sắp xếp lại sẽ cho; bước dời khác thì island được sắp xếp lại.
 - Dòng ngoài màn hình không được layout hay vẽ, như view immediate.
 - Khi các box của island không dời chỗ, vị trí của chúng trong `Context.rects` cũng được giữ. Frame không ghi lại chúng.
 - Khi các box của island không dời chỗ, một dòng chữ vẽ lại đúng những gì nó vẽ ở frame trước nếu không có gì quyết định nét vẽ của nó thay đổi. Chữ, style, màu, vị trí, vùng cắt, độ mờ, tỉ lệ và font đều được so sánh.

@@ -127,13 +127,19 @@ This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 ## Cost
 
-hillclimb's 3,000 rows (`kept_hover`, `kept_page`), the work of a frame
+hillclimb's 3,000 rows (`kept_*` against `rows_*`), the work of a frame
 counted by callgrind:
 
 | scene | immediate | island |
 |---|---:|---:|
 | one row's look | 32.9 M instructions | 1.6 M |
 | the rows move a page | 33.0 M | 2.4 M |
+| sorted, every row moves | 40.0 M | 2.8 M |
+| filtered, 2,000 rows go or come | 24.5 M | 16.7 M |
+| searched, letter by letter | 19.9 M | 19.0 M |
+
+A row made costs about what a row built each frame costs. A list gains
+most when its rows stay.
 
 The pixels are the same frame for frame (`--hash`). Painting asks for
 the ink of the boxes it reaches only, in islands and immediate views.

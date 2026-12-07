@@ -70,3 +70,33 @@ Instructions a frame (`Tester.frame`, 70 frames less 10, over 60):
 Every scene's pixels are those of phase 3's build, with and without
 `--whole` (60 frames). Left: `Inks.of` over the 3,000 rows (0.4 M),
 `Context.rects` (0.3 M), and, when the page moves, arranging (0.6 M).
+
+## Phase 5: keyed lists
+
+`kept_filter`, `kept_sort` and `kept_search` put rows.zig's rows in an
+`Island.each` keyed by id, its items read from three signals the view
+sets. Their pixels are rows_filter's, rows_sort's and rows_search's,
+with and without `--whole` (60 frames); every other scene's are
+unchanged.
+
+Instructions a frame (`Tester.frame`, 70 frames less 10, over 60):
+
+| scene | immediate | keyed list |
+|---|---:|---:|
+| filter | 24.5 M | 16.7 M |
+| sort | 40.0 M | 2.75 M |
+| search | 19.9 M | 19.0 M |
+| kept_hover | | 1.65 M (1.64) |
+| kept_page | | 2.37 M (2.35) |
+
+- A sort moves rows: nothing is made, and the island's size is kept.
+- A filter makes or lets go of 2,000 rows every other frame; a search
+  makes about 3,000 again every fourth. Making is what the immediate
+  view does each frame (measure 3.1 M, `Context.add` 1.0 M).
+- Letting a row go wrote a whole `Node` (456 bytes) per box: 17.7 M.
+  Writing only what scans of every box read: 16.7 M.
+- The view sets the signals while it builds, so the list changes after
+  the frame's start: the frame is built again (`c.changed`), as after
+  a click.
+- `restart` reaches lists through `Island.lists`: counter and hello grow
+  304 and 336 bytes, not 3.5 KB.

@@ -1,10 +1,12 @@
 //go:build myzig_hillclimb
 
 // Copied into mygo's ui package by myzig's hill-climb tool (tag
-// myzig_hillclimb). It runs the scenes of hillclimb/src/scenes.zig through
-// mygo's own frames, without a window: the view builds, lays out and
-// paints into a scene as in a window, then mygo's Metal renderer draws the
-// scene into a texture (its CPU renderer into memory where there is no
+// myzig_hillclimb). It runs the scenes of hillclimb/src/scenes.zig with
+// mygo 1.0's engine, without a window: each view runs once, as a 1.0 view
+// does, and binds what changes to a signal of the frame (hcTick), which
+// the test sets before each frame, as an app's state changing. A Tester
+// lays out and paints each frame into a scene, then mygo's Metal renderer
+// draws it into a texture (its CPU renderer into memory where there is no
 // Metal: zz_myzig_hillclimb_other_test.go). Nothing shows on screen.
 package ui
 
@@ -20,30 +22,24 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/internal/scene"
+	st "github.com/egoist/mygo/style"
 )
 
 // hcRenderer draws each frame's scene, timed: the CPU time of encoding it
 // (or of drawing it, on the CPU) and the GPU's time, if any.
 type hcRenderer interface {
-	frame(s *scene.Scene) (encode, gpu time.Duration, err error)
+	frame(sc *scene.Scene) (encode, gpu time.Duration, err error)
 	release()
 }
 
-// hcHost is the headless host, keeping each frame's scene instead of
-// rasterizing it on the CPU.
-type hcHost struct {
-	*headless
-	scene *scene.Scene
-}
+// hcTick is the frame being measured, which the scenes' bindings read.
+var hcTick = NewSignal(0)
 
-func (h *hcHost) present(s *scene.Scene) { h.scene = s }
+func hcFrameOf() int     { return hcTick.Get() }
+func hcTimeOf() float32  { return float32(hcTick.Get()) / 120 }
+func hcInt(i int) string { return strconv.Itoa(i) }
 
-var (
-	hcTime  float32
-	hcFrame int
-)
-
-func hcView(name string) func(c *Context) {
+func hcView(name string) func() {
 	switch name {
 	case "boxes":
 		return hcBoxes
@@ -62,30 +58,35 @@ func hcView(name string) func(c *Context) {
 	}
 }
 
-func hcBoxes(c *Context) {
-	t := hcTime
-	Column(c).Fill().Padding(10).Gap(4).Children(func() {
+func hcBoxes() {
+	Column().Style(st.Width(st.Fill), st.Height(st.Fill), st.Padding(10), st.Gap(4)).Children(func() {
 		for r := 0; r < 20; r++ {
-			Row(c).Gap(4).Children(func() {
+			Row().Style(st.Gap(4)).Children(func() {
 				for col := 0; col < 30; col++ {
 					i := float32(r*30 + col)
-					Box(c).Size(24, 24).Radius(6).Background(hcHSL(float32(math.Mod(float64(t*60+i*3), 360)))).
-						Shadow(0, 2, 4, 0, RGBA(0, 0, 0, 0.2)).
-						Translate(0, 6*float32(math.Sin(float64(t*3+i*0.1))))
+					Box().Style(st.Width(24), st.Height(24), st.Radius(6),
+						st.Shadow(st.BoxShadow{Y: 2, Blur: 4, Color: st.RGBA(0, 0, 0, 0.2)}),
+						st.Dynamic(func() st.Attr {
+							t := hcTimeOf()
+							return st.Of(
+								st.Background(hcHSL(float32(math.Mod(float64(t*60+i*3), 360)))),
+								st.Translate(0, 6*float32(math.Sin(float64(t*3+i*0.1)))),
+							)
+						}))
 				}
 			})
 		}
 	})
 }
 
-func hcText(c *Context) {
-	Column(c).Fill().Padding(10).Gap(6).Children(func() {
+func hcText() {
+	Column().Style(st.Width(st.Fill), st.Height(st.Fill), st.Padding(10), st.Gap(6)).Children(func() {
 		for r := 0; r < 15; r++ {
-			Row(c).Gap(4).Children(func() {
+			Row().Style(st.Gap(4)).Children(func() {
 				for col := 0; col < 20; col++ {
 					i := r*20 + col
-					Box(c).Width(40).Children(func() {
-						Text(c, strconv.Itoa((hcFrame*7+i*13)%10000)).FontSize(13)
+					Box().Style(st.Width(40)).Children(func() {
+						Text(func() string { return hcInt((hcFrameOf()*7 + i*13) % 10000) }).Style(st.FontSize(13))
 					})
 				}
 			})
@@ -93,53 +94,56 @@ func hcText(c *Context) {
 	})
 }
 
-func hcScroll(c *Context) {
+func hcScroll() {
 	const rowH, rows = 28, 1000
-	offset := float32(math.Mod(float64(hcTime*600), rowH*rows-640))
-	Box(c).Fill().Clip().Children(func() {
-		Column(c).Translate(0, -offset).Children(func() {
+	Box().Style(st.Width(st.Fill), st.Height(st.Fill), st.Overflow(st.Clip)).Children(func() {
+		Column().Style(st.Dynamic(func() st.Attr {
+			return st.Translate(0, -float32(math.Mod(float64(hcTimeOf()*600), rowH*rows-640)))
+		})).Children(func() {
 			for i := 0; i < rows; i++ {
-				Row(c).Height(rowH).Padding(0, 12).Gap(8).Children(func() {
-					Text(c, "Row "+strconv.Itoa(i)+" — a line of a long list").FontSize(13)
-					Spacer(c)
-					Text(c, strconv.Itoa(i*7%100)).FontSize(12)
+				Row().Style(st.Height(rowH), st.Padding(0, 12), st.Gap(8)).Children(func() {
+					Text("Row " + hcInt(i) + " — a line of a long list").Style(st.FontSize(13))
+					Spacer()
+					Text(hcInt(i * 7 % 100)).Style(st.FontSize(12))
 				})
 			}
 		})
 	})
 }
 
-var hcListState ListState
-
 // hcList is a virtual list of 100 000 rows, scrolled to another row each frame.
-func hcList(c *Context) {
+func hcList() {
 	const rows = 100_000
-	hcListState.ScrollTo((hcFrame*3)%(rows-40), Start)
-	List(c, &hcListState, rows, func(i int) {
-		Row(c).Height(28).Padding(0, 12).Gap(8).Children(func() {
-			Text(c, "Row "+strconv.Itoa(i)+" — a line of a long list").FontSize(13)
-			Spacer(c)
-			Text(c, strconv.Itoa(i*7%100)).FontSize(12)
+	items := make([]int, rows)
+	for i := range items {
+		items[i] = i
+	}
+	l := List(items, func(i int) int { return i }, func(i int, _ ListRow) {
+		Row().Style(st.Height(28), st.Padding(0, 12), st.Gap(8)).Children(func() {
+			Text("Row " + hcInt(i) + " — a line of a long list").Style(st.FontSize(13))
+			Spacer()
+			Text(hcInt(i * 7 % 100)).Style(st.FontSize(12))
 		})
-	}).Fill()
+	})
+	l.Style(st.Width(st.Fill), st.Height(st.Fill))
+	Effect(func() { l.ScrollTo((hcFrameOf()*3)%(rows-40), st.Start) })
 }
 
-func hcDashboard(c *Context) {
-	t := hcTime
-	Column(c).Fill().Padding(16).Gap(12).Children(func() {
+func hcDashboard() {
+	Column().Style(st.Width(st.Fill), st.Height(st.Fill), st.Padding(16), st.Gap(12)).Children(func() {
 		for r := 0; r < 3; r++ {
-			Row(c).Gap(12).Children(func() {
+			Row().Style(st.Gap(12)).Children(func() {
 				for col := 0; col < 4; col++ {
 					i := r*4 + col
-					v := 0.5 + 0.5*float32(math.Sin(float64(t*2+float32(i))))
-					Column(c).Width(200).Padding(14).Gap(8).Radius(12).Background(RGB(255, 255, 255)).
-						Shadow(0, 4, 16, 0, RGBA(0, 0, 0, 0.12)).Children(func() {
-						Text(c, "Metric "+strconv.Itoa(i)).FontSize(13)
-						Text(c, strconv.Itoa(int(v*1000))).FontSize(28).Bold()
-						Box(c).Size(172, 6).Radius(3).Background(RGB(224, 224, 229)).Children(func() {
-							Box(c).Size(172*v, 6).Radius(3).Background(RGB(10, 132, 255))
+					v := NewMemo(func() float32 { return 0.5 + 0.5*float32(math.Sin(float64(hcTimeOf()*2+float32(i)))) })
+					Column().Style(st.Width(200), st.Padding(14), st.Gap(8), st.Radius(12), st.Background(st.RGB(255, 255, 255)),
+						st.Shadow(st.BoxShadow{Y: 4, Blur: 16, Color: st.RGBA(0, 0, 0, 0.12)})).Children(func() {
+						Text("Metric " + hcInt(i)).Style(st.FontSize(13))
+						Text(func() string { return hcInt(int(v.Get() * 1000)) }).Style(st.FontSize(28), st.FontWeight(st.Bold))
+						Box().Style(st.Width(172), st.Height(6), st.Radius(3), st.Background(st.RGB(224, 224, 229))).Children(func() {
+							Box().Style(st.Width(func() st.Length { return st.Px(172 * v.Get()) }), st.Height(6), st.Radius(3), st.Background(st.RGB(10, 132, 255)))
 						})
-						Text(c, "updated "+strconv.Itoa(hcFrame%60)+"s ago").FontSize(11)
+						Text(func() string { return "updated " + hcInt(hcFrameOf()%60) + "s ago" }).Style(st.FontSize(11))
 					})
 				}
 			})
@@ -149,27 +153,28 @@ func hcDashboard(c *Context) {
 
 // hcLayout is two columns of cards of wrapping text, tags and a counter,
 // one card's counter changing each frame.
-func hcLayout(c *Context) {
-	Row(c).Fill().Padding(12).Gap(12).AlignItems(Start).Children(func() {
+func hcLayout() {
+	Row().Style(st.Width(st.Fill), st.Height(st.Fill), st.Padding(12), st.Gap(12), st.Align(st.Start)).Children(func() {
 		for col := 0; col < 2; col++ {
-			Column(c).Grow(1).Basis(0).Gap(8).Children(func() {
+			Column().Style(st.Grow(1), st.Basis(0), st.Gap(8)).Children(func() {
 				for r := 0; r < 10; r++ {
 					i := col*10 + r
-					Column(c).Padding(10).Gap(6).Radius(8).Background(RGB(255, 255, 255)).Children(func() {
-						Row(c).Gap(8).AlignItems(Center).Children(func() {
-							Text(c, "Card "+strconv.Itoa(i)).FontSize(14).FontWeight(600)
-							Spacer(c)
-							if hcFrame%20 == i {
-								Text(c, strconv.Itoa(hcFrame)).FontSize(12)
-							} else {
-								Text(c, "–").FontSize(12)
-							}
+					Column().Style(st.Padding(10), st.Gap(6), st.Radius(8), st.Background(st.RGB(255, 255, 255))).Children(func() {
+						Row().Style(st.Gap(8), st.Align(st.Center)).Children(func() {
+							Text("Card " + hcInt(i)).Style(st.FontSize(14), st.FontWeight(600))
+							Spacer()
+							Text(func() string {
+								if f := hcFrameOf(); f%20 == i {
+									return hcInt(f)
+								}
+								return "–"
+							}).Style(st.FontSize(12))
 						})
-						Text(c, "A paragraph of words that wraps across the width its card is given, as prose does in a column of cards.").FontSize(13)
-						Row(c).Gap(6).AlignItems(Start).Children(func() {
+						Text("A paragraph of words that wraps across the width its card is given, as prose does in a column of cards.").Style(st.FontSize(13))
+						Row().Style(st.Gap(6), st.Align(st.Start)).Children(func() {
 							for _, tag := range []string{"layout", "text", "cache"} {
-								Box(c).Padding(2, 6).Radius(4).Background(RGB(224, 224, 229)).Children(func() {
-									Text(c, tag).FontSize(11)
+								Box().Style(st.Padding(2, 6), st.Radius(4), st.Background(st.RGB(224, 224, 229))).Children(func() {
+									Text(tag).Style(st.FontSize(11))
 								})
 							}
 						})
@@ -180,26 +185,26 @@ func hcLayout(c *Context) {
 	})
 }
 
-func hcHSL(h float32) Color {
-	s, l := float32(0.7), float32(0.55)
+func hcHSL(h float32) st.Color {
+	sat, l := float32(0.7), float32(0.55)
 	f := func(n float32) uint8 {
 		k := float32(math.Mod(float64(n+h/30), 12))
-		a := s * min(l, 1-l)
+		a := sat * min(l, 1-l)
 		return uint8(255 * (l - a*max(-1, min(min(k-3, 9-k), 1))))
 	}
-	return RGB(f(0), f(8), f(4))
+	return st.RGB(f(0), f(8), f(4))
 }
 
 func median(xs []float64) float64 {
-	s := slices.Clone(xs)
-	slices.Sort(s)
-	return s[len(s)/2]
+	c := slices.Clone(xs)
+	slices.Sort(c)
+	return c[len(c)/2]
 }
 
 func p95(xs []float64) float64 {
-	s := slices.Clone(xs)
-	slices.Sort(s)
-	return s[len(s)*95/100]
+	c := slices.Clone(xs)
+	slices.Sort(c)
+	return c[len(c)*95/100]
 }
 
 func TestMyzigHillclimb(t *testing.T) {
@@ -209,11 +214,10 @@ func TestMyzigHillclimb(t *testing.T) {
 		frames = 300
 	}
 	const w, h, scale = 900, 640, 2
-	host := &hcHost{headless: &headless{w: w, h: h, scale: scale}}
-	now := time.Unix(0, 0)
-	rt := newRuntime(func(c *context) { hcView(name)(makeContext(c)) }, host)
-	rt.clock = func() time.Time { return now }
-	host.clock = rt.clock
+	hcTick.Set(0)
+	tt := NewTester(hcView(name), w, h)
+	tt.SetScale(scale)
+	tt.Frame()
 	off, err := hcNewRenderer(w*scale, h*scale)
 	if err != nil {
 		t.Skip("no renderer:", err)
@@ -226,13 +230,12 @@ func TestMyzigHillclimb(t *testing.T) {
 		if i == warmup {
 			cpu0 = cpuNow()
 		}
-		hcFrame = i
-		hcTime = float32(i) / 120
-		now = time.Unix(0, 0).Add(time.Duration(i) * time.Second / 120)
 		t0 := hcNow()
-		rt.runFrame()
+		// The state changes, as an app's in an event, and a frame follows.
+		hcTick.Set(i + 1)
+		tt.Frame()
 		ft := hcNow() - t0
-		enc, gpu, err := off.frame(host.scene)
+		enc, gpu, err := off.frame(tt.h.last)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -243,12 +246,16 @@ func TestMyzigHillclimb(t *testing.T) {
 		}
 	}
 	cpu := cpuNow() - cpu0
+	ops := 0
+	if tt.h.last != nil {
+		ops = len(tt.h.last.Ops)
+	}
 	out, _ := json.Marshal(map[string]any{
 		"fw": "mygo", "scene": name, "frames": frames,
 		"frame_ms": median(frameMs), "frame_p95": p95(frameMs),
 		"encode_ms": median(encodeMs), "gpu_ms": median(gpuMs),
 		"cpu_ms": float64(cpu.Microseconds()) / 1000 / float64(frames),
-		"ops":    len(host.scene.Ops),
+		"ops":    ops,
 	})
 	fmt.Println("HILLCLIMB " + string(out))
 }

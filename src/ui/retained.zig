@@ -23,6 +23,9 @@ const node_mod = @import("node.zig");
 const Node = node_mod.Node;
 const none = node_mod.none;
 const cull = @import("layout_cull.zig");
+const ev = @import("retained_events.zig");
+pub const Interaction = ev.Interaction;
+pub const EventOptions = ev.Options;
 
 /// What a Context keeps of its island between frames.
 pub const Slot = struct {
@@ -66,13 +69,15 @@ pub const Island = struct {
     /// A binding changed a size or a place since it was arranged.
     moved: bool = true,
     places: ?Places = null,
+    /// The boxes answering the pointer and the keys (`retained_events.zig`).
+    events: ev.Events,
 
     const Size = struct { avail: f32, scale: f32, measured: types.Size, base: types.Size, flexible: bool };
     /// Where its box was arranged, in what view, culling or not.
     const Places = struct { rect: types.Rect, view: types.Rect, culling: bool };
 
     pub fn init(gpa: std.mem.Allocator) Island {
-        return .{ .arena = .init(gpa) };
+        return .{ .arena = .init(gpa), .events = .{ .gpa = gpa } };
     }
 
     pub fn deinit(isl: *Island) void {
@@ -105,6 +110,24 @@ pub const Island = struct {
         _ = signals.effectWith(b, B.run);
     }
 
+    /// Answers box `index` (in the island's view) as an immediate view's
+    /// `interact` does: `f` gets how the pointer and the keys relate to
+    /// it each frame they may have changed, and writes signals or boxes.
+    pub fn on(isl: *Island, index: u32, opts: EventOptions, ctx: anytype, comptime f: fn (@TypeOf(ctx), Interaction) void) void {
+        const H = struct {
+            fn answer(p: *anyopaque, _: *Context, _: u32, it: Interaction) bool {
+                f(@ptrCast(@alignCast(p)), it);
+                return it.hovered or it.pressed or it.focused;
+            }
+        };
+        isl.handle(index, opts, ctx, H.answer);
+    }
+
+    /// `on` with the handler's own answer, for widgets.
+    pub fn handle(isl: *Island, index: u32, opts: EventOptions, ctx: anytype, f: ev.Fn) void {
+        isl.events.add(isl.c.?, isl.base, index, opts, @ptrCast(@constCast(ctx)), f);
+    }
+
     /// Box `rel` changed its size: it and the boxes it is in are measured
     /// and arranged again, the others are kept.
     fn resized(isl: *Island, rel: u32) void {
@@ -133,6 +156,7 @@ pub const Island = struct {
     fn drop(isl: *Island) void {
         if (isl.scope) |s| s.dispose();
         isl.scope = null;
+        isl.events.deinit();
         if (isl.c) |c| if (c.island.island == isl) {
             c.island.island = null;
         };
@@ -153,7 +177,11 @@ pub fn retained(c: *Context, isl: *Island, style: types.Style, state: anytype, c
     defer c.end();
     c.island.box = box;
     isl.seen = c.frame;
-    if (!isl.built) return build(c, isl, box, state, view);
+    if (!isl.built) {
+        build(c, isl, box, state, view);
+        return isl.events.run(c, isl.base);
+    }
+    defer isl.events.run(c, isl.base);
     if (isl.count == 0) return;
     const n = &c.nodes.items[box];
     n.first_child = isl.first +% isl.base;

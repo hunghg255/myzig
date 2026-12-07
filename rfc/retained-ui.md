@@ -1,6 +1,7 @@
 # RFC: retained native UI with signals
 
-Status: phases 1 to 4 done (2026-12-07): `ui.reactive`, `ui.retained`. Follows mygo 1.0 (`egoist/mygo`,
+Status: phases 1 to 4 done, phase 5 begun (2026-12-07): `ui.reactive`,
+`ui.retained`, `ui.island.button`. Follows mygo 1.0 (`egoist/mygo`,
 `docs/rfc/retained-ui.md`, released as 1.0.0-beta on 2026-12-07).
 
 ## Why
@@ -160,6 +161,13 @@ the same (`--hash`), and `zig build test` as before.
    ranges and places (`Context.rects`) are left.
 5. **Widgets**, one family at a time (text, buttons and fields, lists and
    tables, overlays, the editor), each with its tests in both forms.
+   Begun: an island's boxes answer the pointer and the keys
+   (`Island.on`, `retained_events.zig`) as `interact` does, a frame
+   answering only the boxes that may have changed; `ui.island.button`
+   shares `ui.button`'s look (`widgets.buttonLook`) and matches it
+   instance for instance through hover, presses, clicks, Tab and Enter.
+   Next: keyed lists (`each`), which filters, sorts and searches need,
+   then fields.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

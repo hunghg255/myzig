@@ -408,6 +408,8 @@ pub const reactive = @import("reactive.zig");
 pub const retained = @import("retained.zig").retained;
 pub const Island = @import("retained.zig").Island;
 pub const IslandChange = @import("retained.zig").Change;
+/// Widgets for retained islands: `ui.island.button`.
+pub const island = @import("retained_widgets.zig");
 /// A box of the tree, as a binding writes it.
 pub const Node = @import("node.zig").Node;
 /// GPU renderers against the CPU one, for plugins' tests.

@@ -55,6 +55,7 @@ test {
     _ = @import("tests_retained_widgets.zig");
     _ = @import("tests_retained_each.zig");
     _ = @import("tests_retained_field.zig");
+    _ = @import("tests_retained_controls.zig");
     _ = @import("textdoc.zig");
     _ = @import("textarea.zig");
     _ = @import("editor/regex.zig");

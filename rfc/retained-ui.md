@@ -2,8 +2,9 @@
 
 Status: phases 1 to 4 done, phase 5 begun (2026-12-07): `ui.reactive`,
 `ui.retained`, `ui.island.button`, keyed lists (`Island.each`),
-`ui.island.textField`. Follows
-mygo 1.0 (`egoist/mygo`, `docs/rfc/retained-ui.md`, released as 1.0.0-beta on 2026-12-07).
+`ui.island.textField`, checkboxes, switches, radio buttons, sliders.
+Follows mygo 1.0 (`egoist/mygo`, `docs/rfc/retained-ui.md`, released as
+1.0.0-beta on 2026-12-07).
 
 ## Why
 
@@ -178,7 +179,12 @@ the same (`--hash`), and `zig build test` as before.
    once and rewritten when answered, those not shown out of the flow
    with nothing to paint; a field is answered when hovered or focused,
    or when its buffer changed (`TextBuffer.gen`, `Options.watch`).
-   Next: the other form controls.
+   Checkboxes, switches, radio buttons and sliders over signals
+   (`retained_controls.zig`), their looks shared with `widgets.zig`
+   (`checkLook`, `switchLook`, `sliderLook`, `sliderInput`); a control
+   is also answered when its signal no longer holds what it shows,
+   which handlers learn at the start of each build (`watch`), as an
+   immediate view would. Next: selects and their overlays.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

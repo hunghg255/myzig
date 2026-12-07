@@ -152,3 +152,10 @@ pub fn textField(c: *Context, isl: *Island, buffer: *TextBuffer, opts: FieldOpti
 
 /// A field's box it does not show this frame.
 const hidden: types.Style = .{ .absolute = true };
+
+const controls = @import("retained_controls.zig");
+pub const checkbox = controls.checkbox;
+pub const toggle = controls.toggle;
+pub const radio = controls.radio;
+pub const slider = controls.slider;
+pub const SliderOptions = controls.SliderOptions;

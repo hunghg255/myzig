@@ -160,3 +160,6 @@ pub const radio = controls.radio;
 pub const slider = controls.slider;
 pub const SliderOptions = controls.SliderOptions;
 pub const select = @import("retained_select.zig").select;
+const overlays = @import("retained_overlays.zig");
+pub const menuButton = overlays.menuButton;
+pub const popover = overlays.popover;

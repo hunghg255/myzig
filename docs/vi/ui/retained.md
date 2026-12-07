@@ -126,6 +126,37 @@ _ = ui.island.select(c, isl, &s.plan, &plans, &s.plan_state, .{ .label = "Plan" 
 - Nó mở, chọn và đóng như `ui.select`: click, phím mũi tên, Enter, Escape, nhấn ra ngoài.
 - `options` và `state` phải sống lâu bằng island.
 
+<a id="menus-and-popovers"></a>
+
+## Menu và popover
+
+```zig
+_ = ui.island.menuButton(c, isl, "File", &s.file, .{}, s, struct {
+    fn f(x: *State, m: *ui.MenuPanel) void {
+        if (m.item("New", .{})) x.made.set(x.made.peek() + 1);
+    }
+}.f);
+const more = ui.island.button(c, isl, "More", .{}, s, struct {
+    fn f(x: *State) void {
+        x.more.toggle();
+    }
+}.f);
+ui.island.popover(isl, more, &s.more, .{}, s, struct {
+    fn f(x: *State, cx: *ui.Context) void {
+        if (ui.button(cx, "Rename", .{}).clicked) x.more.close();
+    }
+}.f);
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.menuButton(c, isl, title, menu, opts, ctx, items)` | `ui.menuButton` trong island; `items` dựng menu đang mở |
+| `ui.island.popover(isl, anchor, state, opts, ctx, content)` | một popover cạnh box `anchor` khi `state` mở |
+
+- Nút được tạo một lần. Menu hay popover được dựng mỗi frame nó hiện bằng code immediate, và các mục hay nội dung của nó là một view immediate.
+- Chúng mở, chọn và đóng như bản immediate: con trỏ, phím mũi tên, Enter, Escape, nhấn ra ngoài.
+- Box nào yêu cầu dựng lại trong lúc được trả lời thì được trả lời lại ở lượt dựng đó.
+
 <a id="keyed-lists"></a>
 
 ## Danh sách theo key
@@ -190,7 +221,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
 - Một island mỗi cửa sổ.
-- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider và select: chưa có widget khác, không chữ xuống dòng, không grid, chưa có overlay riêng.
+- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider, select, menu button và popover: chưa có widget khác, không chữ xuống dòng, không grid.
 - Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
 - Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.

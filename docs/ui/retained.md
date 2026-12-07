@@ -117,6 +117,35 @@ _ = ui.island.select(c, isl, &s.plan, &plans, &s.plan_state, .{ .label = "Plan" 
 - It opens, chooses and closes as `ui.select` does: a click, the arrows, Enter, Escape, a press outside.
 - `options` and `state` live as long as the island.
 
+## Menus and popovers
+
+```zig
+_ = ui.island.menuButton(c, isl, "File", &s.file, .{}, s, struct {
+    fn f(x: *State, m: *ui.MenuPanel) void {
+        if (m.item("New", .{})) x.made.set(x.made.peek() + 1);
+    }
+}.f);
+const more = ui.island.button(c, isl, "More", .{}, s, struct {
+    fn f(x: *State) void {
+        x.more.toggle();
+    }
+}.f);
+ui.island.popover(isl, more, &s.more, .{}, s, struct {
+    fn f(x: *State, cx: *ui.Context) void {
+        if (ui.button(cx, "Rename", .{}).clicked) x.more.close();
+    }
+}.f);
+```
+
+| Function | |
+|---|---|
+| `ui.island.menuButton(c, isl, title, menu, opts, ctx, items)` | `ui.menuButton` in an island; `items` builds the open menu |
+| `ui.island.popover(isl, anchor, state, opts, ctx, content)` | a popover beside box `anchor` while `state` is open |
+
+- The button is made once. The menu or the popover is built each frame it shows by the immediate code, and its items or content are an immediate view.
+- They open, choose and close as their immediate twins do: the pointer, the arrows, Enter, Escape, a press outside.
+- A box that asks for another build while answered is answered again in it.
+
 ## Keyed lists
 
 ```zig
@@ -175,7 +204,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 - One island per window.
-- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders and selects: no other widgets, no wrapping text, no grids, no overlays of their own.
+- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders, selects, menu buttons and popovers: no other widgets, no wrapping text, no grids.
 - A list's row is one box, and a list is not inside another list's row.
 - The items `items` returns must live until the list changes again.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.

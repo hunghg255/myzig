@@ -23,6 +23,10 @@ pub const Options = struct {
     /// though nothing of the pointer or the keys changed (its app changed
     /// what it shows).
     watch: ?*const fn (ctx: *anyopaque) bool = null,
+    /// Answered only through `watch` and while it asks to be, with where
+    /// its box is, not how the pointer relates to it: for what a box
+    /// with a handler of its own also opens (a popover beside a button).
+    passive: bool = false,
 };
 
 /// Answers box `index` with `it`; true while it needs answering again
@@ -43,6 +47,9 @@ const Handler = struct {
     /// The `round` that last answered it.
     round: u64 = 0,
 };
+
+/// Marks a handler in `due` to answer only if its `watch` says so.
+const ask: u32 = 1 << 31;
 
 pub const Events = struct {
     /// The island's allocator, not the window's.
@@ -73,11 +80,13 @@ pub const Events = struct {
     /// Answers box `index` (of the island, from `base`) from now on.
     pub fn add(e: *Events, c: *Context, base: u32, index: u32, opts: Options, ctx: *anyopaque, f: Fn) void {
         const id = c.nodes.items[index].id;
-        c.nodes.items[index].interactive = true;
         const k: u32 = @intCast(e.handlers.items.len);
         e.handlers.append(e.gpa, .{ .id = id, .rel = index - base, .seq = k, .opts = opts, .ctx = ctx, .f = f }) catch @panic("OOM");
-        e.by_id.put(e.gpa, id, k) catch @panic("OOM");
-        if (opts.focusable) e.focusables.append(e.gpa, id) catch @panic("OOM");
+        if (!opts.passive) {
+            c.nodes.items[index].interactive = true;
+            e.by_id.put(e.gpa, id, k) catch @panic("OOM");
+            if (opts.focusable) e.focusables.append(e.gpa, id) catch @panic("OOM");
+        }
         if (opts.watch != null) e.watched.append(e.gpa, k) catch @panic("OOM");
     }
 
@@ -87,27 +96,30 @@ pub const Events = struct {
         e.round += 1;
         c.focus_order.appendSlice(c.gpa, e.focusables.items) catch {};
         e.next_live.clearRetainingCapacity();
-        // Those this build answers, chosen before any is: what the app
-        // changed before it, as an immediate view would see it.
+        // Those this build answers: those the pointer, the keys or the
+        // last frame name, and those watched, asked in their turn.
         e.due.clearRetainingCapacity();
         if (c.access.enabled) {
             for (0..e.handlers.items.len) |k| e.want(@intCast(k));
         } else {
-            for (e.watched.items) |k| {
-                const h = &e.handlers.items[k];
-                if (!h.dead and h.opts.watch.?(h.ctx)) e.want(k);
-            }
             for (e.live.items) |k| e.want(k);
             for ([_]u64{ c.hot, c.active, c.focus }) |id| if (e.by_id.get(id)) |k| e.want(k);
             for (c.hot_path.items) |id| if (e.by_id.get(id)) |k| e.want(k);
+            for (e.watched.items) |k| if (e.handlers.items[k].round != e.round) e.due.append(e.gpa, k | ask) catch {};
         }
-        // In the tree's order: one answer may change what the next sees.
+        // In the tree's order, as an immediate view runs its widgets: a
+        // watched one sees what those before it changed.
         std.mem.sort(u32, e.due.items, e, struct {
             fn lt(x: *Events, a: u32, b: u32) bool {
-                return x.handlers.items[a].seq < x.handlers.items[b].seq;
+                return x.handlers.items[a & ~ask].seq < x.handlers.items[b & ~ask].seq;
             }
         }.lt);
-        for (e.due.items) |k| e.answer(c, base, k);
+        for (e.due.items) |d| {
+            const k = d & ~ask;
+            const h = &e.handlers.items[k];
+            if (d & ask != 0 and (h.dead or !h.opts.watch.?(h.ctx))) continue;
+            e.answer(c, base, k);
+        }
         std.mem.swap(std.ArrayList(u32), &e.live, &e.next_live);
     }
 
@@ -123,9 +135,17 @@ pub const Events = struct {
         const index = base + h.rel;
         // The island's focusable boxes are in the order already.
         const order = c.focus_order.items.len;
-        const it = c.interact(index, .{ .focusable = h.opts.focusable, .keys = h.opts.keys });
+        const id = c.nodes.items[index].id;
+        const it = if (h.opts.passive) Interaction{ .id = id, .rect = c.rects.get(id), .hovered = false, .pressed = false, .clicked = false, .focused = c.focus == id } //
+            else c.interact(index, .{ .focusable = h.opts.focusable, .keys = h.opts.keys });
         c.focus_order.shrinkRetainingCapacity(order);
-        if (h.f(h.ctx, c, index, it)) e.next_live.append(e.gpa, k) catch {};
+        // One that asks for the frame to be built again is answered
+        // again: what it changed may change how it looks.
+        const changed = c.changed;
+        c.changed = false;
+        const again = h.f(h.ctx, c, index, it) or c.changed;
+        c.changed = c.changed or changed;
+        if (again) e.next_live.append(e.gpa, k) catch {};
     }
 
     pub fn kill(e: *Events, k: u32) void {
@@ -141,6 +161,10 @@ pub const Events = struct {
         var seq: u32 = 0;
         var top = first + base;
         while (top != none) : (top = c.nodes.items[top].next) e.gather(c, top, &seq);
+        // A passive one comes right after its box's own.
+        for (e.handlers.items) |*h| if (h.opts.passive and !h.dead) if (e.by_id.get(h.id)) |k| {
+            h.seq = e.handlers.items[k].seq + 1;
+        };
     }
 
     fn gather(e: *Events, c: *Context, i: u32, seq: *u32) void {
@@ -148,7 +172,7 @@ pub const Events = struct {
         if (n.interactive) if (e.by_id.get(n.id)) |k| {
             const h = &e.handlers.items[k];
             h.seq = seq.*;
-            seq.* += 1;
+            seq.* += 2;
             if (h.opts.focusable) e.focusables.append(e.gpa, n.id) catch {};
         };
         var ch = n.first_child;

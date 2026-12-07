@@ -9,6 +9,9 @@ const widgets = @import("widgets.zig");
 const retained = @import("retained.zig");
 const ev = @import("retained_events.zig");
 const Island = retained.Island;
+const textfield = @import("textfield.zig");
+const TextBuffer = textfield.TextBuffer;
+const ids = @import("context_ids.zig");
 
 pub const ButtonOptions = widgets.ButtonOptions;
 
@@ -63,3 +66,89 @@ pub fn button(c: *Context, isl: *Island, title: []const u8, opts: ButtonOptions,
     isl.handle(i, .{ .focusable = !opts.disabled, .keys = !opts.disabled }, b, B.answer);
     return i;
 }
+
+pub const FieldOptions = textfield.Options;
+pub const FieldResult = textfield.Result;
+
+/// `ui.textField` in an island, editing `buffer`: `on_edit(ctx, result)`
+/// runs when its text changed, Return was pressed or the suggestion was
+/// taken. It shows what its buffer's functions change (not its bytes
+/// written directly) in the next frame it builds. Returns its box.
+pub fn textField(c: *Context, isl: *Island, buffer: *TextBuffer, opts: FieldOptions, ctx: anytype, comptime on_edit: fn (@TypeOf(ctx), FieldResult) void) u32 {
+    const base = textfield.boxStyle(opts);
+    const i = c.open(base, null);
+    // Its boxes, all made now: those a frame does not show have no size
+    // and nothing to paint, out of the row's flow.
+    var leaves: [5]u32 = undefined;
+    for (&leaves) |*l| l.* = c.leaf(hidden, .none, null) - isl.base;
+    c.end();
+    const F = struct {
+        base: types.Style,
+        opts: FieldOptions,
+        buffer: *TextBuffer,
+        ctx: @TypeOf(ctx),
+        isl: *Island,
+        leaves: [5]u32,
+        /// The buffer's `gen` it last showed.
+        gen: u32 = 0,
+
+        fn watch(p: *anyopaque) bool {
+            const f: *@This() = @ptrCast(@alignCast(p));
+            return f.buffer.want_caret != null or f.buffer.gen != f.gen;
+        }
+
+        fn answer(p: *anyopaque, cx: *Context, index: u32, it: retained.Interaction) bool {
+            const f: *@This() = @ptrCast(@alignCast(p));
+            if (f.opts.disabled and cx.focus == it.id) cx.focus = 0;
+            // Answered again after a while, its ring moves from rest.
+            ev.rest(cx, it.id, 0, 0);
+            const fr = f.show(cx, index, it) orelse return false;
+            const r = fr.result;
+            if (r.changed or r.submitted or r.accepted) on_edit(f.ctx, r);
+            return it.hovered or it.pressed or it.focused or fr.focus != 0;
+        }
+
+        fn show(f: *@This(), cx: *Context, index: u32, it: retained.Interaction) ?textfield.Frame {
+            // Its text changed in place (the same slice, other bytes), or
+            // its app moves the caret.
+            const set = f.buffer.want_caret != null or f.buffer.gen != f.gen;
+            // Its look is painted: nothing is measured again for it.
+            cx.node(index).style = f.base;
+            const fr = textfield.frame(cx, index, it, f.buffer, f.opts) orelse return null;
+            const parts = textfield.parts(cx, it, f.buffer, fr.edit, f.opts, fr.result.focused);
+            var k: u32 = 0;
+            for (f.leaves, parts.leaves, 0..) |rel, leaf, j| {
+                const m = f.isl.node(rel);
+                const l: textfield.Leaf = leaf orelse .{ .style = hidden };
+                // As the immediate field's boxes are named: by their place.
+                const id = if (leaf != null) ids.mixId(it.id, k) else ids.mixId(it.id, 64 + @as(u32, @intCast(j)));
+                if (leaf != null) k += 1;
+                if (m.id != id or !std.meta.eql(m.style, l.style) or !std.meta.eql(m.content, l.content)) {
+                    m.id = id;
+                    m.style = l.style;
+                    m.content = l.content;
+                    f.isl.resized(rel);
+                }
+            }
+            // Its text's bytes changed, in the same slice.
+            if (set or fr.result.changed) f.isl.resized(f.leaves[1]);
+            f.gen = f.buffer.gen;
+            textfield.tell(cx, it, f.buffer, fr.edit, f.opts, fr.result.focused);
+            return fr;
+        }
+    };
+    const f = c.alloc().create(F) catch @panic("OOM");
+    f.* = .{ .base = base, .opts = opts, .buffer = buffer, .ctx = ctx, .isl = isl, .leaves = leaves, .gen = buffer.gen };
+    // Its texts live with the island.
+    f.opts.placeholder = c.alloc().dupe(u8, opts.placeholder) catch @panic("OOM");
+    f.opts.suggestion = c.alloc().dupe(u8, opts.suggestion) catch @panic("OOM");
+    f.opts.label = c.alloc().dupe(u8, opts.label) catch @panic("OOM");
+    for (&f.leaves) |*rel| isl.track(rel);
+    const id = c.node(i).id;
+    _ = f.show(c, i, .{ .id = id, .rect = null, .hovered = false, .pressed = false, .clicked = false, .focused = c.focus == id });
+    isl.handle(i, .{ .focusable = !opts.disabled, .watch = F.watch }, f, F.answer);
+    return i;
+}
+
+/// A field's box it does not show this frame.
+const hidden: types.Style = .{ .absolute = true };

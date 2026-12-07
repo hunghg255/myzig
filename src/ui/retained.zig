@@ -255,8 +255,13 @@ pub fn retained(c: *Context, isl: *Island, style: types.Style, state: anytype, c
     n.first_child = isl.first +% isl.base;
     n.last_child = isl.last +% isl.base;
     n.child_count = isl.count;
-    var ch = n.first_child;
-    while (ch != none) : (ch = c.nodes.items[ch].next) c.nodes.items[ch].parent = box;
+    // Linked to the box last frame, if it is where it was: what lets go of
+    // the links (`relocate`, `rects`) lets go of them all.
+    const items = c.nodes.items;
+    if (items[n.first_child].parent != box or items[n.last_child].parent != box) {
+        var ch = n.first_child;
+        while (ch != none) : (ch = items[ch].next) items[ch].parent = box;
+    }
     if (isl.pinned) cull.pinOpen(c);
 }
 

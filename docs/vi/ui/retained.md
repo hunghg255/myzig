@@ -138,13 +138,19 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 
 ## Chi phí
 
-3.000 dòng của hillclimb (`kept_hover`, `kept_page`), phần việc của một
+3.000 dòng của hillclimb (`kept_*` so với `rows_*`), phần việc của một
 frame do callgrind đếm:
 
 | cảnh | immediate | island |
 |---|---:|---:|
 | dáng vẻ một dòng | 32,9 M lệnh | 1,6 M |
 | các dòng dời một trang | 33,0 M | 2,4 M |
+| sắp xếp, mọi dòng dời chỗ | 40,0 M | 2,8 M |
+| lọc, 2.000 dòng đi hoặc đến | 24,5 M | 16,7 M |
+| tìm, từng chữ | 19,9 M | 19,0 M |
+
+Tạo một dòng tốn khoảng bằng dựng một dòng mỗi frame. Danh sách lợi
+nhất khi các dòng của nó ở lại.
 
 Điểm ảnh giống hệt từng frame (`--hash`). Khi vẽ, chỉ những box được vẽ
 tới mới cần tính ink, cả trong island lẫn view immediate.

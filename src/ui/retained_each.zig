@@ -143,6 +143,7 @@ pub fn each(
     const l = gpa.create(L) catch @panic("OOM");
     l.* = .{ .base = .{ .isl = isl, .rel = box - isl.base, .sync = L.sync, .destroy = L.destroy }, .ctx = ctx };
     isl.eaches.append(gpa, &l.base) catch @panic("OOM");
+    isl.lists = &fns;
     _ = signals.effectWith(l, L.track);
     // The first rows, where the view makes them.
     L.sync(&l.base, c);
@@ -189,7 +190,14 @@ fn mount(c: *Context, e: *Each, k: u64, arg: *const anyopaque, build: *const fn 
 /// dead, until `compact`.
 fn kill(isl: *Island, row: *Row) void {
     const nodes = isl.c.?.nodes.items[isl.base + row.start ..][0..row.len];
-    for (nodes) |*n| n.* = .{ .id = 0, .style = .{}, .culled = true };
+    // Out of the tree; what scans of every box read says it is nothing.
+    for (nodes) |*n| {
+        n.id = 0;
+        n.content = .none;
+        n.culled = true;
+        n.interactive = false;
+        n.style.scroll = false;
+    }
     for (row.handlers.items) |k| isl.events.kill(k);
     isl.dead += row.len;
     row.free(isl.events.gpa);
@@ -309,6 +317,14 @@ fn walk(nodes: []const Node, base: u32, rel: u32, out: *std.ArrayList(u32)) void
 }
 
 /// Lets go of every list and row (the island is let go of).
+/// What the island calls of this file, through `Island.lists`.
+pub const Fns = struct {
+    flush: *const fn (*Context, *Island) void,
+    deinit: *const fn (*Island) void,
+};
+
+const fns: Fns = .{ .flush = flush, .deinit = deinit };
+
 pub fn deinit(isl: *Island) void {
     const gpa = isl.events.gpa;
     for (isl.eaches.items) |e| e.deinit(gpa);

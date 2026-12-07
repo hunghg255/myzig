@@ -74,6 +74,8 @@ pub const Island = struct {
     events: ev.Events,
     /// Its keyed lists (`retained_each.zig`), and whether one changed.
     eaches: std.ArrayList(*each_mod.Each) = .empty,
+    /// Set by the first list: apps without lists do not link their code.
+    lists: ?*const each_mod.Fns = null,
     pending: bool = false,
     /// The frame whose build last started with its boxes: a list changed
     /// after that is built again in the same frame.
@@ -191,7 +193,7 @@ pub const Island = struct {
     /// next shown.
     fn drop(isl: *Island) void {
         // Rows first: their scopes may be the island's scope's.
-        each_mod.deinit(isl);
+        if (isl.lists) |l| l.deinit(isl);
         isl.eaches.deinit(isl.events.gpa);
         isl.eaches = .empty;
         isl.refs.deinit(isl.events.gpa);
@@ -283,7 +285,7 @@ pub fn restart(c: *Context, root: Node) void {
             if (isl.base != 1) relocate(c, isl);
             c.nodes.shrinkRetainingCapacity(1 + isl.len);
             isl.restarted = c.frame;
-            if (isl.pending) each_mod.flush(c, isl);
+            if (isl.pending) if (isl.lists) |l| l.flush(c, isl);
             keep = isl.len;
         } else isl.drop();
     }

@@ -102,7 +102,7 @@ pub const Line = struct {
 };
 
 /// The line box `index` paints with `t` at (x, y).
-pub fn line(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const Text, x: f32, y: f32, clip4: [4]f32, opacity: f32) ?Line {
+fn line(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const Text, x: f32, y: f32, clip4: [4]f32, opacity: f32) ?Line {
     if (k.entries.count() >= most and !k.entries.contains(index)) k.clear(gpa);
     const key = keyOf(c, t, x, y, clip4, opacity);
     const g = k.entries.getOrPut(gpa, index) catch return null;
@@ -112,7 +112,7 @@ pub fn line(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *cons
 
 /// Keeps `out`, what the line made now, if it painted there last frame
 /// too.
-pub fn keep(gpa: std.mem.Allocator, k: *Texts, index: u32, l: Line, t: *const Text, out: []const gpu.Instance) void {
+fn keep(gpa: std.mem.Allocator, k: *Texts, index: u32, l: Line, t: *const Text, out: []const gpu.Instance) void {
     const e = l.e;
     const stays = !l.new and std.meta.eql(e.seen, l.key);
     e.seen = l.key;
@@ -124,3 +124,24 @@ pub fn keep(gpa: std.mem.Allocator, k: *Texts, index: u32, l: Line, t: *const Te
     e.out.appendSlice(gpa, out) catch return k.forget(gpa, index);
     e.key = l.key;
 }
+
+/// How a box paints its line: `run(ctx)` draws it into the frame.
+pub const Draw = struct { ctx: *const anyopaque, run: *const fn (*const anyopaque) void };
+
+/// Paints box `index`'s line `t` at (x, y): what it painted last frame,
+/// or what `draw` draws (kept for the frames to come).
+fn paint(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const Text, x: f32, y: f32, clip4: [4]f32, opacity: f32, out: *std.ArrayList(gpu.Instance), draw: Draw) void {
+    const l = line(c, gpa, k, index, t, x, y, clip4, opacity) orelse return draw.run(draw.ctx);
+    if (l.made(t)) |made| {
+        out.appendSlice(c.gpa, made) catch {};
+        return;
+    }
+    const first = out.items.len;
+    draw.run(draw.ctx);
+    keep(gpa, k, index, l, t, out.items[first..]);
+}
+
+/// Reached through the island (`Island.lines`): apps without one do not
+/// carry it.
+pub const Fns = struct { paint: *const @TypeOf(paint) };
+pub const fns: Fns = .{ .paint = paint };

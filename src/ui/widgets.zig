@@ -193,9 +193,9 @@ pub const ButtonOptions = struct {
     icon: []const u8 = "",
 };
 
-pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
-    const th = c.theme;
-    const i = c.open(.{
+/// A button's box, before how the pointer relates to it.
+pub fn buttonStyle(opts: ButtonOptions) Style {
+    return .{
         .direction = .row,
         .width = opts.width,
         .padding = .xy(opts.size, opts.size * 0.5),
@@ -204,18 +204,14 @@ pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
         .justify = .center,
         .opacity = if (opts.disabled) 0.45 else 1,
         .control = true,
-    }, null);
-    defer c.end();
-    var it = c.interact(i, .{ .focusable = !opts.disabled, .keys = !opts.disabled });
-    // An icon alone is named by its symbol, unless the app names it.
-    c.describe(it.id, .{ .role = .button, .disabled = opts.disabled, .label = if (title.len == 0) opts.icon else null });
-    if (opts.disabled) {
-        it.clicked = false;
-        it.hovered = false;
-        it.pressed = false;
-    }
-    const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
-    const press = c.animate(it.id, 1, if (it.pressed) 1 else 0, 30);
+    };
+}
+
+/// A button's look, `hover` and `press` of the way there (0 to 1): its
+/// box's style, and the color of its title. `button` and a retained
+/// island's (`retained_widgets.zig`) share it.
+pub fn buttonLook(c: *Context, i: u32, it: Interaction, opts: ButtonOptions, hover: f32, press: f32) Color {
+    const th = c.theme;
     const n = c.node(i);
     var fg = th.text;
     switch (opts.variant) {
@@ -241,10 +237,37 @@ pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
     focusRing(c, i, it);
     n.style.offset.y = press * 0.5;
     n.style.gap = opts.size * 0.4;
+    return fg;
+}
+
+/// What a button tells assistive technology.
+pub fn describeButton(c: *Context, id: u64, title: []const u8, opts: ButtonOptions) void {
+    // An icon alone is named by its symbol, unless the app names it.
+    c.describe(id, .{ .role = .button, .disabled = opts.disabled, .label = if (title.len == 0) opts.icon else null });
+}
+
+pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
+    const i = c.open(buttonStyle(opts), null);
+    defer c.end();
+    var it = c.interact(i, .{ .focusable = !opts.disabled, .keys = !opts.disabled });
+    describeButton(c, it.id, title, opts);
+    if (opts.disabled) {
+        it.clicked = false;
+        it.hovered = false;
+        it.pressed = false;
+    }
+    const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
+    const press = c.animate(it.id, 1, if (it.pressed) 1 else 0, 30);
+    const fg = buttonLook(c, i, it, opts, hover, press);
     if (it.clicked) c.changed = true;
+    buttonContent(c, title, opts, fg);
+    return it;
+}
+
+/// A button's icon and title.
+pub fn buttonContent(c: *Context, title: []const u8, opts: ButtonOptions, fg: Color) void {
     if (opts.icon.len > 0) icon(c, opts.icon, .{ .size = opts.size, .weight = .medium, .color = fg });
     if (title.len > 0) text(c, title, .{ .size = opts.size, .weight = .medium, .color = fg });
-    return it;
 }
 
 /// A checkbox and its label; returns true when toggled.

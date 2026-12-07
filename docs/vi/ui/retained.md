@@ -42,6 +42,29 @@ Tạo island bằng `ui.Island.init(gpa)` và giải phóng bằng `deinit`.
 
 `change` là `.paint` cho dáng vẻ của box, `.layout` cho kích thước hay vị trí.
 
+<a id="buttons-and-events"></a>
+
+## Nút và sự kiện
+
+```zig
+_ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
+    fn f(x: *Table) void {
+        x.saved.set(x.saved.peek() + 1);
+    }
+}.f);
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.button(c, isl, title, opts, ctx, on_click)` | `ui.button` trong island; trả về box của nút |
+| `isl.on(index, opts, ctx, f)` | `f` nhận `Interaction` của box khi nó có thể đã đổi |
+
+- Nút trong island trông như `ui.button`, từng frame: hover, nhấn, viền focus.
+- Enter và Space click nút đang có focus. Nút bị tắt không nhận click.
+- Tab đi tới nút của island đúng vị trí của chúng trong cây.
+- Mỗi frame chỉ trả lời box dưới con trỏ, đang nhấn hay có focus, và những box như vậy ở frame trước.
+- Khi bật công cụ trợ năng, mọi box đều được trả lời và mô tả.
+
 <a id="behavior"></a>
 
 ## Hành vi
@@ -60,10 +83,11 @@ Tạo island bằng `ui.Island.init(gpa)` và giải phóng bằng `deinit`.
 
 ## Giới hạn
 
-Đây là giai đoạn 4 của [RFC về UI retained](../../../rfc/retained-ui.md):
+Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
 - Một island mỗi cửa sổ.
-- Chỉ box và chữ: không widget, không chữ xuống dòng, không grid, không overlay.
+- Box, chữ và nút: chưa có widget khác, không chữ xuống dòng, không grid, không overlay.
+- Chưa có danh sách theo key: không thêm, bớt hay đổi chỗ dòng.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.
 
 <a id="cost"></a>

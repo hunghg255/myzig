@@ -41,6 +41,27 @@ Make the island with `ui.Island.init(gpa)` and free it with `deinit`.
 
 `change` is `.paint` for how a box looks, `.layout` for its size or place.
 
+## Buttons and events
+
+```zig
+_ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
+    fn f(x: *Table) void {
+        x.saved.set(x.saved.peek() + 1);
+    }
+}.f);
+```
+
+| Function | |
+|---|---|
+| `ui.island.button(c, isl, title, opts, ctx, on_click)` | `ui.button` in an island; returns its box |
+| `isl.on(index, opts, ctx, f)` | `f` gets the box's `Interaction` when it may have changed |
+
+- An island's button looks as `ui.button` looks, frame for frame: hover, press, focus ring.
+- Enter and Space click a focused button. A disabled one takes no click.
+- Tab reaches an island's buttons in their place in the tree.
+- A frame answers only the boxes under the pointer, pressed or focused, and those that were last frame.
+- With assistive technology on, every box is answered and described.
+
 ## Behavior
 
 - The view runs once, the first frame that shows the island.
@@ -55,10 +76,11 @@ Make the island with `ui.Island.init(gpa)` and free it with `deinit`.
 
 ## Limits
 
-This is phase 4 of [the retained UI RFC](../../rfc/retained-ui.md):
+This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 - One island per window.
-- Boxes and text only: no widgets, no wrapping text, no grids, no overlays.
+- Boxes, text and buttons: no other widgets, no wrapping text, no grids, no overlays.
+- No keyed lists yet: rows are not added, removed or moved.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.
 
 ## Cost

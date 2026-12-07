@@ -373,28 +373,44 @@ pub const MenuButtonOptions = struct {
 /// as the pointer goes down on it, or for Enter, Space or Down while it
 /// has the focus (after a click).
 pub fn menuButton(c: *Context, title: []const u8, m: *Menu, opts: MenuButtonOptions) ?*MenuPanel {
-    const th = c.theme;
-    const box = c.open(.{
+    const box = c.open(menuButtonStyle(c, opts), null);
+    const it = c.interact(box, .{ .focusable = !opts.disabled });
+    _ = menuButtonLook(c, box, it, title, m, opts);
+    menuButtonContent(c, title, opts);
+    c.end();
+    if (opts.disabled) return null;
+    return buttonMenu(c, m, it);
+}
+
+/// A menu button's box, before its look.
+pub fn menuButtonStyle(c: *const Context, opts: MenuButtonOptions) types.Style {
+    return .{
         .direction = .row,
         .width = opts.width,
         .padding = .xy(opts.size * 0.8, opts.size * 0.5),
         .gap = opts.size * 0.4,
         .radius = 8,
         .align_items = .center,
-        .border = th.border,
+        .border = c.theme.border,
         .opacity = if (opts.disabled) 0.45 else 1,
         .control = true,
-    }, null);
-    const it = c.interact(box, .{ .focusable = !opts.disabled });
+    };
+}
+
+/// A menu button's look, hovered or open; returns how far it is hovered.
+pub fn menuButtonLook(c: *Context, box: u32, it: Interaction, title: []const u8, m: *const Menu, opts: MenuButtonOptions) f32 {
+    const th = c.theme;
     c.describe(it.id, .{ .role = .menu_button, .label = title, .expanded = m.state.open, .disabled = opts.disabled });
     const hover = c.animate(it.id, 0, if (it.hovered and !opts.disabled) 1 else 0, 20);
     c.node(box).style.background = th.surface.mix(th.surface_hover, if (m.state.open) 1 else hover);
     c.node(box).style.shadow = .{ .color = th.shadow.alpha(0.5), .blur = 2, .y = 1 };
+    return hover;
+}
+
+/// A menu button's title and arrow.
+pub fn menuButtonContent(c: *Context, title: []const u8, opts: MenuButtonOptions) void {
     _ = c.open(.{ .grow = 1 }, null);
     widgets.text(c, title, .{ .size = opts.size, .weight = .medium });
     c.end();
-    widgets.icon(c, "chevron.down", .{ .size = opts.size * 0.75, .weight = .semibold, .color = th.muted });
-    c.end();
-    if (opts.disabled) return null;
-    return buttonMenu(c, m, it);
+    widgets.icon(c, "chevron.down", .{ .size = opts.size * 0.75, .weight = .semibold, .color = c.theme.muted });
 }

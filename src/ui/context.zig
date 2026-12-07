@@ -10,6 +10,7 @@ const types = @import("types.zig");
 const Theme = @import("theme.zig").Theme;
 const text = @import("text.zig");
 
+const ids = @import("context_ids.zig");
 const cull = @import("layout_cull.zig");
 const node_mod = @import("node.zig");
 pub const none = node_mod.none;
@@ -326,23 +327,12 @@ pub const Context = struct {
     }
 
     fn childId(c: *Context, key: ?[]const u8) u64 {
-        const parent = &c.nodes.items[c.stack.items[c.stack.items.len - 1]];
-        var h = std.hash.Wyhash.init(parent.id);
-        const k = key orelse c.next_key;
-        c.next_key = null;
-        if (k) |v| {
-            h.update(v);
-        } else if (c.next_key_int) |n| {
-            h.update("#");
-            h.update(std.mem.asBytes(&n));
-        } else h.update(std.mem.asBytes(&parent.child_count));
-        c.next_key_int = null;
-        return h.final();
+        return ids.childId(c, key);
     }
 
     /// Adds a node under the open box, made where it lies: a node, its
     /// style above all, is large, and views add thousands a frame.
-    fn add(c: *Context, id: u64, style: *const types.Style, content: Content) u32 {
+    fn add(c: *Context, id: u64, noalias style: *const types.Style, content: Content) u32 {
         const parent_index = c.stack.items[c.stack.items.len - 1];
         const index: u32 = @intCast(c.nodes.items.len);
         const n = c.nodes.addOne(c.gpa) catch @panic("OOM");
@@ -418,13 +408,27 @@ pub const Context = struct {
     /// the frame's memory: layout and paint read them after the view has
     /// returned, so a view may free or change them at once.
     pub fn leaf(c: *Context, style: types.Style, content: Content, key: ?[]const u8) u32 {
-        var kept = content;
-        if (kept == .text) {
-            const a = c.alloc();
-            kept.text.str = a.dupe(u8, kept.text.str) catch @panic("OOM");
-            if (kept.text.spans.len > 0) kept.text.spans = a.dupe(types.Span, kept.text.spans) catch @panic("OOM");
-        }
-        return c.add(c.childId(key), &style, kept);
+        return c.leafIn(style, content, key, false);
+    }
+
+    /// `leaf` for content whose text is already in the frame's memory
+    /// (`print`): kept as it is, not copied again.
+    pub fn leafInFrame(c: *Context, style: types.Style, content: Content, key: ?[]const u8) u32 {
+        return c.leafIn(style, content, key, true);
+    }
+
+    fn leafIn(c: *Context, style: types.Style, content: Content, key: ?[]const u8, in_frame: bool) u32 {
+        const index = c.add(c.childId(key), &style, content);
+        // The text, copied in the node itself rather than in a copy of it.
+        if (!in_frame) switch (c.nodes.items[index].content) {
+            .text => |*t| {
+                const a = c.alloc();
+                t.str = a.dupe(u8, t.str) catch @panic("OOM");
+                if (t.spans.len > 0) t.spans = a.dupe(types.Span, t.spans) catch @panic("OOM");
+            },
+            else => {},
+        };
+        return index;
     }
 
     pub fn node(c: *Context, index: u32) *Node {

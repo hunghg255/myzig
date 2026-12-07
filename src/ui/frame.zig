@@ -68,7 +68,7 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     if (c.layout_seq == 0) c.layout_seq = 1;
     c.layout_pass = c.layout_seq;
     @import("layout_cache.zig").beginFrame(c);
-    _ = layout.measure(c, 0, size.w);
+    _ = layout.measureRoot(c, size.w);
     layout.arrange(c, 0, .{ .w = size.w, .h = size.h });
     c.layout_pass = 0;
     // Boxes inside one out of view have no place (`layout_cull.zig`).

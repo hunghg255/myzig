@@ -298,3 +298,25 @@ reading the nodes. Shrinking them means changing `Style` or `Node`,
 which apps write to.
 
 Pixels are unchanged in all 18 scenes, with and without `--whole`.
+
+## Rows measured once arranged
+
+scroll and rows_* build hundreds of rows a frame and arrange a
+screenful, yet measuring asked every row's texts for their widths.
+
+- A row of a fixed height that fills its parent's width is as tall and
+  as wide whatever its boxes measure. Its measured width only reaches
+  the parent's measured width, and nothing reads that below a box that
+  fills the window (`free`). Such a row is measured without its boxes;
+  they are measured when it is arranged (`layout_lazy.zig`).
+- Left whole: wrapping text, pinned boxes, scroll views, grids, retained
+  islands, baselines, and with assistive technology on.
+- scroll: 3.68 M to 2.72 M instructions a frame; `measure` went from
+  951 K to under 40 K.
+- CPU time a frame: scroll 0.406 to 0.322 ms, rows_hover 3.77 to 2.40,
+  rows_page 3.81 to 2.83, rows_sort 5.37 to 2.50. layout rose 2%
+  (2.00 M to 2.04 M instructions).
+- `tests_layout_lazy.zig` compares a long list with one where every row
+  is measured (assistive technology on): instances, hits and rects.
+
+Pixels are unchanged in all 18 scenes, with and without `--whole`.

@@ -17,6 +17,10 @@ pub fn add(c: *Context, id: u64, noalias style: *const types.Style, content: nod
     // A box shows nothing: its content is not copied.
     switch (content) {
         .none => {},
+        .text => |t| {
+            n.content = content;
+            if (t.style.wrap) wraps(c, n);
+        },
         else => n.content = content,
     }
     return link(c, n, index, parent);
@@ -33,7 +37,20 @@ pub fn text(c: *Context, id: u64, width: types.Length, str: []const u8, noalias 
         .content = .{ .text = .{ .str = str, .style = style.*, .color = color, .spans = spans } },
         .parent = parent,
     };
+    if (style.wrap) wraps(c, n);
     return link(c, n, index, parent);
+}
+
+/// Node `n` holds wrapping text: so do the open boxes around it.
+fn wraps(c: *Context, n: *Node) void {
+    n.wraps = true;
+    var i = c.stack.items.len;
+    while (i > 0) {
+        i -= 1;
+        const p = &c.nodes.items[c.stack.items[i]];
+        if (p.wraps) return;
+        p.wraps = true;
+    }
 }
 
 /// Links node `n`, at `index`, as the last child of `parent`.

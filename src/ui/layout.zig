@@ -19,6 +19,7 @@ const baseline = @import("layout_baseline.zig");
 const cull = @import("layout_cull.zig");
 const cache = @import("layout_cache.zig");
 const retained = @import("retained.zig");
+const lazy = @import("layout_lazy.zig");
 
 fn main(d: types.Direction, s: types.Size) f32 {
     return if (d == .row) s.w else s.h;
@@ -34,22 +35,40 @@ inline fn mainLen(d: types.Direction, st: *const types.Style) types.Length {
 
 /// Sizes box `index` and its children, given `avail_w` points of width.
 pub fn measure(c: *Context, index: u32, avail_w: f32) types.Size {
+    return measureIn(c, index, avail_w, false);
+}
+
+/// `measure` for the frame's root, whose size nothing reads: the boxes
+/// that fill it may leave theirs out (`layout_lazy.zig`).
+pub fn measureRoot(c: *Context, avail_w: f32) types.Size {
+    return measureIn(c, 0, avail_w, true);
+}
+
+/// `measure`; `free` when nothing reads the box's width, measured or
+/// before its minimum and maximum (`layout_lazy.zig`).
+pub fn measureIn(c: *Context, index: u32, avail_w: f32, free: bool) types.Size {
     const n = c.node(index);
     if (c.layout_pass != 0 and n.pass == c.layout_pass and n.measured_at == avail_w and !c.layout_cache.off) return n.measured;
     // A kept box no binding resized, at the width it was measured at.
     if (index -% 1 < c.island.kept and c.island.reuse and !n.stale and n.measured_at == avail_w) return n.measured;
     // A retained island no binding resized: as it was (`retained.zig`).
     const island = index == c.island.box;
-    const size = (if (island) retained.keptSize(c, index, avail_w) else null) orelse compute(c, index, avail_w);
+    const size = (if (island) retained.keptSize(c, index, avail_w) else null) orelse compute(c, index, avail_w, free);
     const m = c.node(index);
     m.measured_at = avail_w;
     m.pass = c.layout_pass;
     m.stale = false;
+    m.lazy = false;
     if (island) retained.keepSize(c, index, avail_w);
     return size;
 }
 
-inline fn compute(c: *Context, index: u32, avail_w: f32) types.Size {
+/// Measures box `index`, which `measureIn` left out the boxes of.
+pub fn computeFree(c: *Context, index: u32, avail_w: f32) types.Size {
+    return compute(c, index, avail_w, true);
+}
+
+fn compute(c: *Context, index: u32, avail_w: f32, free: bool) types.Size {
     const n = c.node(index);
     const st = &n.style;
     var box_w = switch (st.width) {
@@ -91,6 +110,7 @@ inline fn compute(c: *Context, index: u32, avail_w: f32) types.Size {
             while (child != none) : (child = c.node(child).next) flexible = flexible or c.node(child).flexible;
         } else {
             var child = n.first_child;
+            const kids_free = free and lazy.passes(c, index);
             var count: f32 = 0;
             // A row lining its children up by their baselines is as high
             // as the highest above its line and the deepest below.
@@ -98,7 +118,7 @@ inline fn compute(c: *Context, index: u32, avail_w: f32) types.Size {
             var ascent: f32 = 0;
             var descent: f32 = 0;
             while (child != none) : (child = c.node(child).next) {
-                const s = measure(c, child, inner_w);
+                const s = if (kids_free) lazy.child(c, child, inner_w) else measure(c, child, inner_w);
                 if (c.node(child).style.absolute) continue;
                 flexible = flexible or c.node(child).flexible;
                 const dir = st.direction;
@@ -132,6 +152,13 @@ inline fn compute(c: *Context, index: u32, avail_w: f32) types.Size {
         },
     }
 
+    return finish(c, index, content, flexible);
+}
+
+/// Box `index`'s size from what its content takes; keeps its measures.
+pub fn finish(c: *Context, index: u32, content_in: types.Size, flexible: bool) types.Size {
+    var content = content_in;
+    const st = &c.node(index).style;
     // A scrolling box takes the room it is given, not its content's height
     // (CSS's `min-height: 0`), or a scrolling row its content's width: its
     // content scrolls instead.
@@ -376,7 +403,10 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
             const cn = c.node(child);
             cn.rect = r;
             cn.culled = true;
-        } else arrangeBox(c, child, r);
+        } else {
+            if (ch.lazy) lazy.resolve(c, child);
+            arrangeBox(c, child, r);
+        }
         pos += m + spacing;
     }
 }

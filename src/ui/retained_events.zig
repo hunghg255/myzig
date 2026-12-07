@@ -49,6 +49,8 @@ pub const Events = struct {
     focusables: std.ArrayList(u64) = .empty,
     /// The handlers with `watch`.
     watched: std.ArrayList(u32) = .empty,
+    /// Those of `watched` this frame answers.
+    due: std.ArrayList(u32) = .empty,
     live: std.ArrayList(u32) = .empty,
     next_live: std.ArrayList(u32) = .empty,
     round: u64 = 0,
@@ -59,6 +61,7 @@ pub const Events = struct {
         e.by_id.deinit(gpa);
         e.focusables.deinit(gpa);
         e.watched.deinit(gpa);
+        e.due.deinit(gpa);
         e.live.deinit(gpa);
         e.next_live.deinit(gpa);
         e.* = .{ .gpa = gpa };
@@ -84,13 +87,17 @@ pub const Events = struct {
         if (c.access.enabled) {
             for (0..e.handlers.items.len) |k| e.answer(c, base, @intCast(k));
         } else {
+            // What the app changed before this build, as an immediate
+            // view would see it: not what answers below change.
+            e.due.clearRetainingCapacity();
+            for (e.watched.items) |k| {
+                const h = &e.handlers.items[k];
+                if (!h.dead and h.opts.watch.?(h.ctx)) e.due.append(e.gpa, k) catch {};
+            }
             for (e.live.items) |k| e.answer(c, base, k);
             for ([_]u64{ c.hot, c.active, c.focus }) |id| if (e.by_id.get(id)) |k| e.answer(c, base, k);
             for (c.hot_path.items) |id| if (e.by_id.get(id)) |k| e.answer(c, base, k);
-            for (e.watched.items) |k| {
-                const h = &e.handlers.items[k];
-                if (!h.dead and h.round != e.round and h.opts.watch.?(h.ctx)) e.answer(c, base, k);
-            }
+            for (e.due.items) |k| e.answer(c, base, k);
         }
         std.mem.swap(std.ArrayList(u32), &e.live, &e.next_live);
     }

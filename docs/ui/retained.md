@@ -82,6 +82,26 @@ _ = ui.island.textField(c, isl, &s.query, .{ .placeholder = "Search" }, s, struc
 - It shows what `buffer`'s functions do (`set`, `select`, `clear`, `replace`) in the next frame. Bytes written to the buffer directly are not seen.
 - A frame answers it while it is under the pointer or focused, or when its buffer changed.
 
+## Form controls
+
+```zig
+_ = ui.island.checkbox(c, isl, "Agree", &s.agree);
+_ = ui.island.toggle(c, isl, "Dark", &s.dark);
+_ = ui.island.radio(c, isl, Size, &s.size, .small, "Small");
+_ = ui.island.slider(c, isl, &s.volume, .{ .label = "Volume" });
+```
+
+| Function | Signal |
+|---|---|
+| `ui.island.checkbox(c, isl, title, value)` | `bool` |
+| `ui.island.toggle(c, isl, title, value)` | `bool` |
+| `ui.island.radio(c, isl, T, selected, value, title)` | `T` |
+| `ui.island.slider(c, isl, value, opts)` | `f32` |
+
+- Each looks and answers as its immediate twin does, frame for frame: hover, clicks, Tab, Enter and Space, the arrows, a drag.
+- A click or a drag sets the signal. Setting it from elsewhere changes the control in the next frame, easing as the twin does.
+- Each returns its box.
+
 ## Keyed lists
 
 ```zig
@@ -140,7 +160,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 - One island per window.
-- Boxes, text, buttons and text fields: no other widgets, no wrapping text, no grids, no overlays.
+- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons and sliders: no other widgets, no wrapping text, no grids, no overlays.
 - A list's row is one box, and a list is not inside another list's row.
 - The items `items` returns must live until the list changes again.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.

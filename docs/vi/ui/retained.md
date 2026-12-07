@@ -87,6 +87,28 @@ _ = ui.island.textField(c, isl, &s.query, .{ .placeholder = "Search" }, s, struc
 - Nó hiện những gì các hàm của `buffer` làm (`set`, `select`, `clear`, `replace`) ở frame sau. Byte ghi thẳng vào buffer thì không được thấy.
 - Mỗi frame trả lời nó khi con trỏ ở trên nó, khi nó có focus, hoặc khi buffer của nó đổi.
 
+<a id="form-controls"></a>
+
+## Điều khiển form
+
+```zig
+_ = ui.island.checkbox(c, isl, "Agree", &s.agree);
+_ = ui.island.toggle(c, isl, "Dark", &s.dark);
+_ = ui.island.radio(c, isl, Size, &s.size, .small, "Small");
+_ = ui.island.slider(c, isl, &s.volume, .{ .label = "Volume" });
+```
+
+| Hàm | Signal |
+|---|---|
+| `ui.island.checkbox(c, isl, title, value)` | `bool` |
+| `ui.island.toggle(c, isl, title, value)` | `bool` |
+| `ui.island.radio(c, isl, T, selected, value, title)` | `T` |
+| `ui.island.slider(c, isl, value, opts)` | `f32` |
+
+- Mỗi điều khiển trông và trả lời như bản immediate, từng frame: hover, click, Tab, Enter và Space, phím mũi tên, kéo.
+- Click hay kéo đặt signal. Đặt signal từ nơi khác thì điều khiển đổi ở frame sau, chuyển dần như bản immediate.
+- Mỗi hàm trả về box của điều khiển.
+
 <a id="keyed-lists"></a>
 
 ## Danh sách theo key
@@ -151,7 +173,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
 - Một island mỗi cửa sổ.
-- Box, chữ, nút và ô nhập chữ: chưa có widget khác, không chữ xuống dòng, không grid, không overlay.
+- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio và slider: chưa có widget khác, không chữ xuống dòng, không grid, không overlay.
 - Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
 - Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.

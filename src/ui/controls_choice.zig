@@ -10,21 +10,13 @@ const Interaction = ctx_mod.Interaction;
 
 /// The dot and its label; `on` fills it.
 fn radioLook(c: *Context, title: []const u8, on: bool) Interaction {
-    const th = c.theme;
     const it = widgets.pressable(c, .{ .direction = .row, .gap = 8, .align_items = .center, .control = true }, null);
     c.describe(it.id, .{ .role = .radio, .label = title, .checked = if (on) .on else .off, .selected = on });
     const t = c.animate(it.id, 0, if (on) 1 else 0, 22);
     const hover = c.animate(it.id, 1, if (it.hovered) 1 else 0, 20);
-    _ = c.open(.{
-        .width = .{ .px = 18 },
-        .height = .{ .px = 18 },
-        .radius = 9,
-        .background = th.surface.mix(th.surface_hover, hover * (1 - t)).mix(th.accent, t),
-        .border = th.border.mix(th.accent, t),
-        .align_items = .center,
-        .justify = .center,
-    }, null);
-    if (t > 0.01) _ = c.leaf(.{ .width = .{ .px = 7 * t }, .height = .{ .px = 7 * t }, .radius = 3.5 * t, .background = th.accent_text }, .none, null);
+    const look = widgets.checkLook(c, t, hover, 9);
+    _ = c.open(look.box, null);
+    if (look.mark) |m| _ = c.leaf(m.style, m.content, null);
     c.end();
     if (title.len > 0) widgets.text(c, title, .{});
     c.end();

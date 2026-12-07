@@ -156,7 +156,8 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
     if (c.web) |l| l.mark(l, index, first);
     placeFrom(p, first_own);
     if (p.going.n > 0) pm.drawGoing(p, n.id);
-    var child = n.first_child;
+    // Out of view, what is inside it was not laid out (`layout_cull.zig`).
+    var child = if (n.culled) none else n.first_child;
     while (child != none) : (child = c.node(child).next) {
         if (p.ink) |ink| if (p.sp.mode == .plain and !ink[child].keep and !meets(ink[child].b, child_clip)) {
             skipped +%= 1;
@@ -207,8 +208,16 @@ fn inks(c: *Context) ?[]const Ink {
     if (nodes.len < 64 or c.web != null or c.motion.boxes.count() > 0 or c.motion.moving_boxes > 0) return null;
     const ink = c.alloc().alloc(Ink, nodes.len) catch return null;
     const sel = c.alloc().alloc(bool, nodes.len) catch return null;
-    for (nodes, ink, sel, 0..) |*n, *k, *s, i| {
+    // Inside a box out of view: not laid out, no ink of their own.
+    const out = c.alloc().alloc(bool, nodes.len) catch return null;
+    for (nodes, ink, sel, out, 0..) |*n, *k, *s, *o, i| {
         const st = &n.style;
+        o.* = n.parent != none and n.parent < i and (out[n.parent] or nodes[n.parent].culled);
+        if (o.*) {
+            s.* = false;
+            k.* = .{ .b = .{ std.math.inf(f32), std.math.inf(f32), -std.math.inf(f32), -std.math.inf(f32) }, .keep = false };
+            continue;
+        }
         const up = n.parent != none and n.parent < i and sel[n.parent];
         s.* = (up or st.selectable) and !st.control;
         const r = n.rect;

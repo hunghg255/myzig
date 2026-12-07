@@ -70,7 +70,15 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     layout.arrange(c, 0, .{ .w = size.w, .h = size.h });
     c.layout_pass = 0;
     c.rects.clearRetainingCapacity();
-    for (c.nodes.items) |n| c.rects.put(c.gpa, n.id, n.rect) catch {};
+    {
+        // Boxes inside one out of view have no place (`layout_cull.zig`).
+        const nodes = c.nodes.items;
+        var i: usize = 0;
+        while (i < nodes.len) : (i += 1) {
+            c.rects.put(c.gpa, nodes[i].id, nodes[i].rect) catch {};
+            if (nodes[i].culled) i = @import("layout_cull.zig").lastOf(nodes, i);
+        }
+    }
 
     const t2 = now();
     ts.images.reset_during_frame = false;

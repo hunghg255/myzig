@@ -48,6 +48,7 @@ test {
     _ = @import("gl_gtk_test.zig");
     _ = @import("rope.zig");
     _ = @import("layout_keep.zig");
+    _ = @import("layout_cull.zig");
     _ = @import("textdoc.zig");
     _ = @import("textarea.zig");
     _ = @import("editor/regex.zig");

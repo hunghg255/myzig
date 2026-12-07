@@ -191,6 +191,8 @@ pub const Div = struct {
         handler.* = .{ .ptr = ptr, .call = Adapter.run };
         d.c.node(d.index).input_handler = handler;
         d.c.node(d.index).interactive = true;
+        d.c.node(d.index).pinned = true;
+        @import("layout_cull.zig").pinOpen(d.c);
         return d;
     }
 

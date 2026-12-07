@@ -64,4 +64,11 @@ pub const Node = struct {
     measured_at: f32 = -1,
     pass: u32 = 0,
     rect: types.Rect = .{},
+    /// Something inside it is laid out wherever it is (an absolute or
+    /// moved box, selectable text, a scrolling box, the focus, an
+    /// overlay): it is never left out as out of view (`culled`).
+    pinned: bool = false,
+    /// Out of view, the boxes inside it were not laid out this frame:
+    /// they have no place, as boxes not yet laid out (`layout.zig`).
+    culled: bool = false,
 };

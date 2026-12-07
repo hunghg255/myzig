@@ -46,3 +46,27 @@ rows (out of view, culled), and `Context.rects`. Phase 4 keeps them.
 - Text lines (`layout_keep.zig`) are kept by use; an island's are not
   measured each frame, so a frame used ~175 lines and the cache swept the
   rest. `Keep.held` adds the island's boxes to the budget.
+
+## Phase 4: stale bits, kept places, lazy inks
+
+- A `.layout` binding marks its box and the boxes it is in (`Node.stale`,
+  stopping at one already marked); measuring keeps every other kept box
+  at the width it was measured at.
+- The island's box arranged in the same place and view, with nothing
+  resized: its boxes keep their places (`retained.keptPlaces`).
+- Painting finds a box's ink when it first asks for it (`paint_ink.zig`):
+  the boxes of rows out of view are never asked about. Immediate views
+  gain too.
+
+Instructions a frame (`Tester.frame`, 70 frames less 10, over 60):
+
+| scene | phase 3 | phase 4 |
+|---|---:|---:|
+| rows_hover | 34.0 M | 32.9 M |
+| kept_hover | 3.51 M | 1.64 M |
+| rows_page | 34.1 M | 33.0 M |
+| kept_page | 3.64 M | 2.35 M |
+
+Every scene's pixels are those of phase 3's build, with and without
+`--whole` (60 frames). Left: `Inks.of` over the 3,000 rows (0.4 M),
+`Context.rects` (0.3 M), and, when the page moves, arranging (0.6 M).

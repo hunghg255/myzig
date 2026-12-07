@@ -31,6 +31,8 @@ pub const Slot = struct {
     kept: u32 = 0,
     /// The box holding the island this frame, else none.
     box: u32 = none,
+    /// Kept boxes no binding resized are as last measured (`layout.zig`).
+    reuse: bool = false,
 };
 
 /// What a binding changes: how the box looks, or its size or place.
@@ -59,8 +61,15 @@ pub const Island = struct {
     /// A binding changed its size or place since it was measured.
     dirty: bool = true,
     size: ?Size = null,
+    /// Holds a scrolling box, whose offset arranging reads each frame.
+    scrolls: bool = false,
+    /// A binding changed a size or a place since it was arranged.
+    moved: bool = true,
+    places: ?Places = null,
 
     const Size = struct { avail: f32, scale: f32, measured: types.Size, base: types.Size, flexible: bool };
+    /// Where its box was arranged, in what view, culling or not.
+    const Places = struct { rect: types.Rect, view: types.Rect, culling: bool };
 
     pub fn init(gpa: std.mem.Allocator) Island {
         return .{ .arena = .init(gpa) };
@@ -87,13 +96,26 @@ pub const Island = struct {
             ctx: @TypeOf(ctx),
             fn run(b: *@This()) void {
                 f(b.ctx, b.isl.node(b.rel));
-                if (b.change == .layout) b.isl.dirty = true;
+                if (b.change == .layout) b.isl.resized(b.rel);
             }
         };
         // The view runs with the island's memory as the frame's.
         const b = isl.c.?.alloc().create(B) catch @panic("OOM");
         b.* = .{ .isl = isl, .rel = index - isl.base, .change = change, .ctx = ctx };
         _ = signals.effectWith(b, B.run);
+    }
+
+    /// Box `rel` changed its size: it and the boxes it is in are measured
+    /// and arranged again, the others are kept.
+    fn resized(isl: *Island, rel: u32) void {
+        isl.dirty = true;
+        isl.moved = true;
+        if (!isl.built) return;
+        const nodes = isl.c.?.nodes.items;
+        var i = isl.base + rel;
+        while (i >= isl.base and i < isl.base + isl.len and !nodes[i].stale) : (i = nodes[i].parent) {
+            nodes[i].stale = true;
+        }
     }
 
     /// Binds box `index`'s text to what `f` returns, which must live
@@ -118,6 +140,8 @@ pub const Island = struct {
         isl.built = false;
         isl.dirty = true;
         isl.size = null;
+        isl.moved = true;
+        isl.places = null;
     }
 };
 
@@ -169,6 +193,9 @@ fn build(c: *Context, isl: *Island, box: u32, state: anytype, comptime view: fn 
     isl.keeps_size = for (c.nodes.items[isl.base..]) |m| {
         if (m.content == .text and m.content.text.style.wrap) break false;
     } else true;
+    isl.scrolls = for (c.nodes.items[isl.base..]) |m| {
+        if (m.style.scroll) break true;
+    } else false;
     isl.built = true;
 }
 
@@ -177,6 +204,7 @@ fn build(c: *Context, isl: *Island, box: u32, state: anytype, comptime view: fn 
 pub fn restart(c: *Context, root: Node) void {
     const slot = &c.island;
     slot.box = none;
+    slot.reuse = false;
     var keep: u32 = 0;
     if (slot.island) |isl| {
         if (isl.built and isl.seen + 1 >= c.frame) {
@@ -213,9 +241,14 @@ fn relocate(c: *Context, isl: *Island) void {
 /// The island's size, as last measured, when nothing changed it.
 pub fn keptSize(c: *Context, index: u32, avail_w: f32) ?types.Size {
     const isl = c.island.island orelse return null;
-    if (!isl.keeps_size or isl.dirty or c.layout_cache.off) return null;
-    const k = isl.size orelse return null;
-    if (k.avail != avail_w or k.scale != c.scale) return null;
+    const last = isl.size;
+    c.island.reuse = isl.keeps_size and !c.layout_cache.off and last != null and last.?.scale == c.scale;
+    // Measured again, it is arranged again.
+    if (isl.dirty or !c.island.reuse or last.?.avail != avail_w) {
+        isl.moved = true;
+        return null;
+    }
+    const k = last.?;
     const n = c.node(index);
     n.measured = k.measured;
     n.base = k.base;
@@ -229,6 +262,19 @@ pub fn keepSize(c: *Context, index: u32, avail_w: f32) void {
     const n = c.node(index);
     isl.size = .{ .avail = avail_w, .scale = c.scale, .measured = n.measured, .base = n.base, .flexible = n.flexible };
     isl.dirty = false;
+}
+
+/// Whether the island's boxes are where the last frame arranged them:
+/// its box arranged in the same place and view, and no binding moved
+/// anything since. Else they are arranged again, from what this records.
+pub fn keptPlaces(c: *Context, rect: types.Rect) bool {
+    const isl = c.island.island orelse return false;
+    const now: Island.Places = .{ .rect = rect, .view = c.layout_view, .culling = cull.on(c) };
+    const same = if (isl.places) |p| std.meta.eql(p, now) else false;
+    if (same and !isl.moved and !isl.scrolls and !@import("direction.zig").mirrors(c)) return true;
+    isl.places = now;
+    isl.moved = false;
+    return false;
 }
 
 /// Each laid out box's place in `Context.rects`: boxes inside one out of

@@ -36,12 +36,15 @@ inline fn mainLen(d: types.Direction, st: *const types.Style) types.Length {
 pub fn measure(c: *Context, index: u32, avail_w: f32) types.Size {
     const n = c.node(index);
     if (c.layout_pass != 0 and n.pass == c.layout_pass and n.measured_at == avail_w and !c.layout_cache.off) return n.measured;
+    // A kept box no binding resized, at the width it was measured at.
+    if (index -% 1 < c.island.kept and c.island.reuse and !n.stale and n.measured_at == avail_w) return n.measured;
     // A retained island no binding resized: as it was (`retained.zig`).
     const island = index == c.island.box;
     const size = (if (island) retained.keptSize(c, index, avail_w) else null) orelse compute(c, index, avail_w);
     const m = c.node(index);
     m.measured_at = avail_w;
     m.pass = c.layout_pass;
+    m.stale = false;
     if (island) retained.keepSize(c, index, avail_w);
     return size;
 }
@@ -222,6 +225,8 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
     n.rect = rect;
     // Kept boxes (`retained.zig`) may have been out of view last frame.
     n.culled = false;
+    // A retained island nothing moved: its boxes are where they were.
+    if (index == c.island.box and retained.keptPlaces(c, rect)) return;
     if (n.first_child == none) {
         // An empty scrolling box scrolls nowhere: its offset goes to 0,
         // and the wheel passes it by.

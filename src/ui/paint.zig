@@ -26,8 +26,9 @@ pub const Painter = struct {
     /// Boxes gone that go to their exit, and those drawn so far.
     going: @import("motion_transition.zig").Going = .{},
     going_drawn: u32 = 0,
-    /// Each box's ink (`inks`), when painting skips what is out of view.
-    ink: ?[]const Ink = null,
+    /// Each box's ink (`paint_ink.zig`), when painting skips what is out
+    /// of view.
+    ink: ?ink_mod.Inks = null,
 };
 
 /// Whether painting skips the boxes whose ink is clipped out (tests turn
@@ -38,7 +39,7 @@ pub var skipped: usize = 0;
 pub fn paint(c: *Context, out: *std.ArrayList(metal.Instance)) void {
     out.clearRetainingCapacity();
     var p: Painter = .{ .c = c, .out = out };
-    if (cull) p.ink = inks(c);
+    if (cull) p.ink = ink_mod.begin(c);
     if (c.motion.boxes.count() > 0) p.going = @import("motion_transition.zig").going(c);
     paintNode(&p, 0, types.Rect.infinite, 1, false);
     pm.finish(&p);
@@ -161,9 +162,12 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
     // Out of view, what is inside it was not laid out (`layout_cull.zig`).
     var child = if (n.culled) none else n.first_child;
     while (child != none) : (child = c.node(child).next) {
-        if (p.ink) |ink| if (p.sp.mode == .plain and !ink[child].keep and !meets(ink[child].b, child_clip)) {
-            skipped +%= 1;
-            continue;
+        if (p.ink) |*inks| if (p.sp.mode == .plain) {
+            const k = inks.of(child, selectable);
+            if (!k.keep and !meets(k.b, child_clip)) {
+                skipped +%= 1;
+                continue;
+            }
         };
         paintNode(p, child, child_clip, opacity, selectable);
     }
@@ -185,83 +189,9 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
     pm.keep(p, index, first_own);
 }
 
-/// What a box and the boxes inside it may paint, in the window (x0, y0,
-/// x1, y1), and whether they are painted wherever they are (`keep`):
-/// painting skips a box whose ink its clip leaves out, after mygo's (as
-/// Blink and Flutter skip what lies outside the cull rect by its visual
-/// overflow). A scrolled page of a thousand rows then paints the rows in
-/// view, not the others.
-pub const Ink = struct { b: [4]f32, keep: bool };
-
-fn meets(b: [4]f32, clip: types.Rect) bool {
-    return b[0] < clip.x + clip.w and b[1] < clip.y + clip.h and b[2] > clip.x and b[3] > clip.y;
-}
-
-/// Each box's ink, from the boxes as laid out: its own (its box, grown by
-/// its shadow, its blur, text and icons reaching out of it), and those
-/// inside it. Kept wherever they are: transformed boxes, which paint
-/// elsewhere, and selectable text, whose place counts for selecting out of
-/// view; and no ink at all while boxes move or go (transitions paint them
-/// elsewhere, and keep what they painted), or with web views (which follow
-/// what paints over them). Boxes are in the tree's order: those inside a
-/// box come after it.
-fn inks(c: *Context) ?[]const Ink {
-    const nodes = c.nodes.items;
-    if (nodes.len < 64 or c.web != null or c.motion.boxes.count() > 0 or c.motion.moving_boxes > 0) return null;
-    const ink = c.alloc().alloc(Ink, nodes.len) catch return null;
-    const sel = c.alloc().alloc(bool, nodes.len) catch return null;
-    // Inside a box out of view: not laid out, no ink of their own.
-    const out = c.alloc().alloc(bool, nodes.len) catch return null;
-    const kept: usize = c.island.kept;
-    for (nodes, ink, sel, out, 0..) |*n, *k, *s, *o, i| {
-        const st = &n.style;
-        o.* = n.parent != none and n.parent < i and (out[n.parent] or nodes[n.parent].culled);
-        if (o.*) {
-            s.* = false;
-            k.* = .{ .b = .{ std.math.inf(f32), std.math.inf(f32), -std.math.inf(f32), -std.math.inf(f32) }, .keep = false };
-            continue;
-        }
-        const up = n.parent != none and n.parent < i and sel[n.parent];
-        s.* = (up or st.selectable) and !st.control;
-        const r = n.rect;
-        var m: f32 = 4 + st.blur * 3;
-        if (st.shadow) |sh| m = @max(m, 4 + @abs(sh.y) + sh.blur * 1.5);
-        var ox: f32 = 0;
-        var oy: f32 = 0;
-        switch (n.content) {
-            .text => {
-                ox = @max(0, n.measured.w - r.w);
-                oy = @max(0, n.measured.h - r.h);
-            },
-            .icon => |ic| m = @max(m, 4 + ic.size),
-            else => {},
-        }
-        const turned = if (st.transform) |t| !t.isIdentity() else false;
-        k.* = .{
-            .b = .{ r.x - m - ox, r.y - m, r.x + r.w + m + ox, r.y + r.h + m + oy },
-            .keep = turned or (s.* and n.content == .text) or n.parent >= i and n.parent != none and i > kept,
-        };
-    }
-    // A retained island's boxes, kept before the box holding them
-    // (`retained.zig`), go into it before it goes into its own.
-    gather(nodes, ink, 1, 1 + kept);
-    gather(nodes, ink, 1 + kept, nodes.len);
-    return ink;
-}
-
-/// Adds the ink of boxes [lo, hi) to their parents', the last first.
-fn gather(nodes: []const ctx_mod.Node, ink: []Ink, lo: usize, hi: usize) void {
-    var i = hi;
-    while (i > lo) {
-        i -= 1;
-        const parent = nodes[i].parent;
-        if (parent == none) continue;
-        const a = &ink[parent];
-        const b = ink[i];
-        a.b = .{ @min(a.b[0], b.b[0]), @min(a.b[1], b.b[1]), @max(a.b[2], b.b[2]), @max(a.b[3], b.b[3]) };
-        a.keep = a.keep or b.keep;
-    }
-}
+const ink_mod = @import("paint_ink.zig");
+pub const Ink = ink_mod.Ink;
+const meets = ink_mod.meets;
 
 fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.Content.Text, clip4: [4]f32, opacity: f32, selectable: bool) void {
     const c = p.c;

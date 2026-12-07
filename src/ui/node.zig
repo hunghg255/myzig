@@ -74,4 +74,7 @@ pub const Node = struct {
     /// Out of view, the boxes inside it were not laid out this frame:
     /// they have no place, as boxes not yet laid out (`layout.zig`).
     culled: bool = false,
+    /// A binding changed its size, or that of a box inside it, since it
+    /// was measured: a kept box (`retained.zig`) is measured again.
+    stale: bool = false,
 };

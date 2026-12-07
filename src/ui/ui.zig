@@ -401,6 +401,8 @@ pub const Stop = types.Stop;
 pub const Effect = types.Effect;
 pub const effect = @import("effect.zig");
 pub const motion = @import("motion.zig");
+/// Signals, computeds and effects: the graph retained views bind to.
+pub const reactive = @import("reactive.zig");
 /// GPU renderers against the CPU one, for plugins' tests.
 pub const gpu_testing = @import("gpu_fx_test.zig");
 /// What changed between frames, for renderers that draw only that.

@@ -109,8 +109,8 @@ pub const TextSystem = struct {
     /// Bumped when the run fonts start over: glyphs laid out before name
     /// fonts by ids that are others' now (`textlayout_long.zig` checks).
     epoch: u32 = 0,
-    layouts: std.AutoHashMapUnmanaged(u64, Layout) = .empty,
-    previous: std.AutoHashMapUnmanaged(u64, Layout) = .empty,
+    /// Shaped lines, kept while frames use them (`layout_keep.zig`).
+    layouts: LayoutKeep = .{},
     wraps: std.AutoHashMapUnmanaged(u64, []Line) = .empty,
     family: ?[]const u8 = null,
     mono_family: ?[]const u8 = null,
@@ -147,10 +147,7 @@ pub const TextSystem = struct {
         self.images.deinit();
         self.fonts.deinit(self.gpa);
         self.run_fonts.deinit(self.gpa);
-        freeLayouts(self.gpa, &self.layouts);
-        freeLayouts(self.gpa, &self.previous);
         self.layouts.deinit(self.gpa);
-        self.previous.deinit(self.gpa);
         self.clearWraps();
         self.wraps.deinit(self.gpa);
         self.freeTables();
@@ -189,8 +186,7 @@ pub const TextSystem = struct {
 
     fn dropCaches(self: *TextSystem) void {
         self.fonts.clearRetainingCapacity();
-        freeLayouts(self.gpa, &self.layouts);
-        freeLayouts(self.gpa, &self.previous);
+        self.layouts.clear(self.gpa);
         self.clearWraps();
     }
 
@@ -209,8 +205,7 @@ pub const TextSystem = struct {
     pub fn beginFrame(self: *TextSystem) void {
         self.atlas.reset_during_frame = false;
         if (self.run_fonts.items.len > max_run_fonts) self.dropFonts();
-        freeLayouts(self.gpa, &self.previous);
-        std.mem.swap(std.AutoHashMapUnmanaged(u64, Layout), &self.layouts, &self.previous);
+        self.layouts.beginFrame(self.gpa);
     }
 
     /// Lets go of every run font and what is kept by their ids: fonts,
@@ -236,11 +231,10 @@ pub const TextSystem = struct {
         self.tables.clearRetainingCapacity();
     }
 
-    fn freeLayouts(gpa: std.mem.Allocator, map: *std.AutoHashMapUnmanaged(u64, Layout)) void {
-        var it = map.valueIterator();
-        while (it.next()) |l| l.free(gpa);
-        map.clearRetainingCapacity();
+    fn freeLayout(gpa: std.mem.Allocator, l: Layout) void {
+        l.free(gpa);
     }
+    const LayoutKeep = @import("layout_keep.zig").Keep(Layout, freeLayout);
 
     /// The run font of tt face `face` at `size`, slanted when italics were
     /// asked of an upright face, thickened for a weight it lacks.
@@ -338,21 +332,17 @@ pub const TextSystem = struct {
     }
 
     pub fn cached(self: *TextSystem, k: u64) ?Layout {
-        if (self.layouts.get(k)) |l| return l;
-        if (self.previous.fetchRemove(k)) |kv| {
-            self.layouts.put(self.gpa, k, kv.value) catch {};
-            return kv.value;
-        }
-        return null;
+        return self.layouts.get(k);
     }
 
     pub fn keep(self: *TextSystem, k: u64, l: Layout) Layout {
-        self.layouts.put(self.gpa, k, l) catch {
+        if (!self.layouts.put(self.gpa, k, l)) {
             l.free(self.gpa);
             return .{ .width = l.width, .glyphs = &.{} };
-        };
+        }
         return l;
     }
+
 
     /// `s` laid out on one line in its pieces' styles (which cover it, in
     /// order); owned by the caller.

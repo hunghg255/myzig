@@ -332,19 +332,16 @@ pub const Context = struct {
         return ids.childId(c, key);
     }
 
-    /// Adds a node under the open box, made where it lies: a node, its
-    /// style above all, is large, and views add thousands a frame.
     fn add(c: *Context, id: u64, noalias style: *const types.Style, content: Content) u32 {
-        const parent_index = c.stack.items[c.stack.items.len - 1];
-        const index: u32 = @intCast(c.nodes.items.len);
-        const n = c.nodes.addOne(c.gpa) catch @panic("OOM");
-        n.* = .{ .id = id, .style = style.*, .content = content, .parent = parent_index };
-        cull.pinNew(c, n);
-        const parent = &c.nodes.items[parent_index];
-        if (parent.last_child == none) parent.first_child = index else c.nodes.items[parent.last_child].next = index;
-        parent.last_child = index;
-        parent.child_count += 1;
-        return index;
+        return @import("context_add.zig").add(c, id, style, content);
+    }
+
+    /// A leaf of text (`ui.text`), made in place; `in_frame` as `leafInFrame`.
+    pub fn textLeaf(c: *Context, width: types.Length, str: []const u8, style: *const types.TextStyle, color: types.Color, spans: []const types.Span, in_frame: bool) u32 {
+        const a = c.alloc();
+        const s = if (in_frame) str else a.dupe(u8, str) catch @panic("OOM");
+        const sp = if (in_frame or spans.len == 0) spans else a.dupe(types.Span, spans) catch @panic("OOM");
+        return @import("context_add.zig").text(c, c.childId(null), width, s, style, color, sp);
     }
 
     /// Opens a box; its children follow until `end`.

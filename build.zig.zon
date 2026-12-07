@@ -13,5 +13,7 @@
         // build.zig's `mainthread` and `updater` modules.
         "plugins/mainthread/src",
         "plugins/updater/src",
+        // build.zig's `signals` module, which `ui.reactive` imports.
+        "plugins/signals/src",
     },
 }

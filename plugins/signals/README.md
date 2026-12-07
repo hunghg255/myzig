@@ -2,7 +2,9 @@
 
 Global state for myzig apps: signals, computeds and effects, a port of
 [alien-signals](https://github.com/stackblitz/alien-signals) (3.2.1) to
-Zig. It depends on nothing, not even myzig.
+Zig. Its sources depend on nothing, not even myzig; myzig builds them as
+its `signals` module, which `ui.reactive` re-exports, and the plugin takes
+that module from myzig, so an app has one graph.
 
 ```zig
 const signals = @import("signals");

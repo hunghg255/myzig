@@ -26,6 +26,7 @@ pub fn add(b: *std.Build) void {
         .link_libc = true,
     });
     myzig.addOptions("build_options", options);
+    myzig.addImport("signals", b.createModule(.{ .root_source_file = b.path("plugins/signals/src/signals.zig"), .target = host }));
     const with_myzig: []const std.Build.Module.Import = &.{.{ .name = "myzig", .module = myzig }};
 
     // The GPU tests' shaders, their import of shader.zig made myzig's.

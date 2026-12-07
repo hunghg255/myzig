@@ -12,9 +12,11 @@ Zig. It keeps alien-signals' tests and its algorithm: a push-pull graph
 of nodes joined by links, with no allocation on a read that finds nothing
 changed.
 
-The package is `plugins/signals` (module `signals`). It depends on
-nothing, not even myzig. So it serves native UI, pages' bound services
-and plain Zig alike.
+The package is `plugins/signals` (module `signals`). Its sources depend
+on nothing, not even myzig. So it serves native UI, pages' bound services
+and plain Zig alike. myzig builds them as its own `signals` module, which
+`ui.reactive` re-exports for retained views, and the plugin takes that
+module from myzig: an app has one graph.
 
 ```zig
 const signals = @import("signals");

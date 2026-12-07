@@ -23,6 +23,15 @@ pub fn build(b: *std.Build) void {
         .link_libc = target.result.os.tag != .wasi,
     });
     myzig.addOptions("build_options", options);
+    // The signals graph (plugins/signals' sources): one module, which
+    // native UI's retained views (ui.reactive) and the plugin share, so an
+    // app has one graph.
+    const signals = b.addModule("signals", .{
+        .root_source_file = b.path("plugins/signals/src/signals.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    myzig.addImport("signals", signals);
     const loading = b.createModule(.{
         .root_source_file = b.path("plugins/loading/src/loading.zig"),
         .target = target,

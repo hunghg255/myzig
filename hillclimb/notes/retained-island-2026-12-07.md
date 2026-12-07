@@ -100,3 +100,27 @@ Instructions a frame (`Tester.frame`, 70 frames less 10, over 60):
   a click.
 - `restart` reaches lists through `Island.lists`: counter and hello grow
   304 and 336 bytes, not 3.5 KB.
+
+## Phase 5: spare rows
+
+The benchmark against mygo (300 frames, 3 runs) showed the instruction
+counts above hid a cost: `kept_filter` took 16.5 ms a frame and
+`kept_search` 14.1 ms, slower than rows_filter (4.4 ms) and
+rows_search (3.9 ms). `strace -c` counted about 3,000 `mmap` and
+`munmap` a frame. Each row had its own arena on the island's allocator,
+here `std.heap.page_allocator`: a row made or let go of mapped or
+unmapped a page.
+
+A list now keeps the rows it lets go of (`Each.spare`): their effect
+scope is disposed, their lists cleared, their arena reset with up to
+16 KiB kept. A new row takes one of them first. Pixels are unchanged
+for every `kept_*` scene, with and without `--whole` (60 frames).
+
+| scene (ms a frame, median) | before | spare rows |
+|---|---:|---:|
+| kept_filter | 14.6 | 4.6 |
+| kept_search | 14.8 | 2.4 |
+
+`mmap` calls over a 100-frame run fell from 393,000 to 9,400. A test
+checks that rows made again from spares bind their own items; with the
+spare row's scope not disposed, it fails.

@@ -34,6 +34,7 @@ pub const Row = struct {
 
     fn free(row: *Row, gpa: std.mem.Allocator) void {
         if (row.scope) |s| s.dispose();
+        row.scope = null;
         row.refs.deinit(gpa);
         row.handlers.deinit(gpa);
         row.arena.deinit();
@@ -48,6 +49,9 @@ pub const Each = struct {
     rel: u32,
     rows: std.AutoHashMapUnmanaged(u64, *Row) = .empty,
     order: std.ArrayList(*Row) = .empty,
+    /// Rows let go of, kept with their memory for rows to come: a list
+    /// whose items come and go makes rows without asking for memory.
+    spare: std.ArrayList(*Row) = .empty,
     gen: u32 = 0,
     /// The items changed since the rows were made.
     pending: bool = false,
@@ -57,8 +61,10 @@ pub const Each = struct {
 
     fn deinit(e: *Each, gpa: std.mem.Allocator) void {
         for (e.order.items) |row| row.free(gpa);
+        for (e.spare.items) |row| row.free(gpa);
         e.rows.deinit(gpa);
         e.order.deinit(gpa);
+        e.spare.deinit(gpa);
         e.destroy(e, gpa);
     }
 };
@@ -116,7 +122,7 @@ pub fn each(
             }
             for (e.order.items) |r| if (r.gen != g) {
                 _ = e.rows.remove(r.key);
-                kill(e.isl, r);
+                kill(e, r);
             };
             e.order.deinit(e.isl.events.gpa);
             e.order = next;
@@ -156,8 +162,12 @@ pub fn each(
 fn mount(c: *Context, e: *Each, k: u64, arg: *const anyopaque, build: *const fn (*const anyopaque, *Context, *Island) void) *Row {
     const isl = e.isl;
     const gpa = isl.events.gpa;
-    const row = gpa.create(Row) catch @panic("OOM");
-    row.* = .{ .key = k, .arena = .init(gpa) };
+    const row = e.spare.pop() orelse made: {
+        const m = gpa.create(Row) catch @panic("OOM");
+        m.* = .{ .key = k, .arena = .init(gpa) };
+        break :made m;
+    };
+    row.key = k;
     const box = isl.base + e.rel;
     const tops = c.nodes.items[box].child_count;
     const start: u32 = @intCast(c.nodes.items.len);
@@ -188,7 +198,8 @@ fn mount(c: *Context, e: *Each, k: u64, arg: *const anyopaque, build: *const fn 
 
 /// Lets go of a row: its bindings, handlers and memory; its boxes stay,
 /// dead, until `compact`.
-fn kill(isl: *Island, row: *Row) void {
+fn kill(e: *Each, row: *Row) void {
+    const isl = e.isl;
     const nodes = isl.c.?.nodes.items[isl.base + row.start ..][0..row.len];
     // Out of the tree; what scans of every box read says it is nothing.
     for (nodes) |*n| {
@@ -200,7 +211,14 @@ fn kill(isl: *Island, row: *Row) void {
     }
     for (row.handlers.items) |k| isl.events.kill(k);
     isl.dead += row.len;
-    row.free(isl.events.gpa);
+    const gpa = isl.events.gpa;
+    if (row.scope) |s| s.dispose();
+    row.scope = null;
+    row.refs.clearRetainingCapacity();
+    row.handlers.clearRetainingCapacity();
+    // A row's memory is small: what is more goes back.
+    _ = row.arena.reset(.{ .retain_with_limit = 16 << 10 });
+    e.spare.append(gpa, row) catch row.free(gpa);
 }
 
 /// Makes and drops the rows of the lists whose items changed, at the

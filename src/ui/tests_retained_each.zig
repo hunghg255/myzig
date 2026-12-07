@@ -226,3 +226,37 @@ test "a retained list its view changes shows the change in that frame" {
         try p.frame();
     }
 }
+
+test "a retained list's rows let go of are made again from what they kept" {
+    var p: Pair = undefined;
+    try p.init();
+    defer p.deinit();
+    try p.frame();
+    const e = p.kept.isl.eaches.items[0];
+    try std.testing.expectEqual(@as(usize, 0), e.spare.items.len);
+    // Two rows of three go, kept for the rows to come.
+    try p.set("only_active", true);
+    try std.testing.expectEqual(@as(usize, 200), e.spare.items.len);
+    // Searched: rows go and come from what went before.
+    try p.set("query", 'b');
+    try p.set("only_active", false);
+    try std.testing.expectEqual(@as(usize, 240), e.spare.items.len);
+    try p.set("query", 0);
+    try std.testing.expectEqual(@as(usize, 0), e.spare.items.len);
+    // A row made again binds its own item, not the one its memory last
+    // held: opening rows 1 and 2 shades them alone, and clicks still go
+    // to the right rows.
+    try p.set("query", 'c');
+    p.kept.opened[2].set(1);
+    p.built.opened[2].set(1);
+    try p.set("query", 0);
+    p.kept.opened[1].set(1);
+    p.built.opened[1].set(1);
+    try p.frame();
+    const open = p.b.findText("Open").?;
+    const r4 = p.b.findText("Row 4").?;
+    p.a.click(open.x + open.w / 2, r4.y + r4.h / 2);
+    p.b.click(open.x + open.w / 2, r4.y + r4.h / 2);
+    try p.same();
+    try std.testing.expectEqual(@as(u32, 1), p.kept.opened[4].peek());
+}

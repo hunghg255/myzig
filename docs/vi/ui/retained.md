@@ -65,6 +65,49 @@ _ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
 - Mỗi frame chỉ trả lời box dưới con trỏ, đang nhấn hay có focus, và những box như vậy ở frame trước.
 - Khi bật công cụ trợ năng, mọi box đều được trả lời và mô tả.
 
+<a id="keyed-lists"></a>
+
+## Danh sách theo key
+
+```zig
+fn island(s: *Table, c: *ui.Context, isl: *ui.Island) void {
+    _ = isl.each(c, u32, .{ .width = .fill }, s, items, key, row);
+}
+
+fn items(s: *Table) []const u32 {
+    // Đọc signal: signal đổi thì danh sách đổi.
+    const only = s.only_active.get();
+    var n: usize = 0;
+    for (s.all) |id| if (!only or s.active(id)) {
+        s.shown[n] = id;
+        n += 1;
+    };
+    return s.shown[0..n];
+}
+
+fn key(_: *Table, id: u32) u64 {
+    return id;
+}
+
+fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
+    ui.row(c, .{ .height = .{ .px = 28 } });
+    defer ui.end(c);
+    ui.textf(c, .{ .size = 12 }, "Row {d}", .{id});
+    _ = ui.island.button(c, isl, "Open", .{}, &s.opened[id], open);
+}
+```
+
+| Hàm | |
+|---|---|
+| `isl.each(c, T, style, ctx, items, key, row)` | một box theo `style`, mỗi item một dòng; trả về box đó |
+
+- `items` đọc signal. Khi một signal đổi, danh sách theo lại `items`.
+- Mỗi key có một dòng, tạo một lần. Dòng còn lại thì dời chỗ, không tạo lại.
+- Key mất đi thì dòng của nó đi theo: box, binding và nút.
+- Id của dòng là id của `c.keyed(key)`, nên focus và animation đi theo dòng.
+- Đổi trong lúc view đang dựng, danh sách hiện thay đổi ngay frame đó: frame được dựng lại.
+- Box của các dòng đã mất được dọn đi khi chúng nhiều hơn các box còn lại.
+
 <a id="behavior"></a>
 
 ## Hành vi
@@ -87,7 +130,8 @@ _ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
 
 - Một island mỗi cửa sổ.
 - Box, chữ và nút: chưa có widget khác, không chữ xuống dòng, không grid, không overlay.
-- Chưa có danh sách theo key: không thêm, bớt hay đổi chỗ dòng.
+- Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
+- Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.
 
 <a id="cost"></a>

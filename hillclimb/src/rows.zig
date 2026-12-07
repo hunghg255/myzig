@@ -71,10 +71,10 @@ pub const Table = struct {
 
 pub const Action = enum { hover, filter, sort, search, page };
 
-const queries = [_][]const u8{ "", "a", "an", "ann" };
+pub const queries = [_][]const u8{ "", "a", "an", "ann" };
 
 /// Whether `name` holds `q`, in any case.
-fn contains(name: []const u8, q: []const u8) bool {
+pub fn contains(name: []const u8, q: []const u8) bool {
     if (q.len == 0) return true;
     if (q.len > name.len) return false;
     for (0..name.len - q.len + 1) |i| {

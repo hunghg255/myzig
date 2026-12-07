@@ -62,6 +62,47 @@ _ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
 - A frame answers only the boxes under the pointer, pressed or focused, and those that were last frame.
 - With assistive technology on, every box is answered and described.
 
+## Keyed lists
+
+```zig
+fn island(s: *Table, c: *ui.Context, isl: *ui.Island) void {
+    _ = isl.each(c, u32, .{ .width = .fill }, s, items, key, row);
+}
+
+fn items(s: *Table) []const u32 {
+    // Reads signals: when they change, the list changes.
+    const only = s.only_active.get();
+    var n: usize = 0;
+    for (s.all) |id| if (!only or s.active(id)) {
+        s.shown[n] = id;
+        n += 1;
+    };
+    return s.shown[0..n];
+}
+
+fn key(_: *Table, id: u32) u64 {
+    return id;
+}
+
+fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
+    ui.row(c, .{ .height = .{ .px = 28 } });
+    defer ui.end(c);
+    ui.textf(c, .{ .size = 12 }, "Row {d}", .{id});
+    _ = ui.island.button(c, isl, "Open", .{}, &s.opened[id], open);
+}
+```
+
+| Function | |
+|---|---|
+| `isl.each(c, T, style, ctx, items, key, row)` | a box of `style` with a row per item; returns the box |
+
+- `items` reads signals. When one changes, the list follows `items` again.
+- A row is made once for its key. Rows that stay move; none is made again.
+- A key that goes takes its row with it: its boxes, bindings and buttons.
+- Rows' ids are `c.keyed(key)`'s, so the focus and animations follow a row.
+- Changed while the view builds, the list shows the change in that frame: the frame is built again.
+- The boxes of rows that went are taken out once they outnumber the others.
+
 ## Behavior
 
 - The view runs once, the first frame that shows the island.
@@ -80,7 +121,8 @@ This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 - One island per window.
 - Boxes, text and buttons: no other widgets, no wrapping text, no grids, no overlays.
-- No keyed lists yet: rows are not added, removed or moved.
+- A list's row is one box, and a list is not inside another list's row.
+- The items `items` returns must live until the list changes again.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.
 
 ## Cost

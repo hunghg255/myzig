@@ -29,6 +29,9 @@ pub const Scene = enum {
     // The same rows in a retained island (rows_kept.zig): what a frame
     // costs when the view does not run again.
     kept_hover,
+    kept_filter,
+    kept_sort,
+    kept_search,
     kept_page,
 
     /// Whether mygo's twin has the scene.
@@ -62,6 +65,9 @@ pub const State = struct {
             .rows_search => rowsScene(.search, s, c),
             .rows_page => rowsScene(.page, s, c),
             .kept_hover => keptScene(.hover, s, c),
+            .kept_filter => keptScene(.filter, s, c),
+            .kept_sort => keptScene(.sort, s, c),
+            .kept_search => keptScene(.search, s, c),
             .kept_page => keptScene(.page, s, c),
         }
     }

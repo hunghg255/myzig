@@ -24,6 +24,7 @@ const Node = node_mod.Node;
 const none = node_mod.none;
 const cull = @import("layout_cull.zig");
 const ev = @import("retained_events.zig");
+const each_mod = @import("retained_each.zig");
 pub const Interaction = ev.Interaction;
 pub const EventOptions = ev.Options;
 
@@ -71,6 +72,18 @@ pub const Island = struct {
     places: ?Places = null,
     /// The boxes answering the pointer and the keys (`retained_events.zig`).
     events: ev.Events,
+    /// Its keyed lists (`retained_each.zig`), and whether one changed.
+    eaches: std.ArrayList(*each_mod.Each) = .empty,
+    pending: bool = false,
+    /// The frame whose build last started with its boxes: a list changed
+    /// after that is built again in the same frame.
+    restarted: u64 = std.math.maxInt(u64),
+    /// The row being made, which owns what is made in it.
+    cur_row: ?*each_mod.Row = null,
+    /// Where the bindings outside rows write (rows keep their own).
+    refs: std.ArrayList(*u32) = .empty,
+    /// Boxes of rows let go of, not yet taken out.
+    dead: u32 = 0,
 
     const Size = struct { avail: f32, scale: f32, measured: types.Size, base: types.Size, flexible: bool };
     /// Where its box was arranged, in what view, culling or not.
@@ -107,6 +120,9 @@ pub const Island = struct {
         // The view runs with the island's memory as the frame's.
         const b = isl.c.?.alloc().create(B) catch @panic("OOM");
         b.* = .{ .isl = isl, .rel = index - isl.base, .change = change, .ctx = ctx };
+        // Moved with its box when dead boxes are taken out.
+        const refs = if (isl.cur_row) |r| &r.refs else &isl.refs;
+        refs.append(isl.events.gpa, &b.rel) catch @panic("OOM");
         _ = signals.effectWith(b, B.run);
     }
 
@@ -125,12 +141,32 @@ pub const Island = struct {
 
     /// `on` with the handler's own answer, for widgets.
     pub fn handle(isl: *Island, index: u32, opts: EventOptions, ctx: anytype, f: ev.Fn) void {
+        const k: u32 = @intCast(isl.events.handlers.items.len);
         isl.events.add(isl.c.?, isl.base, index, opts, @ptrCast(@constCast(ctx)), f);
+        if (isl.cur_row) |r| r.handlers.append(isl.events.gpa, k) catch @panic("OOM");
+    }
+
+    /// A box of `style` with a row per item of `items(ctx)`, made by
+    /// `row(ctx, c, isl, item)` and kept by `key(ctx, item)`: when what
+    /// `items` reads changes, rows are made, kept, moved or let go of by
+    /// their keys, at the start of the next frame. A row is one box; the
+    /// items must live until then. Returns the list's box.
+    pub fn each(
+        isl: *Island,
+        c: *Context,
+        comptime T: type,
+        style: types.Style,
+        ctx: anytype,
+        comptime items: fn (@TypeOf(ctx)) []const T,
+        comptime key: fn (@TypeOf(ctx), T) u64,
+        comptime row: fn (@TypeOf(ctx), *Context, *Island, T) void,
+    ) u32 {
+        return each_mod.each(c, isl, T, style, ctx, items, key, row);
     }
 
     /// Box `rel` changed its size: it and the boxes it is in are measured
     /// and arranged again, the others are kept.
-    fn resized(isl: *Island, rel: u32) void {
+    pub fn resized(isl: *Island, rel: u32) void {
         isl.dirty = true;
         isl.moved = true;
         if (!isl.built) return;
@@ -154,6 +190,14 @@ pub const Island = struct {
     /// Lets go of the island's boxes and bindings: it is built again when
     /// next shown.
     fn drop(isl: *Island) void {
+        // Rows first: their scopes may be the island's scope's.
+        each_mod.deinit(isl);
+        isl.eaches.deinit(isl.events.gpa);
+        isl.eaches = .empty;
+        isl.refs.deinit(isl.events.gpa);
+        isl.refs = .empty;
+        isl.dead = 0;
+        isl.pending = false;
         if (isl.scope) |s| s.dispose();
         isl.scope = null;
         isl.events.deinit();
@@ -237,6 +281,9 @@ pub fn restart(c: *Context, root: Node) void {
     if (slot.island) |isl| {
         if (isl.built and isl.seen + 1 >= c.frame) {
             if (isl.base != 1) relocate(c, isl);
+            c.nodes.shrinkRetainingCapacity(1 + isl.len);
+            isl.restarted = c.frame;
+            if (isl.pending) each_mod.flush(c, isl);
             keep = isl.len;
         } else isl.drop();
     }
@@ -335,9 +382,14 @@ pub fn rects(c: *Context) void {
         }
     }
     if (!shown) return;
-    i = 1;
-    while (i < 1 + kept) : (i += 1) {
-        c.rects.put(c.gpa, nodes[i].id, nodes[i].rect) catch {};
-        if (nodes[i].culled) i = cull.lastOf(nodes, i);
-    }
+    // By the tree: a list's rows lie where they were made, among dead boxes.
+    var ch = nodes[slot.box].first_child;
+    while (ch != none) : (ch = nodes[ch].next) place(c, nodes, ch);
+}
+
+fn place(c: *Context, nodes: []const Node, i: u32) void {
+    c.rects.put(c.gpa, nodes[i].id, nodes[i].rect) catch {};
+    if (nodes[i].culled) return;
+    var ch = nodes[i].first_child;
+    while (ch != none) : (ch = nodes[ch].next) place(c, nodes, ch);
 }

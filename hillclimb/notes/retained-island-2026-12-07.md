@@ -179,3 +179,33 @@ The island's lines are reached through `Island.lines`, so apps without
 an island do not carry them: counter and hello grow 1,424 and 1,168
 bytes for the three changes (ink on demand and two maps of places are
 in every app).
+
+## Retained paint: patching what changed
+
+`island_paint.zig` keeps what the island's boxes painted: the
+instances and hits of its box's children, and for each box painted
+where its own instances lie, its clip and opacity, its name, and the
+style that reaches the boxes inside it. Bindings (`Island.node`) and
+handlers (each answered box with the boxes inside it) touch what they
+may change. While the island is placed as last frame, in the same
+clip, opacity, scale, atlas and fonts, with nothing moving, a frame
+copies last frame's paint and paints only the touched boxes' own
+instances again, in place. It paints the island whole when a touched
+box makes more or fewer instances, changes its name or the style its
+children inherit, has rows of data (gradients, effects, blurs), or was
+not painted and may be now. A touched box out of view in a box out of
+view, or out of the clip of the nearest box painted around it, stays
+unpainted.
+
+Instructions a frame:
+
+| scene | inks, places, lines | + patching |
+|---|---:|---:|
+| kept_hover | 0.85 M | 0.20 M |
+| kept_page | 2.34 M | 2.35 M |
+
+Pixels are unchanged in all 18 scenes, with and without `--whole`.
+Mutations caught by tests: no touch from handlers or `Island.node`,
+no check of the inherited style, of the count, of the name, of rows of
+data, of the clip of unpainted boxes, of the boxes out of view, and
+of the island's surroundings.

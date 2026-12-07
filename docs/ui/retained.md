@@ -198,6 +198,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Rows out of view are not laid out or painted, as in an immediate view.
 - While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
 - While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.
+- While its boxes stay where they were, the island takes what it painted last frame. Only the boxes its bindings and handlers reached are painted again, in place. A box that paints more or fewer instances, or that was not painted, has the island painted whole.
 - An island not shown for a frame is let go of, with its bindings. It is built again when shown.
 - Text a binding returns must live while it shows: state's, or static.
 - What an island shows is what the same view built each frame shows. Tests compare them instance for instance.
@@ -210,6 +211,7 @@ This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 - Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders, selects, menu buttons and popovers: no other widgets, no wrapping text, no grids.
 - A list's row is one box, and a list is not inside another list's row.
 - The items `items` returns must live until the list changes again.
+- An island's boxes are written by its bindings, its handlers or `isl.node`. A write from elsewhere (`c.node` in the outer view) may not be painted.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.
 
 ## Cost

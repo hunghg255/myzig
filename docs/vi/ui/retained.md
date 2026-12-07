@@ -213,6 +213,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Dòng ngoài màn hình không được layout hay vẽ, như view immediate.
 - Khi các box của island không dời chỗ, vị trí của chúng trong `Context.rects` cũng được giữ. Frame không ghi lại chúng.
 - Khi các box của island không dời chỗ, một dòng chữ vẽ lại đúng những gì nó vẽ ở frame trước nếu không có gì quyết định nét vẽ của nó thay đổi. Chữ, style, màu, vị trí, vùng cắt, độ mờ, tỉ lệ và font đều được so sánh.
+- Khi các box của island không dời chỗ, island lấy lại những gì nó vẽ ở frame trước. Chỉ các box mà binding và handler chạm tới được vẽ lại, tại chỗ. Box vẽ nhiều hoặc ít instance hơn, hoặc box trước đó chưa được vẽ, khiến cả island được vẽ lại.
 - Island không hiện trong một frame thì bị bỏ, cùng các binding. Nó được dựng lại khi hiện.
 - Chữ mà binding trả về phải sống trong lúc hiện: của state, hoặc tĩnh.
 - Island hiện đúng những gì cùng view dựng lại mỗi frame hiện. Test so sánh từng instance.
@@ -227,6 +228,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider, select, menu button và popover: chưa có widget khác, không chữ xuống dòng, không grid.
 - Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
 - Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
+- Box của island được ghi bởi binding, handler hoặc `isl.node` của nó. Ghi từ chỗ khác (`c.node` trong view bên ngoài) có thể không được vẽ.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.
 
 <a id="cost"></a>

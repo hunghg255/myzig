@@ -54,6 +54,10 @@ pub const Island = struct {
     /// that paints them.
     texts: @import("paint_keep.zig").Texts = .{},
     lines: ?*const @import("paint_keep.zig").Fns = null,
+    /// What its boxes painted last frame (`island_paint.zig`), and the
+    /// code that paints them again.
+    paint: @import("island_paint.zig").State = .{},
+    painter: ?*const @import("island_paint.zig").Fns = null,
     built: bool = false,
     /// The index of the island's first box, and how many there are.
     base: u32 = 0,
@@ -108,6 +112,8 @@ pub const Island = struct {
 
     /// Box `rel` of the island, counted from its first.
     pub fn node(isl: *Island, rel: u32) *Node {
+        // Whatever writes it, it may paint otherwise.
+        isl.paint.touch(isl.events.gpa, rel, rel);
         return &isl.c.?.nodes.items[isl.base + rel];
     }
 
@@ -209,6 +215,7 @@ pub const Island = struct {
         isl.eaches = .empty;
         isl.texts.deinit(isl.events.gpa);
         isl.texts = .{};
+        isl.paint.deinit(isl.events.gpa);
         isl.refs.deinit(isl.events.gpa);
         isl.refs = .empty;
         isl.dead = 0;
@@ -238,6 +245,7 @@ pub fn retained(c: *Context, isl: *Island, style: types.Style, state: anytype, c
     isl.seen = c.frame;
     if (!isl.built) {
         isl.lines = &@import("paint_keep.zig").fns;
+        isl.painter = &@import("island_paint.zig").fns;
         build(c, isl, box, state, view);
         return isl.events.run(c, isl.base);
     }
@@ -316,6 +324,7 @@ pub fn restart(c: *Context, root: Node) void {
 
 /// Moves the boxes of an island built last frame to the start of the tree.
 fn relocate(c: *Context, isl: *Island) void {
+    isl.paint.drop();
     const from = isl.base;
     const d = from - 1;
     const items = c.nodes.items;

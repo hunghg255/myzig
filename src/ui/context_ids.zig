@@ -26,7 +26,7 @@ pub fn childId(c: *Context, key: ?[]const u8) u64 {
 
 /// The id of child `place` of box `parent`: splitmix64's finalizer of
 /// the two, apart from every keyed id, which Wyhash makes.
-fn mixId(parent: u64, place: u32) u64 {
+pub fn mixId(parent: u64, place: u32) u64 {
     var x = parent +% (@as(u64, place) +% 1) *% 0x9e3779b97f4a7c15;
     x = (x ^ (x >> 30)) *% 0xbf58476d1ce4e5b9;
     x = (x ^ (x >> 27)) *% 0x94d049bb133111eb;

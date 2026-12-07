@@ -65,6 +65,28 @@ _ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
 - Mỗi frame chỉ trả lời box dưới con trỏ, đang nhấn hay có focus, và những box như vậy ở frame trước.
 - Khi bật công cụ trợ năng, mọi box đều được trả lời và mô tả.
 
+<a id="text-fields"></a>
+
+## Ô nhập chữ
+
+```zig
+_ = ui.island.textField(c, isl, &s.query, .{ .placeholder = "Search" }, s, struct {
+    fn f(x: *Table, r: ui.island.FieldResult) void {
+        // Danh sách đọc `query.text()` và signal này.
+        if (r.changed) x.typed.set(x.query.gen);
+    }
+}.f);
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.textField(c, isl, buffer, opts, ctx, on_edit)` | `ui.textField` trong island; trả về box của nó |
+
+- Nó trông và sửa chữ như `ui.textField`, từng frame: gõ, chọn, bộ gõ, gợi ý, mật khẩu, cuộn theo caret.
+- `on_edit` chạy khi chữ đổi, khi nhấn Return hay khi nhận gợi ý.
+- Nó hiện những gì các hàm của `buffer` làm (`set`, `select`, `clear`, `replace`) ở frame sau. Byte ghi thẳng vào buffer thì không được thấy.
+- Mỗi frame trả lời nó khi con trỏ ở trên nó, khi nó có focus, hoặc khi buffer của nó đổi.
+
 <a id="keyed-lists"></a>
 
 ## Danh sách theo key
@@ -129,7 +151,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
 - Một island mỗi cửa sổ.
-- Box, chữ và nút: chưa có widget khác, không chữ xuống dòng, không grid, không overlay.
+- Box, chữ, nút và ô nhập chữ: chưa có widget khác, không chữ xuống dòng, không grid, không overlay.
 - Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
 - Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.

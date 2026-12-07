@@ -62,6 +62,26 @@ _ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
 - A frame answers only the boxes under the pointer, pressed or focused, and those that were last frame.
 - With assistive technology on, every box is answered and described.
 
+## Text fields
+
+```zig
+_ = ui.island.textField(c, isl, &s.query, .{ .placeholder = "Search" }, s, struct {
+    fn f(x: *Table, r: ui.island.FieldResult) void {
+        // The list reads `query.text()` and this signal.
+        if (r.changed) x.typed.set(x.query.gen);
+    }
+}.f);
+```
+
+| Function | |
+|---|---|
+| `ui.island.textField(c, isl, buffer, opts, ctx, on_edit)` | `ui.textField` in an island; returns its box |
+
+- It looks and edits as `ui.textField` does, frame for frame: typing, selection, input methods, the suggestion, passwords, scrolling to the caret.
+- `on_edit` runs when the text changed, Return was pressed or the suggestion was taken.
+- It shows what `buffer`'s functions do (`set`, `select`, `clear`, `replace`) in the next frame. Bytes written to the buffer directly are not seen.
+- A frame answers it while it is under the pointer or focused, or when its buffer changed.
+
 ## Keyed lists
 
 ```zig
@@ -120,7 +140,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 - One island per window.
-- Boxes, text and buttons: no other widgets, no wrapping text, no grids, no overlays.
+- Boxes, text, buttons and text fields: no other widgets, no wrapping text, no grids, no overlays.
 - A list's row is one box, and a list is not inside another list's row.
 - The items `items` returns must live until the list changes again.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.

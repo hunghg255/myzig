@@ -122,10 +122,15 @@ pub const Island = struct {
         // The view runs with the island's memory as the frame's.
         const b = isl.c.?.alloc().create(B) catch @panic("OOM");
         b.* = .{ .isl = isl, .rel = index - isl.base, .change = change, .ctx = ctx };
-        // Moved with its box when dead boxes are taken out.
-        const refs = if (isl.cur_row) |r| &r.refs else &isl.refs;
-        refs.append(isl.events.gpa, &b.rel) catch @panic("OOM");
+        isl.track(&b.rel);
         _ = signals.effectWith(b, B.run);
+    }
+
+    /// `rel`, an index of the island's boxes counted from its first, is
+    /// moved with its box when dead boxes are taken out (`each`).
+    pub fn track(isl: *Island, rel: *u32) void {
+        const refs = if (isl.cur_row) |r| &r.refs else &isl.refs;
+        refs.append(isl.events.gpa, rel) catch @panic("OOM");
     }
 
     /// Answers box `index` (in the island's view) as an immediate view's

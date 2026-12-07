@@ -19,6 +19,10 @@ pub const Options = struct {
     focusable: bool = false,
     /// Focused, Enter and Space click it.
     keys: bool = false,
+    /// Asked each frame, with the handler's `ctx`: true answers the box
+    /// though nothing of the pointer or the keys changed (its app changed
+    /// what it shows).
+    watch: ?*const fn (ctx: *anyopaque) bool = null,
 };
 
 /// Answers box `index` with `it`; true while it needs answering again
@@ -43,6 +47,8 @@ pub const Events = struct {
     handlers: std.ArrayList(Handler) = .empty,
     by_id: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     focusables: std.ArrayList(u64) = .empty,
+    /// The handlers with `watch`.
+    watched: std.ArrayList(u32) = .empty,
     live: std.ArrayList(u32) = .empty,
     next_live: std.ArrayList(u32) = .empty,
     round: u64 = 0,
@@ -52,6 +58,7 @@ pub const Events = struct {
         e.handlers.deinit(gpa);
         e.by_id.deinit(gpa);
         e.focusables.deinit(gpa);
+        e.watched.deinit(gpa);
         e.live.deinit(gpa);
         e.next_live.deinit(gpa);
         e.* = .{ .gpa = gpa };
@@ -65,6 +72,7 @@ pub const Events = struct {
         e.handlers.append(e.gpa, .{ .id = id, .rel = index - base, .opts = opts, .ctx = ctx, .f = f }) catch @panic("OOM");
         e.by_id.put(e.gpa, id, k) catch @panic("OOM");
         if (opts.focusable) e.focusables.append(e.gpa, id) catch @panic("OOM");
+        if (opts.watch != null) e.watched.append(e.gpa, k) catch @panic("OOM");
     }
 
     /// This frame's answers, where the island is in the tree.
@@ -79,6 +87,10 @@ pub const Events = struct {
             for (e.live.items) |k| e.answer(c, base, k);
             for ([_]u64{ c.hot, c.active, c.focus }) |id| if (e.by_id.get(id)) |k| e.answer(c, base, k);
             for (c.hot_path.items) |id| if (e.by_id.get(id)) |k| e.answer(c, base, k);
+            for (e.watched.items) |k| {
+                const h = &e.handlers.items[k];
+                if (!h.dead and h.round != e.round and h.opts.watch.?(h.ctx)) e.answer(c, base, k);
+            }
         }
         std.mem.swap(std.ArrayList(u32), &e.live, &e.next_live);
     }
@@ -133,7 +145,7 @@ pub const Events = struct {
         e.handlers.shrinkRetainingCapacity(n);
         var it = e.by_id.valueIterator();
         while (it.next()) |k| k.* = kmap[k.*];
-        for ([_]*std.ArrayList(u32){ &e.live, &e.next_live }) |list| {
+        for ([_]*std.ArrayList(u32){ &e.live, &e.next_live, &e.watched }) |list| {
             var w: usize = 0;
             for (list.items) |k| if (kmap[k] != none) {
                 list.items[w] = kmap[k];

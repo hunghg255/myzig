@@ -1,7 +1,8 @@
 # RFC: retained native UI with signals
 
 Status: phases 1 to 4 done, phase 5 begun (2026-12-07): `ui.reactive`,
-`ui.retained`, `ui.island.button`, keyed lists (`Island.each`). Follows
+`ui.retained`, `ui.island.button`, keyed lists (`Island.each`),
+`ui.island.textField`. Follows
 mygo 1.0 (`egoist/mygo`, `docs/rfc/retained-ui.md`, released as 1.0.0-beta on 2026-12-07).
 
 ## Why
@@ -172,7 +173,12 @@ the same (`--hash`), and `zig build test` as before.
    boxes taken out when they outnumber the living. Rows have
    `c.keyed(key)`'s ids, so they match immediate keyed rows instance for
    instance; a list changed by the view building builds the frame again.
-   Next: fields.
+   Text fields (`ui.island.textField`): `ui.textField`'s parts
+   (`textfield.frame`, `parts`, `tell`) shared, its five boxes made
+   once and rewritten when answered, those not shown out of the flow
+   with nothing to paint; a field is answered when hovered or focused,
+   or when its buffer changed (`TextBuffer.gen`, `Options.watch`).
+   Next: the other form controls.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

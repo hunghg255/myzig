@@ -27,12 +27,13 @@ const Wrap = struct {
 
 /// What a text box keeps. Its buffers stay as its text changes, so a
 /// text changing every frame (a counter) allocates nothing.
-const Held = struct {
+pub const Held = struct {
     str: std.ArrayListUnmanaged(u8) = .empty,
     style: types.TextStyle = .{},
     frame: u64 = 0,
     pass: u32 = 0,
     width: ?f32 = null,
+    line_height: ?f32 = null,
     wraps: [2]Wrap = .{ .{}, .{} },
     next: u1 = 0,
 
@@ -52,6 +53,7 @@ const Held = struct {
         h.str.appendSlice(gpa, s) catch return false;
         h.style = style;
         h.width = null;
+        h.line_height = null;
         for (&h.wraps) |*w| {
             w.avail = -1;
             w.lines.clearRetainingCapacity();
@@ -118,7 +120,7 @@ pub fn beginFrame(c: *Context) void {
 }
 
 /// The text box `index` holds, kept, or null where nothing is kept.
-fn heldOf(c: *Context, index: u32, t: *const ctx_mod.Content.Text) ?*Held {
+pub fn heldOf(c: *Context, index: u32, t: *const ctx_mod.Content.Text) ?*Held {
     if (c.layout_pass == 0 or c.layout_cache.off or rich.styled(t.spans)) return null;
     const gop = c.layout_cache.held.getOrPut(c.gpa, c.node(index).id) catch return null;
     if (!gop.found_existing) gop.value_ptr.* = .{};
@@ -132,10 +134,20 @@ fn heldOf(c: *Context, index: u32, t: *const ctx_mod.Content.Text) ?*Held {
     return h;
 }
 
+/// The height of a line of the held text's style, as kept: the text
+/// system's fonts are a lookup a text, and a frame has thousands.
+pub fn lineHeight(c: *Context, held: ?*Held, t: *const ctx_mod.Content.Text) f32 {
+    const h = held orelse return c.text.lineHeight(t.style);
+    if (h.line_height) |lh| return lh;
+    const lh = c.text.lineHeight(t.style);
+    h.line_height = lh;
+    return lh;
+}
+
 /// The width of text box `index`'s text on one line, rounded up, as
 /// kept; null where nothing is kept (it is measured as before).
-pub fn width(c: *Context, index: u32, t: *const ctx_mod.Content.Text) ?f32 {
-    const h = heldOf(c, index, t) orelse return null;
+pub fn width(c: *Context, held: ?*Held, t: *const ctx_mod.Content.Text) ?f32 {
+    const h = held orelse return null;
     if (h.width) |w| return w;
     const w = @ceil(c.text.width(t.str, t.style));
     h.width = w;
@@ -144,8 +156,8 @@ pub fn width(c: *Context, index: u32, t: *const ctx_mod.Content.Text) ?f32 {
 
 /// The lines of text box `index`'s wrapping text within `inner_w`, as
 /// kept for its last two widths.
-pub fn wrap(c: *Context, index: u32, t: *const ctx_mod.Content.Text, inner_w: f32) []const text.Line {
-    const h = heldOf(c, index, t) orelse return c.text.wrapAttributed(t.str, t.style, t.spans, inner_w);
+pub fn wrap(c: *Context, held: ?*Held, t: *const ctx_mod.Content.Text, inner_w: f32) []const text.Line {
+    const h = held orelse return c.text.wrapAttributed(t.str, t.style, t.spans, inner_w);
     for (h.wraps) |w| if (w.avail == inner_w) return w.lines.items;
     const lines = c.text.wrapAttributed(t.str, t.style, t.spans, inner_w);
     const w = &h.wraps[h.next];

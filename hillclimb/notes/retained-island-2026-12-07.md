@@ -230,3 +230,39 @@ the first or the last row is not linked to the box: `relocate` and
 
 Pixels are unchanged in all 18 scenes, with and without `--whole`. A
 mutation that never links the rows again fails the retained tests.
+
+## Retained shift: an island moved whole
+
+From here mygo is v1.0.0-beta.4 (`hillclimb/.mygo` checked out at the
+tag).
+
+kept_page moves the island's box by an offset every frame. Nothing in
+it changes size, yet every frame arranged its 3,000 rows again (643 K)
+and put their places in `Context.rects` anew (about 410 K).
+
+`layout_shift.zig` now moves the boxes by the box's step. Boxes coming
+into view are arranged; boxes going out of view are left out, as
+arranging would leave them. The island's places in `Context.rects`
+carry a shift; only boxes coming into or going out of view are put or
+taken out.
+
+The move is exact only on a grid. A step and all places that are
+multiples of 1/16 point and under 2^18 add without rounding. Any other
+step arranges the island again. Without the grid, steps would round
+and drift frame by frame.
+
+| | before | after |
+|---|---:|---:|
+| kept_page instructions a frame | 2.21 M | 1.63 M |
+| kept_page ms (median) | 0.61 | 0.48 |
+| counter, ReleaseSmall | 704,352 B | 704,784 B |
+
+The rest of kept_page is painting about 230 boxes new to the view
+each frame: a page jumps by a screen.
+
+Pixels are unchanged in all 18 scenes, with and without `--whole`.
+Mutations caught: no shift of `Context.rects`, no places for boxes
+coming into view, none taken out for boxes going out, no arranging of
+boxes coming into view, no check of the grid. Two mutations were not
+caught because they do nothing: a box with an offset is pinned and
+never left out. That code was removed.

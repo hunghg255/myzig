@@ -226,7 +226,12 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
     // Kept boxes (`retained.zig`) may have been out of view last frame.
     n.culled = false;
     // A retained island nothing moved: its boxes are where they were.
-    if (index == c.island.box and retained.keptPlaces(c, rect)) return;
+    if (index == c.island.box) switch (retained.keptPlaces(c, rect)) {
+        .kept => return,
+        // Moved whole: its boxes move with it.
+        .moved => |d| return c.island.island.?.shifter.?.island(c, index, d[0], d[1]),
+        .again => {},
+    };
     if (n.first_child == none) {
         // An empty scrolling box scrolls nowhere: its offset goes to 0,
         // and the wheel passes it by.

@@ -195,6 +195,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - The island's style comes from the frame, so the outer view may move it each frame.
 - A `.layout` binding marks its box and the boxes it is in. Only those are measured again.
 - Its boxes keep their places while its box, its view and their sizes stay the same.
+- When only its box moves (a page scrolled by an offset), its boxes move with it. They are not arranged again. Boxes that come into view are arranged. Moves on a grid of 1/16 point land where arranging would put them; other moves arrange the island again.
 - Rows out of view are not laid out or painted, as in an immediate view.
 - While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
 - While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.

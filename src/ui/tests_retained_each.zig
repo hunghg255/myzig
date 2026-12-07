@@ -137,7 +137,7 @@ const Pair = struct {
         // row out of view; the island does not pin it.)
         for ([_]*const std.AutoHashMapUnmanaged(u64, ui.Rect){ &p.a.ctx.rects.frame, &p.a.ctx.rects.island }) |m| {
             var it = m.iterator();
-            while (it.next()) |e| try std.testing.expectEqual(e.value_ptr.*, p.b.ctx.rects.get(e.key_ptr.*).?);
+            while (it.next()) |e| try std.testing.expectEqual(p.a.ctx.rects.get(e.key_ptr.*).?, p.b.ctx.rects.get(e.key_ptr.*).?);
         }
     }
 

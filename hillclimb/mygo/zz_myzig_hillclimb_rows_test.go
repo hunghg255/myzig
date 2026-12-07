@@ -1,14 +1,19 @@
 //go:build myzig_hillclimb
 
-// The twin of hillclimb/src/rows.zig: a table of 3,000 rows built whole,
-// 11 elements a row, and the five interactions of mygo 1.0's benchmark,
-// one again each frame, with the same rows, text and changes.
+// The twin of hillclimb/src/rows.zig in mygo 1.0's model: a table of
+// 3,000 rows, 11 elements a row, and the five interactions of mygo 1.0's
+// benchmark, one again each frame. The view runs once; the rows shown are
+// a For keyed by their ids over what the filter, the sort and the search
+// leave, the row under the pointer a selector, the page an offset bound
+// to its signal: what an app written for 1.0 does.
 package ui
 
 import (
 	"fmt"
 	"sort"
 	"strings"
+
+	st "github.com/egoist/mygo/style"
 )
 
 const hcRowCount, hcRowH = 3000, 28
@@ -58,69 +63,86 @@ func hcContains(name, q string) bool {
 	return q == "" || strings.Contains(strings.ToLower(name), strings.ToLower(q))
 }
 
-func hcRowsView(action string) func(c *Context) {
-	return func(c *Context) {
+func hcRowsView(action string) func() {
+	return func() {
 		hcTable()
-		flip := hcFrame%2 == 1
-		hovered := 4
-		if action == "hover" && flip {
-			hovered = 5
-		}
-		onlyActive := action == "filter" && flip
-		sorted := action == "sort" && flip
-		query := ""
-		if action == "search" {
-			query = hcQueries[hcFrame%len(hcQueries)]
-		}
-		var offset float32
-		if action == "page" {
-			offset = float32((hcFrame % 100) * 600)
-		}
-		white, chip := RGB(255, 255, 255), RGB(224, 224, 229)
-		Column(c).Fill().Children(func() {
-			Row(c).Height(40).Padding(0, 12).Gap(8).AlignItems(Center).Background(RGB(244, 244, 246)).Children(func() {
-				search := "Search"
-				if query != "" {
-					search = query
+		flip := func() bool { return hcFrameOf()%2 == 1 }
+		hovered := NewMemo(func() int {
+			if action == "hover" && flip() {
+				return 5
+			}
+			return 4
+		})
+		isHovered := NewSelector[int](hovered)
+		onlyActive := NewMemo(func() bool { return action == "filter" && flip() })
+		sorted := NewMemo(func() bool { return action == "sort" && flip() })
+		query := NewMemo(func() string {
+			if action == "search" {
+				return hcQueries[hcFrameOf()%len(hcQueries)]
+			}
+			return ""
+		})
+		shown := func() []int {
+			only, by, q := onlyActive.Get(), sorted.Get(), query.Get()
+			ids := make([]int, 0, hcRowCount)
+			for k := 0; k < hcRowCount; k++ {
+				i := k
+				if by {
+					i = hcByAmount[k]
 				}
-				Box(c).Width(220).Padding(4, 8).Radius(6).Background(white).Children(func() { Text(c, search).FontSize(13) })
-				filter := white
-				if onlyActive {
-					filter = RGB(10, 132, 255)
+				r := &hcRows[i]
+				if only && r.status != 0 || !hcContains(r.name, q) {
+					continue
 				}
-				Box(c).Padding(4, 8).Radius(6).Background(filter).Children(func() { Text(c, "Active only").FontSize(13) })
-				by := "ID ↑"
-				if sorted {
-					by = "Amount ↓"
-				}
-				Box(c).Padding(4, 8).Radius(6).Background(white).Children(func() { Text(c, by).FontSize(13) })
+				ids = append(ids, i)
+			}
+			return ids
+		}
+		white, chip := st.RGB(255, 255, 255), st.RGB(224, 224, 229)
+		hover := st.Of(st.Background(st.RGB(232, 240, 254)))
+		Column().Style(st.Width(st.Fill), st.Height(st.Fill)).Children(func() {
+			Row().Style(st.Height(40), st.Padding(0, 12), st.Gap(8), st.Align(st.Center), st.Background(st.RGB(244, 244, 246))).Children(func() {
+				Box().Style(st.Width(220), st.Padding(4, 8), st.Radius(6), st.Background(white)).Children(func() {
+					Text(func() string {
+						if q := query.Get(); q != "" {
+							return q
+						}
+						return "Search"
+					}).Style(st.FontSize(13))
+				})
+				Box().Style(st.Padding(4, 8), st.Radius(6), st.Background(white), st.When(onlyActive, st.Background(st.RGB(10, 132, 255)))).Children(func() {
+					Text("Active only").Style(st.FontSize(13))
+				})
+				Box().Style(st.Padding(4, 8), st.Radius(6), st.Background(white)).Children(func() {
+					Text(func() string {
+						if sorted.Get() {
+							return "Amount ↓"
+						}
+						return "ID ↑"
+					}).Style(st.FontSize(13))
+				})
 			})
-			Box(c).Grow(1).Clip().Children(func() {
-				Column(c).Translate(0, -offset).Children(func() {
-					for k := 0; k < hcRowCount; k++ {
-						i := k
-						if sorted {
-							i = hcByAmount[k]
-						}
-						r := &hcRows[i]
-						if onlyActive && r.status != 0 || !hcContains(r.name, query) {
-							continue
-						}
-						bg := white
-						if i == hovered {
-							bg = RGB(232, 240, 254)
-						}
-						Row(c).Height(hcRowH).Padding(0, 12).Gap(10).AlignItems(Center).Background(bg).Children(func() {
-							Box(c).Size(14, 14).Radius(3).Background(RGB(208, 208, 214))
-							Text(c, fmt.Sprintf("#%d", r.id)).FontSize(12)
-							Text(c, r.name).FontSize(13)
-							Text(c, r.email).FontSize(12)
-							Box(c).Padding(1, 6).Radius(8).Background(chip).Children(func() { Text(c, hcStatuses[r.status]).FontSize(11) })
-							Text(c, fmt.Sprintf("$%d.%02d", r.amount/100, r.amount%100)).FontSize(13)
-							Text(c, r.date).FontSize(12)
-							Box(c).Padding(2, 8).Radius(4).Background(RGB(240, 240, 242)).Children(func() { Text(c, "Open").FontSize(12) })
-						})
+			Box().Style(st.Grow(1), st.Overflow(st.Clip)).Children(func() {
+				Column().Style(st.Dynamic(func() st.Attr {
+					if action != "page" {
+						return st.Of()
 					}
+					return st.Translate(0, -float32((hcFrameOf()%100)*600))
+				})).Children(func() {
+					For(shown, func(i int) int { return i }, func(i int) {
+						r := &hcRows[i]
+						Row().Style(st.Height(hcRowH), st.Padding(0, 12), st.Gap(10), st.Align(st.Center), st.Background(white),
+							st.When(func() bool { return isHovered.Is(i) }, hover)).Children(func() {
+							Box().Style(st.Width(14), st.Height(14), st.Radius(3), st.Background(st.RGB(208, 208, 214)))
+							Text(fmt.Sprintf("#%d", r.id)).Style(st.FontSize(12))
+							Text(r.name).Style(st.FontSize(13))
+							Text(r.email).Style(st.FontSize(12))
+							Box().Style(st.Padding(1, 6), st.Radius(8), st.Background(chip)).Children(func() { Text(hcStatuses[r.status]).Style(st.FontSize(11)) })
+							Text(fmt.Sprintf("$%d.%02d", r.amount/100, r.amount%100)).Style(st.FontSize(13))
+							Text(r.date).Style(st.FontSize(12))
+							Box().Style(st.Padding(2, 8), st.Radius(4), st.Background(st.RGB(240, 240, 242))).Children(func() { Text("Open").Style(st.FontSize(12)) })
+						})
+					})
 				})
 			})
 		})

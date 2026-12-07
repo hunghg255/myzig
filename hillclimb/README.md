@@ -70,12 +70,19 @@ last`) and with its best (`Δ best`). Changes within ±5% are noise.
 ## mygo's twin
 
 `mygo/` holds the files the tool copies into a clone of mygo (`.mygo`,
-cloned on first run): a test running the same scenes through mygo's own
-frames, a helper exposing mygo's offscreen Metal renderer, and per
-platform the renderer they draw with (Metal on macOS, mygo's CPU renderer
-elsewhere) and the clocks, all built only with the `myzig_hillclimb` tag,
-so mygo's code is unchanged. Go 1.27
-is fetched by `GOTOOLCHAIN=auto` if missing.
+cloned on first run): a test running the same scenes with mygo 1.0's
+engine, and per platform the renderer they draw with (mygo's own
+`metal.Offscreen` on macOS, its CPU renderer elsewhere) and the clocks,
+all built only with the `myzig_hillclimb` tag, so mygo's code is
+unchanged. Go 1.27 is fetched by `GOTOOLCHAIN=auto` if missing.
+
+mygo 1.0 is retained: a view runs once and binds what changes to
+signals. The twin's views do so, as an app written for 1.0 would: each
+scene's changes follow a signal of the frame, which the test sets before
+the frame it times (state changing, then a frame), and the rows are a
+`For` keyed by id with a selector for the row under the pointer. myzig's
+views are immediate and run every frame. Runs before 2026-12-07 measured
+mygo 0.x's immediate engine (the twin's history is in git).
 
 ## Climbing
 

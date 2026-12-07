@@ -33,6 +33,9 @@ pub const Held = struct {
     frame: u64 = 0,
     pass: u32 = 0,
     width: ?f32 = null,
+    /// The text system's key of the line `width` came from, which a frame
+    /// that measures the box from here tells it is still in use.
+    line_key: u64 = 0,
     line_height: ?f32 = null,
     wraps: [2]Wrap = .{ .{}, .{} },
     next: u1 = 0,
@@ -148,9 +151,16 @@ pub fn lineHeight(c: *Context, held: ?*Held, t: *const ctx_mod.Content.Text) f32
 /// kept; null where nothing is kept (it is measured as before).
 pub fn width(c: *Context, held: ?*Held, t: *const ctx_mod.Content.Text) ?f32 {
     const h = held orelse return null;
-    if (h.width) |w| return w;
-    const w = @ceil(c.text.width(t.str, t.style));
+    if (h.width) |w| {
+        // The line stays kept while its box shows: a sort or a filter that
+        // moves the text to another box finds it shaped.
+        c.text.touch(h.line_key);
+        return w;
+    }
+    const k = text.TextSystem.key(t.str, t.style, 1);
+    const w = @ceil(c.text.layoutKeyed(k, t.str, t.style).width);
     h.width = w;
+    h.line_key = k;
     return w;
 }
 

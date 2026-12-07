@@ -202,14 +202,7 @@ pub const TextSystem = struct {
     }
 
     pub fn key(s: []const u8, style: types.TextStyle, extra: u64) u64 {
-        var h = std.hash.Wyhash.init(extra);
-        h.update(s);
-        h.update(std.mem.asBytes(&style.size));
-        h.update(&.{ @intFromEnum(style.weight), @intFromBool(style.mono), @intFromBool(style.italic) });
-        h.update(std.mem.asBytes(&style.weight_value));
-        h.update(style.family orelse "\x00");
-        h.update(style.features);
-        return h.final();
+        return @import("layout_keep.zig").lineKey(s, style, extra);
     }
 
     fn line(self: *TextSystem, s: []const u8, style: types.TextStyle) cf.CTLineRef {
@@ -230,9 +223,19 @@ pub const TextSystem = struct {
 
     /// `s` shaped on one line.
     pub fn layout(self: *TextSystem, s: []const u8, style: types.TextStyle) Layout {
+        return self.layoutKeyed(key(s, style, 1), s, style);
+    }
+
+    /// `layout` for a key its caller made (`key(s, style, 1)`), and keeps.
+    pub fn layoutKeyed(self: *TextSystem, k: u64, s: []const u8, style: types.TextStyle) Layout {
         if (s.len == 0) return .{ .width = 0, .glyphs = &.{} };
-        const k = key(s, style, 1);
         return self.cached(k) orelse self.keep(k, self.shape(s, style) catch return .{ .width = 0, .glyphs = &.{} });
+    }
+
+    /// Tells the cache a frame uses the layout of key `k`, which layout's
+    /// own cache answered for (`layout_cache.zig`).
+    pub fn touch(self: *TextSystem, k: u64) void {
+        _ = self.layouts.get(k);
     }
 
     /// A layout a recent frame made.

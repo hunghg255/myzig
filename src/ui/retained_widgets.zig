@@ -159,3 +159,4 @@ pub const toggle = controls.toggle;
 pub const radio = controls.radio;
 pub const slider = controls.slider;
 pub const SliderOptions = controls.SliderOptions;
+pub const select = @import("retained_select.zig").select;

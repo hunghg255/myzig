@@ -42,9 +42,22 @@ pub const SelectResult = struct {
 };
 
 pub fn select(c: *Context, selected: *usize, options: []const []const u8, s: *SelectState, opts: SelectOptions) SelectResult {
+    const box = c.open(boxStyle(c, opts), null);
+    var it = c.interact(box, .{ .focusable = !opts.disabled });
+    _ = look(c, box, &it, &s.list, opts);
+    _ = c.open(.{ .grow = 1, .clip = true }, null);
+    const l = label(c, selected.*, options, opts);
+    _ = c.leaf(l.style, l.content, null);
+    c.end();
+    widgets.icon(c, "chevron.up.chevron.down", .{ .size = opts.size * 0.8, .color = c.theme.muted });
+    c.end();
+    return answer(c, it, selected, options, s, opts);
+}
+
+/// A select's box, before its look.
+pub fn boxStyle(c: *const Context, opts: SelectOptions) types.Style {
     const th = c.theme;
-    const l = &s.list;
-    const box = c.open(.{
+    return .{
         .direction = .row,
         .width = opts.width,
         .padding = .xy(10, opts.size * 0.45),
@@ -55,8 +68,13 @@ pub fn select(c: *Context, selected: *usize, options: []const []const u8, s: *Se
         .border = th.border,
         .opacity = if (opts.disabled) 0.45 else 1,
         .control = true,
-    }, null);
-    var it = c.interact(box, .{ .focusable = !opts.disabled });
+    };
+}
+
+/// Box `box`'s look as hovered, open and focused (a disabled one is
+/// neither hovered nor clicked); returns how far it is from rest.
+pub fn look(c: *Context, box: u32, it: *ctx_mod.Interaction, l: *const listbox.ListState, opts: SelectOptions) f32 {
+    const th = c.theme;
     if (opts.disabled) {
         it.clicked = false;
         it.hovered = false;
@@ -67,15 +85,23 @@ pub fn select(c: *Context, selected: *usize, options: []const []const u8, s: *Se
     n.style.background = th.surface.mix(th.surface_hover, hover * 0.6);
     n.style.border = th.border.mix(th.ring, focus);
     n.style.shadow = if (focus > 0.01) .{ .color = th.ring.alpha(0.25 * focus), .blur = 6, .y = 0 } else .{ .color = th.shadow.alpha(0.5), .blur = 2, .y = 1 };
-    _ = c.open(.{ .grow = 1, .clip = true }, null);
-    if (selected.* < options.len)
-        widgets.text(c, options[selected.*], .{ .size = opts.size })
-    else
-        widgets.text(c, opts.placeholder, .{ .size = opts.size, .color = th.muted });
-    c.end();
-    widgets.icon(c, "chevron.up.chevron.down", .{ .size = opts.size * 0.8, .color = th.muted });
-    c.end();
+    return @max(hover, focus);
+}
 
+/// The text a select shows: its option, or its placeholder.
+pub fn label(c: *const Context, selected: usize, options: []const []const u8, opts: SelectOptions) widgets.Leaf {
+    const in = selected < options.len;
+    return .{ .style = .{}, .content = .{ .text = .{
+        .str = if (in) options[selected] else opts.placeholder,
+        .style = .{ .size = opts.size },
+        .color = if (in) c.theme.text else c.theme.muted,
+    } } };
+}
+
+/// What the keys and the pointer do to a select answered with `it`,
+/// after its box: opening it, its popup, choosing.
+pub fn answer(c: *Context, it: ctx_mod.Interaction, selected: *usize, options: []const []const u8, s: *SelectState, opts: SelectOptions) SelectResult {
+    const l = &s.list;
     var result: SelectResult = .{ .focused = it.focused };
     c.describe(it.id, .{ .role = .popup_button, .label = opts.label, .value = if (selected.* < options.len) options[selected.*] else "", .disabled = opts.disabled, .expanded = l.state.open });
     if (opts.disabled) return result;

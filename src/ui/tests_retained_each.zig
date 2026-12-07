@@ -191,10 +191,26 @@ test "a retained list's dead boxes are taken out, its rows still answering" {
     try std.testing.expectEqual(@as(u32, 1), clicked);
     try std.testing.expectEqual(@as(u32, 1), p.kept.opened[3].peek());
     try p.set("sorted", true);
+    // The rows' handlers are answered in the sorted order, the tree's.
+    const ev = &p.kept.isl.events;
+    for (ev.focusables.items[0 .. ev.focusables.items.len - 1], ev.focusables.items[1..]) |x, y| {
+        try std.testing.expect(ev.handlers.items[ev.by_id.get(x).?].seq < ev.handlers.items[ev.by_id.get(y).?].seq);
+    }
     // Tab goes through the rows' buttons in the sorted order.
     for (0..6) |_| {
         p.a.key(.tab);
         p.b.key(.tab);
+        try p.same();
+    }
+    // The first row's button clicked, the focused one's ring fades in
+    // the same build: answers come in the tree's order, the sorted one.
+    const top = p.b.findText("Open").?;
+    p.a.click(top.x + top.w / 2, top.y + top.h / 2);
+    p.b.click(top.x + top.w / 2, top.y + top.h / 2);
+    try p.same();
+    for (0..20) |_| {
+        p.a.advance(1.0 / 60.0);
+        p.b.advance(1.0 / 60.0);
         try p.same();
     }
 }

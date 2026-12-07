@@ -59,7 +59,8 @@ _ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
 - An island's button looks as `ui.button` looks, frame for frame: hover, press, focus ring.
 - Enter and Space click a focused button. A disabled one takes no click.
 - Tab reaches an island's buttons in their place in the tree.
-- A frame answers only the boxes under the pointer, pressed or focused, and those that were last frame.
+- A frame answers only the boxes under the pointer, pressed or focused, those that were last frame, and those whose signals changed.
+- It answers them in their order in the tree, as an immediate view runs its widgets.
 - With assistive technology on, every box is answered and described.
 
 ## Text fields
@@ -101,6 +102,20 @@ _ = ui.island.slider(c, isl, &s.volume, .{ .label = "Volume" });
 - Each looks and answers as its immediate twin does, frame for frame: hover, clicks, Tab, Enter and Space, the arrows, a drag.
 - A click or a drag sets the signal. Setting it from elsewhere changes the control in the next frame, easing as the twin does.
 - Each returns its box.
+
+## Selects
+
+```zig
+_ = ui.island.select(c, isl, &s.plan, &plans, &s.plan_state, .{ .label = "Plan" });
+```
+
+| Function | |
+|---|---|
+| `ui.island.select(c, isl, selected, options, state, opts)` | `ui.select` in an island over a `usize` signal; returns its box |
+
+- Its box is made once. Its popup is an overlay, built each frame it shows by `ui.select`'s own code, while the select is answered.
+- It opens, chooses and closes as `ui.select` does: a click, the arrows, Enter, Escape, a press outside.
+- `options` and `state` live as long as the island.
 
 ## Keyed lists
 
@@ -160,7 +175,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 - One island per window.
-- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons and sliders: no other widgets, no wrapping text, no grids, no overlays.
+- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders and selects: no other widgets, no wrapping text, no grids, no overlays of their own.
 - A list's row is one box, and a list is not inside another list's row.
 - The items `items` returns must live until the list changes again.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.

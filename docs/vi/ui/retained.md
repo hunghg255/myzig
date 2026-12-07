@@ -62,7 +62,8 @@ _ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
 - Nút trong island trông như `ui.button`, từng frame: hover, nhấn, viền focus.
 - Enter và Space click nút đang có focus. Nút bị tắt không nhận click.
 - Tab đi tới nút của island đúng vị trí của chúng trong cây.
-- Mỗi frame chỉ trả lời box dưới con trỏ, đang nhấn hay có focus, và những box như vậy ở frame trước.
+- Mỗi frame chỉ trả lời box dưới con trỏ, đang nhấn hay có focus, những box như vậy ở frame trước, và những box có signal vừa đổi.
+- Island trả lời chúng theo thứ tự trong cây, như view immediate chạy các widget.
 - Khi bật công cụ trợ năng, mọi box đều được trả lời và mô tả.
 
 <a id="text-fields"></a>
@@ -108,6 +109,22 @@ _ = ui.island.slider(c, isl, &s.volume, .{ .label = "Volume" });
 - Mỗi điều khiển trông và trả lời như bản immediate, từng frame: hover, click, Tab, Enter và Space, phím mũi tên, kéo.
 - Click hay kéo đặt signal. Đặt signal từ nơi khác thì điều khiển đổi ở frame sau, chuyển dần như bản immediate.
 - Mỗi hàm trả về box của điều khiển.
+
+<a id="selects"></a>
+
+## Select
+
+```zig
+_ = ui.island.select(c, isl, &s.plan, &plans, &s.plan_state, .{ .label = "Plan" });
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.select(c, isl, selected, options, state, opts)` | `ui.select` trong island, trên một signal `usize`; trả về box của nó |
+
+- Box của nó tạo một lần. Popup là một overlay, dựng lại mỗi frame nó hiện bằng chính code của `ui.select`, trong lúc select được trả lời.
+- Nó mở, chọn và đóng như `ui.select`: click, phím mũi tên, Enter, Escape, nhấn ra ngoài.
+- `options` và `state` phải sống lâu bằng island.
 
 <a id="keyed-lists"></a>
 
@@ -173,7 +190,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
 - Một island mỗi cửa sổ.
-- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio và slider: chưa có widget khác, không chữ xuống dòng, không grid, không overlay.
+- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider và select: chưa có widget khác, không chữ xuống dòng, không grid, chưa có overlay riêng.
 - Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
 - Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.

@@ -32,6 +32,9 @@ pub const Fn = *const fn (ctx: *anyopaque, c: *Context, index: u32, it: Interact
 const Handler = struct {
     id: u64,
     rel: u32,
+    /// Its place in the tree among the handlers' boxes: answers come in
+    /// that order, as an immediate view's would.
+    seq: u32,
     /// Its row was let go of (`retained_each.zig`).
     dead: bool = false,
     opts: Options,
@@ -49,7 +52,7 @@ pub const Events = struct {
     focusables: std.ArrayList(u64) = .empty,
     /// The handlers with `watch`.
     watched: std.ArrayList(u32) = .empty,
-    /// Those of `watched` this frame answers.
+    /// Those this build answers.
     due: std.ArrayList(u32) = .empty,
     live: std.ArrayList(u32) = .empty,
     next_live: std.ArrayList(u32) = .empty,
@@ -72,7 +75,7 @@ pub const Events = struct {
         const id = c.nodes.items[index].id;
         c.nodes.items[index].interactive = true;
         const k: u32 = @intCast(e.handlers.items.len);
-        e.handlers.append(e.gpa, .{ .id = id, .rel = index - base, .opts = opts, .ctx = ctx, .f = f }) catch @panic("OOM");
+        e.handlers.append(e.gpa, .{ .id = id, .rel = index - base, .seq = k, .opts = opts, .ctx = ctx, .f = f }) catch @panic("OOM");
         e.by_id.put(e.gpa, id, k) catch @panic("OOM");
         if (opts.focusable) e.focusables.append(e.gpa, id) catch @panic("OOM");
         if (opts.watch != null) e.watched.append(e.gpa, k) catch @panic("OOM");
@@ -84,28 +87,39 @@ pub const Events = struct {
         e.round += 1;
         c.focus_order.appendSlice(c.gpa, e.focusables.items) catch {};
         e.next_live.clearRetainingCapacity();
+        // Those this build answers, chosen before any is: what the app
+        // changed before it, as an immediate view would see it.
+        e.due.clearRetainingCapacity();
         if (c.access.enabled) {
-            for (0..e.handlers.items.len) |k| e.answer(c, base, @intCast(k));
+            for (0..e.handlers.items.len) |k| e.want(@intCast(k));
         } else {
-            // What the app changed before this build, as an immediate
-            // view would see it: not what answers below change.
-            e.due.clearRetainingCapacity();
             for (e.watched.items) |k| {
                 const h = &e.handlers.items[k];
-                if (!h.dead and h.opts.watch.?(h.ctx)) e.due.append(e.gpa, k) catch {};
+                if (!h.dead and h.opts.watch.?(h.ctx)) e.want(k);
             }
-            for (e.live.items) |k| e.answer(c, base, k);
-            for ([_]u64{ c.hot, c.active, c.focus }) |id| if (e.by_id.get(id)) |k| e.answer(c, base, k);
-            for (c.hot_path.items) |id| if (e.by_id.get(id)) |k| e.answer(c, base, k);
-            for (e.due.items) |k| e.answer(c, base, k);
+            for (e.live.items) |k| e.want(k);
+            for ([_]u64{ c.hot, c.active, c.focus }) |id| if (e.by_id.get(id)) |k| e.want(k);
+            for (c.hot_path.items) |id| if (e.by_id.get(id)) |k| e.want(k);
         }
+        // In the tree's order: one answer may change what the next sees.
+        std.mem.sort(u32, e.due.items, e, struct {
+            fn lt(x: *Events, a: u32, b: u32) bool {
+                return x.handlers.items[a].seq < x.handlers.items[b].seq;
+            }
+        }.lt);
+        for (e.due.items) |k| e.answer(c, base, k);
         std.mem.swap(std.ArrayList(u32), &e.live, &e.next_live);
+    }
+
+    fn want(e: *Events, k: u32) void {
+        const h = &e.handlers.items[k];
+        if (h.round == e.round or h.dead) return;
+        h.round = e.round;
+        e.due.append(e.gpa, k) catch {};
     }
 
     fn answer(e: *Events, c: *Context, base: u32, k: u32) void {
         const h = &e.handlers.items[k];
-        if (h.round == e.round or h.dead) return;
-        h.round = e.round;
         const index = base + h.rel;
         // The island's focusable boxes are in the order already.
         const order = c.focus_order.items.len;
@@ -118,22 +132,27 @@ pub const Events = struct {
         killOf(e, k);
     }
 
-    /// The focusable boxes in the tree's order again, after lists changed:
-    /// from the island's boxes `first` on (indices from `base`).
+    /// The handlers' order and the focusable boxes' in the tree again,
+    /// after lists changed: from the island's boxes `first` on (indices
+    /// from `base`).
     pub fn reorder(e: *Events, c: *Context, base: u32, first: u32) void {
         e.focusables.clearRetainingCapacity();
         if (e.handlers.items.len == 0 or first == none) return;
+        var seq: u32 = 0;
         var top = first + base;
-        while (top != none) : (top = c.nodes.items[top].next) e.gather(c, top);
+        while (top != none) : (top = c.nodes.items[top].next) e.gather(c, top, &seq);
     }
 
-    fn gather(e: *Events, c: *Context, i: u32) void {
+    fn gather(e: *Events, c: *Context, i: u32, seq: *u32) void {
         const n = &c.nodes.items[i];
-        if (n.interactive) if (e.by_id.get(n.id)) |k| if (e.handlers.items[k].opts.focusable) {
-            e.focusables.append(e.gpa, n.id) catch {};
+        if (n.interactive) if (e.by_id.get(n.id)) |k| {
+            const h = &e.handlers.items[k];
+            h.seq = seq.*;
+            seq.* += 1;
+            if (h.opts.focusable) e.focusables.append(e.gpa, n.id) catch {};
         };
         var ch = n.first_child;
-        while (ch != none) : (ch = c.nodes.items[ch].next) e.gather(c, ch);
+        while (ch != none) : (ch = c.nodes.items[ch].next) e.gather(c, ch, seq);
     }
 
     /// The handlers of live boxes alone, their boxes where `map` moved

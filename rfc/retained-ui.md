@@ -2,7 +2,8 @@
 
 Status: phases 1 to 4 done, phase 5 begun (2026-12-07): `ui.reactive`,
 `ui.retained`, `ui.island.button`, keyed lists (`Island.each`),
-`ui.island.textField`, checkboxes, switches, radio buttons, sliders.
+`ui.island.textField`, checkboxes, switches, radio buttons, sliders,
+selects.
 Follows mygo 1.0 (`egoist/mygo`, `docs/rfc/retained-ui.md`, released as
 1.0.0-beta on 2026-12-07).
 
@@ -184,7 +185,13 @@ the same (`--hash`), and `zig build test` as before.
    (`checkLook`, `switchLook`, `sliderLook`, `sliderInput`); a control
    is also answered when its signal no longer holds what it shows,
    which handlers learn at the start of each build (`watch`), as an
-   immediate view would. Next: selects and their overlays.
+   immediate view would. Selects (`retained_select.zig`): the box made
+   once, the popup an overlay built each frame it shows by `ui.select`'s
+   own code (`select.answer`) while the select is answered: an
+   immediate part inside a retained view. Answers come in the tree's
+   order (`Handler.seq`, kept by `reorder`), as an immediate view runs
+   its widgets: one answer may move the focus another sees. Next:
+   menus and popovers an island opens itself, then tables.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

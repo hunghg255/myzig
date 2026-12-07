@@ -2,7 +2,7 @@
 //!
 //! A run of text is shaped once into a layout (glyphs, their positions,
 //! the fonts CoreText fell back to) that measuring and painting share;
-//! layouts live while they are used, two frames at most unused. Glyphs are
+//! layouts live while they are used, and a while after (`layout_keep.zig`). Glyphs are
 //! rasterized once into the atlas, so text that changes every frame (a
 //! counter, a clock) costs a shaping and no rasterizing.
 const std = @import("std");
@@ -78,8 +78,8 @@ pub const TextSystem = struct {
     epoch: u32 = 0,
     /// The fast path's cached shaping of printable ASCII, per font.
     tables: std.AutoHashMapUnmanaged(FontKey, *shaper.Table) = .empty,
-    layouts: std.AutoHashMapUnmanaged(u64, Layout) = .empty,
-    previous: std.AutoHashMapUnmanaged(u64, Layout) = .empty,
+    /// Shaped lines, kept while frames use them (`layout_keep.zig`).
+    layouts: LayoutKeep = .{},
     wraps: std.AutoHashMapUnmanaged(u64, []Line) = .empty,
     scratch_glyphs: std.ArrayList(u16) = .empty,
     scratch_points: std.ArrayList(objc.CGPoint) = .empty,
@@ -106,10 +106,7 @@ pub const TextSystem = struct {
         self.tables.deinit(self.gpa);
         for (self.run_fonts.items) |f| cf.CFRelease(f);
         self.run_fonts.deinit(self.gpa);
-        freeLayouts(self.gpa, &self.layouts);
-        freeLayouts(self.gpa, &self.previous);
         self.layouts.deinit(self.gpa);
-        self.previous.deinit(self.gpa);
         self.clearWraps();
         self.wraps.deinit(self.gpa);
         self.scratch_glyphs.deinit(self.gpa);
@@ -152,8 +149,7 @@ pub const TextSystem = struct {
             self.gpa.destroy(t.*);
         }
         self.tables.clearRetainingCapacity();
-        freeLayouts(self.gpa, &self.layouts);
-        freeLayouts(self.gpa, &self.previous);
+        self.layouts.clear(self.gpa);
         self.clearWraps();
     }
 
@@ -170,7 +166,7 @@ pub const TextSystem = struct {
         return if (style.leading == 1) lh else @ceil(lh * style.leading);
     }
 
-    /// Called at the start of every frame: layouts unused for two frames go.
+    /// Called at the start of every frame: layouts unused for long go.
     pub fn beginFrame(self: *TextSystem) void {
         self.atlas.reset_during_frame = false;
         // Between frames: text boxes laid out in this one hold their lines.
@@ -183,15 +179,13 @@ pub const TextSystem = struct {
             self.atlas.reset();
             self.epoch +%= 1;
         }
-        freeLayouts(self.gpa, &self.previous);
-        std.mem.swap(std.AutoHashMapUnmanaged(u64, Layout), &self.layouts, &self.previous);
+        self.layouts.beginFrame(self.gpa);
     }
 
-    fn freeLayouts(gpa: std.mem.Allocator, map: *std.AutoHashMapUnmanaged(u64, Layout)) void {
-        var it = map.valueIterator();
-        while (it.next()) |l| gpa.free(l.glyphs);
-        map.clearRetainingCapacity();
+    fn freeLayout(gpa: std.mem.Allocator, l: Layout) void {
+        gpa.free(l.glyphs);
     }
+    const LayoutKeep = @import("layout_keep.zig").Keep(Layout, freeLayout);
 
     pub fn font(self: *TextSystem, style: types.TextStyle) Font {
         const fk = fontKey(style);
@@ -241,22 +235,17 @@ pub const TextSystem = struct {
         return self.cached(k) orelse self.keep(k, self.shape(s, style) catch return .{ .width = 0, .glyphs = &.{} });
     }
 
-    /// A layout made in this frame or the last.
+    /// A layout a recent frame made.
     pub fn cached(self: *TextSystem, k: u64) ?Layout {
-        if (self.layouts.get(k)) |l| return l;
-        if (self.previous.fetchRemove(k)) |kv| {
-            self.layouts.put(self.gpa, k, kv.value) catch {};
-            return kv.value;
-        }
-        return null;
+        return self.layouts.get(k);
     }
 
-    /// Keeps a new layout for this frame and the next.
+    /// Keeps a new layout for this frame and the next, at least.
     pub fn keep(self: *TextSystem, k: u64, l: Layout) Layout {
-        self.layouts.put(self.gpa, k, l) catch {
+        if (!self.layouts.put(self.gpa, k, l)) {
             self.gpa.free(l.glyphs);
             return .{ .width = l.width, .glyphs = &.{} };
-        };
+        }
         return l;
     }
 

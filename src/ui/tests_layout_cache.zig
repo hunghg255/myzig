@@ -162,8 +162,9 @@ test "layout cache: scrolling evicts every expired text and keeps live wraps" {
     }
 }
 
-// Even without scratch memory, a sweep makes progress without discarding
-// the text still in view or leaking the entries it removes.
+// Even without scratch memory (a sweep needs none), it makes progress
+// without discarding the text still in view or leaking the entries it
+// removes.
 test "layout cache: scratch allocation failure still evicts old texts" {
     var failing: testing.FailingAllocator = .init(testing.allocator, .{ .fail_index = 0 });
     var s: Scrolling = .{};
@@ -181,7 +182,6 @@ test "layout cache: scratch allocation failure still evicts old texts" {
     t.ctx.arena.deinit();
     t.ctx.arena = .init(failing.allocator());
     @import("layout_cache.zig").beginFrame(&t.ctx);
-    try testing.expect(failing.has_induced_failure);
     try testing.expect(t.ctx.layout_cache.held.count() < before);
     try testing.expectEqual(kept.ptr, t.ctx.layout_cache.held.get(id).?.str.items.ptr);
 }

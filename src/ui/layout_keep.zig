@@ -57,10 +57,16 @@ pub const floor = 4096;
 pub fn Keep(comptime Layout: type, comptime free: fn (std.mem.Allocator, Layout) void) type {
     return struct {
         const Self = @This();
-        const Entry = struct { layout: Layout, used: u32 };
+        pub const Entry = struct { layout: Layout, used: u32 };
+
+        /// Where a line lay when last used (`use`), while no line came or
+        /// went since.
+        pub const Mark = struct { e: ?*Entry = null, moves: u32 = 0 };
 
         map: std.AutoHashMapUnmanaged(u64, Entry) = .empty,
         frame: u32 = 0,
+        /// Counts the lines that came and went: entries may have moved.
+        moves: u32 = 0,
         /// Lines used in this frame and the last.
         used_now: usize = 0,
         used_last: usize = 0,
@@ -79,21 +85,41 @@ pub fn Keep(comptime Layout: type, comptime free: fn (std.mem.Allocator, Layout)
             var it = self.map.valueIterator();
             while (it.next()) |e| free(gpa, e.layout);
             self.map.clearRetainingCapacity();
+            self.moves +%= 1;
         }
 
         pub fn get(self: *Self, k: u64) ?Layout {
             const e = self.map.getPtr(k) orelse return null;
+            self.used(e);
+            return e.layout;
+        }
+
+        fn used(self: *Self, e: *Entry) void {
             if (e.used != self.frame) {
                 e.used = self.frame;
                 self.used_now += 1;
             }
-            return e.layout;
+        }
+
+        /// Tells the cache this frame uses line `k`, found where `m` says
+        /// it lay while no line came or went since; `m` keeps where it is.
+        pub fn use(self: *Self, k: u64, m: *Mark) void {
+            if (m.e) |e| if (m.moves == self.moves) return self.used(e);
+            const e = self.map.getPtr(k) orelse {
+                m.* = .{};
+                return;
+            };
+            self.used(e);
+            m.* = .{ .e = e, .moves = self.moves };
         }
 
         /// Keeps `l` under `k`; false (and `l` not taken) when it can't.
         pub fn put(self: *Self, gpa: std.mem.Allocator, k: u64, l: Layout) bool {
             const gop = self.map.getOrPut(gpa, k) catch return false;
-            if (gop.found_existing) free(gpa, gop.value_ptr.layout) else self.used_now += 1;
+            if (gop.found_existing) free(gpa, gop.value_ptr.layout) else {
+                self.used_now += 1;
+                self.moves +%= 1;
+            }
             gop.value_ptr.* = .{ .layout = l, .used = self.frame };
             return true;
         }
@@ -119,6 +145,7 @@ pub fn Keep(comptime Layout: type, comptime free: fn (std.mem.Allocator, Layout)
                 if (self.frame -% kv.value_ptr.used <= age) continue;
                 free(gpa, kv.value_ptr.layout);
                 self.map.removeByPtr(kv.key_ptr);
+                self.moves +%= 1;
                 // Removing rehashes nothing: the iterator goes on.
             }
         }
@@ -196,4 +223,30 @@ test "line keys tell texts and styles apart, the same for the same" {
     const long: []const u8 = &long_buf;
     try std.testing.expectEqual(lineKey(long, .{}, 1), lineKey(long, .{}, 1));
     try std.testing.expect(lineKey(long, .{}, 1) != lineKey(long[1..], .{}, 1));
+}
+
+test "a line used where it lay is kept as one looked up, and looked up again once lines come or go" {
+    const gpa = std.testing.allocator;
+    var k: Keep(u32, Fake.free) = .{};
+    defer k.deinit(gpa);
+    try std.testing.expect(k.put(gpa, 1, 10));
+    var m: Keep(u32, Fake.free).Mark = .{};
+    k.use(1, &m);
+    try std.testing.expect(m.e != null);
+    // Used each frame where it lay: never let go.
+    for (0..max_age + 2 * sweep_every) |_| {
+        k.beginFrame(gpa);
+        k.use(1, &m);
+    }
+    try std.testing.expectEqual(@as(?u32, 10), k.get(1));
+    // Lines added may move it: found again by its key.
+    for (2..2000) |i| try std.testing.expect(k.put(gpa, i, 0));
+    try std.testing.expect(m.moves != k.moves);
+    k.use(1, &m);
+    try std.testing.expectEqual(k.moves, m.moves);
+    try std.testing.expectEqual(k.map.getPtr(1).?, m.e.?);
+    // A line gone: nothing is marked.
+    var gone: Keep(u32, Fake.free).Mark = .{};
+    k.use(99_999, &gone);
+    try std.testing.expect(gone.e == null);
 }

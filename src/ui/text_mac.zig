@@ -241,6 +241,13 @@ pub const TextSystem = struct {
         _ = self.layouts.get(k);
     }
 
+    pub const Mark = LayoutKeep.Mark;
+
+    /// `touch`, found where `m` says the line lay (`LayoutKeep.use`).
+    pub fn touchAt(self: *TextSystem, k: u64, m: *Mark) void {
+        self.layouts.use(k, m);
+    }
+
     /// A layout a recent frame made.
     pub fn cached(self: *TextSystem, k: u64) ?Layout {
         return self.layouts.get(k);

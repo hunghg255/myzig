@@ -121,6 +121,9 @@ twin (`Shader.cpu`) on the CPU.
     llvmpipe would be slower there than myzig's CPU renderer.
   - `MYZIG_GPU=0` keeps frames on the CPU. `MYZIG_GPU=1` draws with
     OpenGL even where it would not.
+  - Where frames stay on the CPU, GDK is told not to load OpenGL
+    (`GDK_GL=disable`, unless already set). Mesa's llvmpipe and LLVM stay
+    out of the process: about 50 MiB less for a window.
 - **Browsers** draw with WebGL 2, or on the CPU into a 2D canvas where the
   browser has none (`start({ webgl: false })` forces it). A lost WebGL
   context draws again once the browser restores it.

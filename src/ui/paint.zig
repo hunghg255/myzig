@@ -206,16 +206,26 @@ fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.
     } else {
         // A retained island's line, as it was: what it painted then
         // (while its boxes stay where they were).
-        const isl = if (c.island.placed and index >= 1 and index <= c.island.kept and keep_mod.keeps(t, sel != null)) c.island.island else null;
-        const l = if (isl) |k| keep_mod.line(c, k.events.gpa, &k.texts, index, t, inner.x, inner.y, clip4, opacity) else null;
-        if (l) |x| if (x.made(t)) |made| {
-            out.appendSlice(c.gpa, made) catch {};
-            return;
+        if (c.island.placed and index >= 1 and index <= c.island.kept and keep_mod.keeps(t, sel != null)) if (c.island.island) |isl| if (isl.lines) |fns| {
+            const D = struct {
+                c: *Context,
+                out: *std.ArrayList(metal.Instance),
+                t: *const ctx_mod.Content.Text,
+                x: f32,
+                y: f32,
+                clip4: [4]f32,
+                opacity: f32,
+                fn run(q: *const anyopaque) void {
+                    const d: *const @This() = @ptrCast(@alignCast(q));
+                    const f = d.c.text.font(d.t.style);
+                    textRun(d.c, d.out, d.t, 0, d.t.str.len, d.x, d.y, f, lineHeight(f, d.t.style), d.clip4, d.opacity, null);
+                }
+            };
+            const d: D = .{ .c = c, .out = out, .t = t, .x = inner.x, .y = inner.y, .clip4 = clip4, .opacity = opacity };
+            return fns.paint(c, isl.events.gpa, &isl.texts, index, t, inner.x, inner.y, clip4, opacity, out, .{ .ctx = &d, .run = D.run });
         };
-        const first = out.items.len;
         const f = c.text.font(t.style);
         textRun(c, out, t, 0, t.str.len, inner.x, inner.y, f, lineHeight(f, t.style), clip4, opacity, sel);
-        if (l) |x| keep_mod.keep(isl.?.events.gpa, &isl.?.texts, index, x, t, out.items[first..]);
     }
 }
 

@@ -161,3 +161,21 @@ Instructions a frame (`Tester.frame`, 70 frames less 10, over 60):
   not pinned (the immediate view lays it out). It has no place in
   `Context.rects`. The keyed-list tests compare the island's places
   against the built view's, in that direction.
+
+Against mygo (300 frames, 3 runs, ms a frame, median):
+
+| scene | mygo | myzig before | myzig now | mygo / myzig |
+|---|---:|---:|---:|---:|
+| kept_filter | 205.5 | 16.48 | 5.27 | 39× |
+| kept_sort | 2.88 | 0.83 | 0.70 | 4.1× |
+| kept_search | 6.49 | 14.11 | 2.49 | 2.6× |
+| kept_page | 1.12 | 0.75 | 0.70 | 1.6× |
+| kept_hover | 0.069 | 0.35 | 0.25 | 0.27× |
+
+mygo's hover is a binding patching a retained paint list; myzig's still
+walks the 3,000 rows' places and inks each frame.
+
+The island's lines are reached through `Island.lines`, so apps without
+an island do not carry them: counter and hello grow 1,424 and 1,168
+bytes for the three changes (ink on demand and two maps of places are
+in every app).

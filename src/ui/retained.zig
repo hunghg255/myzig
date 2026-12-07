@@ -50,8 +50,10 @@ pub const Island = struct {
     arena: std.heap.ArenaAllocator,
     /// Owns the bindings: disposed with the island.
     scope: ?*signals.Effect = null,
-    /// Its lines' glyphs as painted (`paint_keep.zig`).
+    /// Its lines' glyphs as painted (`paint_keep.zig`), and the code
+    /// that paints them.
     texts: @import("paint_keep.zig").Texts = .{},
+    lines: ?*const @import("paint_keep.zig").Fns = null,
     built: bool = false,
     /// The index of the island's first box, and how many there are.
     base: u32 = 0,
@@ -235,6 +237,7 @@ pub fn retained(c: *Context, isl: *Island, style: types.Style, state: anytype, c
     c.island.box = box;
     isl.seen = c.frame;
     if (!isl.built) {
+        isl.lines = &@import("paint_keep.zig").fns;
         build(c, isl, box, state, view);
         return isl.events.run(c, isl.base);
     }

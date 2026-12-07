@@ -103,7 +103,10 @@ pub fn richText(c: *Context, str: []const u8, spans: []const types.Span, style: 
 }
 
 pub fn textf(c: *Context, style: types.TextStyle, comptime fmt: []const u8, args: anytype) void {
-    text(c, c.print(fmt, args), style);
+    // Printed into the frame's memory: the leaf keeps it as it is.
+    const color = style.color orelse c.theme.text;
+    const width: types.Length = if (style.wrap) .fill else .auto;
+    _ = c.leafInFrame(.{ .width = width }, .{ .text = .{ .str = c.print(fmt, args), .style = style, .color = color } }, null);
 }
 
 pub const IconOptions = struct {

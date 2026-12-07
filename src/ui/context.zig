@@ -10,6 +10,7 @@ const types = @import("types.zig");
 const Theme = @import("theme.zig").Theme;
 const text = @import("text.zig");
 
+const cull = @import("layout_cull.zig");
 const node_mod = @import("node.zig");
 pub const none = node_mod.none;
 pub const Content = node_mod.Content;
@@ -128,6 +129,8 @@ pub const Context = struct {
     /// they were (`Node.measured_at`); and what layout keeps across
     /// frames (`layout_cache.zig`).
     layout_pass: u32 = 0,
+    /// What the boxes being arranged may show in (`layout_cull.zig`).
+    layout_view: types.Rect = .{},
     layout_seq: u32 = 0,
     layout_cache: @import("layout_cache.zig").Cache = .{},
     /// Text selected in `selectable` boxes, and this frame's Copy: asked
@@ -344,6 +347,7 @@ pub const Context = struct {
         const index: u32 = @intCast(c.nodes.items.len);
         const n = c.nodes.addOne(c.gpa) catch @panic("OOM");
         n.* = .{ .id = id, .style = style.*, .content = content, .parent = parent_index };
+        cull.pinNew(c, n);
         const parent = &c.nodes.items[parent_index];
         if (parent.last_child == none) parent.first_child = index else c.nodes.items[parent.last_child].next = index;
         parent.last_child = index;
@@ -365,6 +369,8 @@ pub const Context = struct {
     /// make it fill the window.
     pub fn openOverlay(c: *Context, style: types.Style, key: ?[]const u8) u32 {
         const index: u32 = @intCast(c.nodes.items.len);
+        // Its boxes lie among those of where it is opened.
+        cull.pinOpen(c);
         // Its id comes from where it is opened and its key (or its place
         // among the frame's overlays), not from its siblings: the boxes
         // after it keep their ids whether it shows or not.

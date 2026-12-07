@@ -16,6 +16,7 @@ const grid = @import("grid.zig");
 const grid_layout = @import("grid_layout.zig");
 const flex = @import("layout_flex.zig");
 const baseline = @import("layout_baseline.zig");
+const cull = @import("layout_cull.zig");
 const cache = @import("layout_cache.zig");
 
 fn main(d: types.Direction, s: types.Size) f32 {
@@ -202,6 +203,7 @@ fn shrunk(c: *Context, index: u32, inner_w: f32, count: f32) ?f32 {
 /// Places box `index` in `rect` and its children inside it; the root's
 /// tree is then mirrored where it reads right to left (`direction.zig`).
 pub fn arrange(c: *Context, index: u32, rect_in: types.Rect) void {
+    if (index == 0) c.layout_view = rect_in;
     arrangeBox(c, index, rect_in);
     if (index == 0) direction.mirror(c);
 }
@@ -225,6 +227,10 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
 
     const dir = st.direction;
     const inner = rect.inset(st.padding);
+    // What its boxes may show in: what it clips them to, within its own view.
+    const view = c.layout_view;
+    defer c.layout_view = view;
+    if (st.clip or st.scroll) c.layout_view = view.intersect(rect);
     const inner_main = if (dir == .row) inner.w else inner.h;
     const inner_cross = if (dir == .row) inner.h else inner.w;
 
@@ -349,7 +355,12 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
             .{ .x = inner.x + pos - scroll_y, .y = inner.y + cpos, .w = m, .h = x }
         else
             .{ .x = inner.x + cpos, .y = inner.y + pos - scroll_y, .w = x, .h = m };
-        arrangeBox(c, child, r);
+        // Out of view (`layout_cull.zig`): its place, and nothing inside it.
+        if (!ch.pinned and cull.on(c) and cull.outside(r, c.layout_view)) {
+            const cn = c.node(child);
+            cn.rect = r;
+            cn.culled = true;
+        } else arrangeBox(c, child, r);
         pos += m + spacing;
     }
 }

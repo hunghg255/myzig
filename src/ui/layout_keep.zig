@@ -10,6 +10,43 @@
 //! frame used, the cache keeps only those of the last two frames, as a
 //! cache of two generations would.
 const std = @import("std");
+const types = @import("types.zig");
+
+/// The key of `s` laid out in `style` (`extra` tells layouts of one text
+/// apart): hashed in one go where it fits a small buffer, as most texts
+/// of an interface do, rather than field by field.
+pub fn lineKey(s: []const u8, style: types.TextStyle, extra: u64) u64 {
+    const family = style.family orelse "";
+    var buf: [256]u8 = undefined;
+    const fixed = @sizeOf(f32) + 3 + @sizeOf(@TypeOf(style.weight_value)) + 4;
+    if (s.len + family.len + style.features.len + fixed <= buf.len) {
+        var w: usize = 0;
+        const put = struct {
+            fn f(b: []u8, at: *usize, bytes: []const u8) void {
+                @memcpy(b[at.* .. at.* + bytes.len], bytes);
+                at.* += bytes.len;
+            }
+        }.f;
+        put(&buf, &w, s);
+        put(&buf, &w, std.mem.asBytes(&style.size));
+        put(&buf, &w, &.{ @intFromEnum(style.weight), @intFromBool(style.mono), @intFromBool(style.italic) });
+        put(&buf, &w, std.mem.asBytes(&style.weight_value));
+        // The lengths keep a family and features apart from the text.
+        put(&buf, &w, &.{ @truncate(family.len), @truncate(family.len >> 8), @truncate(style.features.len), @truncate(style.features.len >> 8) });
+        put(&buf, &w, family);
+        put(&buf, &w, style.features);
+        return std.hash.Wyhash.hash(extra, buf[0..w]);
+    }
+    var h = std.hash.Wyhash.init(extra ^ 0x9e3779b97f4a7c15);
+    h.update(s);
+    h.update(std.mem.asBytes(&style.size));
+    h.update(&.{ @intFromEnum(style.weight), @intFromBool(style.mono), @intFromBool(style.italic) });
+    h.update(std.mem.asBytes(&style.weight_value));
+    h.update(std.mem.asBytes(&family.len));
+    h.update(family);
+    h.update(style.features);
+    return h.final();
+}
 
 pub const max_age = 120;
 pub const sweep_every = 60;
@@ -121,4 +158,21 @@ test "lines that change every frame keep the cache within its size, never the la
         }
         try std.testing.expect(k.map.count() <= slack * 5001 + 5000 + 1);
     }
+}
+
+test "line keys tell texts and styles apart, the same for the same" {
+    const a = lineKey("Row 1", .{ .size = 13 }, 1);
+    try std.testing.expectEqual(a, lineKey("Row 1", .{ .size = 13 }, 1));
+    try std.testing.expect(a != lineKey("Row 2", .{ .size = 13 }, 1));
+    try std.testing.expect(a != lineKey("Row 1", .{ .size = 12 }, 1));
+    try std.testing.expect(a != lineKey("Row 1", .{ .size = 13, .weight = .bold }, 1));
+    try std.testing.expect(a != lineKey("Row 1", .{ .size = 13 }, 2));
+    try std.testing.expect(lineKey("ab", .{ .family = "c" }, 1) != lineKey("a", .{ .family = "bc" }, 1));
+    try std.testing.expect(lineKey("x", .{ .family = "ab" }, 1) != lineKey("x", .{ .family = "a", .features = "b" }, 1));
+    // Past the buffer, as in it: the same key for the same text.
+    var long_buf: [400]u8 = undefined;
+    for (&long_buf, 0..) |*ch, i| ch.* = "a long line of text "[i % 20];
+    const long: []const u8 = &long_buf;
+    try std.testing.expectEqual(lineKey(long, .{}, 1), lineKey(long, .{}, 1));
+    try std.testing.expect(lineKey(long, .{}, 1) != lineKey(long[1..], .{}, 1));
 }

@@ -17,6 +17,7 @@ pub var url: []const u8 = "https://github.com/egoist/mygo.git";
 const files = [_][2][]const u8{
     .{ "mygo/zz_myzig_hillclimb.go", "internal/gpu/metal/zz_myzig_hillclimb.go" },
     .{ "mygo/zz_myzig_hillclimb_test.go", "ui/zz_myzig_hillclimb_test.go" },
+    .{ "mygo/zz_myzig_hillclimb_rows_test.go", "ui/zz_myzig_hillclimb_rows_test.go" },
     .{ "mygo/zz_myzig_hillclimb_darwin_test.go", "ui/zz_myzig_hillclimb_darwin_test.go" },
     .{ "mygo/zz_myzig_hillclimb_other_test.go", "ui/zz_myzig_hillclimb_other_test.go" },
     .{ "mygo/zz_myzig_hillclimb_unix_test.go", "ui/zz_myzig_hillclimb_unix_test.go" },

@@ -244,6 +244,8 @@ pub fn flush(c: *Context, isl: *Island) void {
         moved = true;
     };
     if (!moved) return;
+    // Rows came and went: the island is painted whole.
+    isl.paint.drop();
     isl.len = @intCast(c.nodes.items.len - isl.base);
     for (c.nodes.items[start..]) |m| {
         if (m.content == .text and m.content.text.style.wrap) isl.keeps_size = false;

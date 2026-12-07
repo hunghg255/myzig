@@ -29,6 +29,15 @@ pub const Painter = struct {
     /// Each box's ink (`paint_ink.zig`), when painting skips what is out
     /// of view.
     ink: ?ink_mod.Inks = null,
+    /// Told what each box of a retained island paints (`island_paint.zig`).
+    rec: ?*const Recorder = null,
+};
+
+/// What box `index` painted of its own: from instance `first` on, in
+/// `clip`, at `opacity`; `unusual` when it painted in a space of its own.
+pub const Recorder = struct {
+    ctx: *anyopaque,
+    node: *const fn (ctx: *anyopaque, p: *Painter, index: u32, clip: types.Rect, opacity: f32, selectable: bool, first: usize, unusual: bool) void,
 };
 
 /// Whether painting skips the boxes whose ink is clipped out (tests turn
@@ -60,7 +69,7 @@ fn placeFrom(p: *Painter, first: usize) void {
     for (p.out.items[first..]) |*i| i.* = xf.place(&p.sp, i.*);
 }
 
-fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, selectable_in: bool) void {
+pub fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, selectable_in: bool) void {
     const c = p.c;
     const out = p.out;
     // Nothing changes the tree while it is painted: read it in place.
@@ -93,6 +102,69 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
     const layer = st.blur > 0 and visible.w > 0 and visible.h > 0;
     if (layer) fx.beginLayer(p, st.blur, rect4, clip4);
 
+    paintOwn(p, index, n, clip, opacity, selectable);
+    if (p.rec) |rec| if (index >= 1 and index <= c.island.kept) rec.node(rec.ctx, p, index, clip, opacity, selectable, first_own, layer or local != null);
+    if (n.interactive and visible.w > 0 and visible.h > 0) c.next_hits.append(c.gpa, xf.hit(&p.sp, n.id, index, visible, false)) catch {};
+
+    var child_clip = clip;
+    if (st.clip) child_clip = visible;
+    if (st.scroll) {
+        child_clip = visible;
+        c.next_hits.append(c.gpa, xf.hit(&p.sp, n.id, index, visible, true)) catch {};
+    }
+    const first = out.items.len;
+    // What paints from here on is over a web view's page (`webview.zig`).
+    if (c.web) |l| l.mark(l, index, first);
+    placeFrom(p, first_own);
+    if (p.going.n > 0) pm.drawGoing(p, n.id);
+    // A retained island's boxes: what changed in what they painted last
+    // frame (`island_paint.zig`).
+    const kept = if (index == c.island.box) if (c.island.island) |isl| isl.painter else null else null;
+    if (kept) |fns| fns.children(p, index, child_clip, opacity, selectable) else paintChildren(p, n, child_clip, opacity, selectable);
+    if ((st.clip or st.scroll) and st.radius > 0) {
+        const s = if (p.sp.mode == .similar) p.sp.m.a else 1;
+        roundClip(out.items[first..], xf.toInstance(&p.sp, r), xf.toInstance(&p.sp, visible), st.radius * s, st.corners == .continuous);
+    }
+
+    if (st.scroll and st.scrollbar) {
+        const before = out.items.len;
+        paintScrollbar(p, c, out, n, visible, opacity);
+        placeFrom(p, before);
+    }
+    if (layer) {
+        const before = out.items.len;
+        fx.endLayer(p, st.blur, rect4, clip4);
+        placeFrom(p, before);
+    }
+    pm.keep(p, index, first_own);
+}
+
+/// The boxes inside box `n`, in its clip, at its opacity.
+pub fn paintChildren(p: *Painter, n: *const ctx_mod.Node, child_clip: types.Rect, opacity: f32, selectable: bool) void {
+    const c = p.c;
+    // Out of view, what is inside it was not laid out (`layout_cull.zig`).
+    var child = if (n.culled) none else n.first_child;
+    while (child != none) : (child = c.node(child).next) {
+        if (p.ink) |*inks| if (p.sp.mode == .plain) {
+            if (!inks.shows(child, selectable, child_clip)) {
+                skipped +%= 1;
+                continue;
+            }
+        };
+        paintNode(p, child, child_clip, opacity, selectable);
+    }
+}
+
+/// What box `index` paints of its own, not the boxes inside it: its
+/// shadow, background, border and content, in `clip`, at `opacity`.
+pub fn paintOwn(p: *Painter, index: u32, n: *const ctx_mod.Node, clip: types.Rect, opacity: f32, selectable: bool) void {
+    const c = p.c;
+    const out = p.out;
+    const st = &n.style;
+    const r = n.rect;
+    const visible = r.intersect(clip);
+    const clip4 = metal.clip4(clip);
+    const rect4: [4]f32 = .{ r.x, r.y, r.w, r.h };
     if (visible.w > 0 and visible.h > 0) {
         if (st.shadow) |sh| push(c, out, .{
             .rect = .{ r.x, r.y + sh.y, r.w, r.h },
@@ -144,46 +216,6 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
             .none => {},
         }
     }
-    if (n.interactive and visible.w > 0 and visible.h > 0) c.next_hits.append(c.gpa, xf.hit(&p.sp, n.id, index, visible, false)) catch {};
-
-    var child_clip = clip;
-    if (st.clip) child_clip = visible;
-    if (st.scroll) {
-        child_clip = visible;
-        c.next_hits.append(c.gpa, xf.hit(&p.sp, n.id, index, visible, true)) catch {};
-    }
-    const first = out.items.len;
-    // What paints from here on is over a web view's page (`webview.zig`).
-    if (c.web) |l| l.mark(l, index, first);
-    placeFrom(p, first_own);
-    if (p.going.n > 0) pm.drawGoing(p, n.id);
-    // Out of view, what is inside it was not laid out (`layout_cull.zig`).
-    var child = if (n.culled) none else n.first_child;
-    while (child != none) : (child = c.node(child).next) {
-        if (p.ink) |*inks| if (p.sp.mode == .plain) {
-            if (!inks.shows(child, selectable, child_clip)) {
-                skipped +%= 1;
-                continue;
-            }
-        };
-        paintNode(p, child, child_clip, opacity, selectable);
-    }
-    if ((st.clip or st.scroll) and st.radius > 0) {
-        const s = if (p.sp.mode == .similar) p.sp.m.a else 1;
-        roundClip(out.items[first..], xf.toInstance(&p.sp, r), xf.toInstance(&p.sp, visible), st.radius * s, st.corners == .continuous);
-    }
-
-    if (st.scroll and st.scrollbar) {
-        const before = out.items.len;
-        paintScrollbar(p, c, out, n, visible, opacity);
-        placeFrom(p, before);
-    }
-    if (layer) {
-        const before = out.items.len;
-        fx.endLayer(p, st.blur, rect4, clip4);
-        placeFrom(p, before);
-    }
-    pm.keep(p, index, first_own);
 }
 
 const ink_mod = @import("paint_ink.zig");

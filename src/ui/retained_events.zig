@@ -133,6 +133,9 @@ pub const Events = struct {
     fn answer(e: *Events, c: *Context, base: u32, k: u32) void {
         const h = &e.handlers.items[k];
         const index = base + h.rel;
+        // What it answers may write its boxes: they may paint otherwise.
+        const isl: *@import("retained.zig").Island = @alignCast(@fieldParentPtr("events", e));
+        isl.paint.touch(e.gpa, h.rel, @intCast(@import("layout_cull.zig").lastOf(c.nodes.items, index) - base));
         // The island's focusable boxes are in the order already.
         const order = c.focus_order.items.len;
         const id = c.nodes.items[index].id;

@@ -212,3 +212,27 @@ test "the viewer shows numbers, signs and marked words, expands gaps, and builds
     const pixels = try t.render(gpa);
     defer pixels.deinit(gpa);
 }
+
+test "lines: joined again they are the text, one a line, none after a final newline" {
+    var prng = std.Random.DefaultPrng.init(11);
+    const rand = prng.random();
+    var buf: [40]u8 = undefined;
+    for (0..3000) |_| {
+        const s = buf[0..rand.uintAtMost(usize, buf.len)];
+        for (s) |*ch| ch.* = "ab\n"[rand.uintLessThan(usize, 3)];
+        const lines = try diff.splitLines(gpa, s);
+        defer gpa.free(lines);
+        const nl = std.mem.count(u8, s, "\n");
+        const ends = s.len == 0 or s[s.len - 1] == '\n';
+        try testing.expectEqual(if (ends) nl else nl + 1, lines.len);
+        var joined: std.ArrayList(u8) = .empty;
+        defer joined.deinit(gpa);
+        for (lines, 0..) |l, i| {
+            try testing.expect(std.mem.indexOfScalar(u8, l, '\n') == null);
+            if (i > 0) try joined.append(gpa, '\n');
+            try joined.appendSlice(gpa, l);
+        }
+        if (s.len > 0 and ends) try joined.append(gpa, '\n');
+        try testing.expectEqualStrings(s, joined.items);
+    }
+}

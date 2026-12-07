@@ -357,3 +357,29 @@ test "a file root stays a file grant when a directory takes its path" {
     try t.expect(!s.sameKind(0));
     try t.expect(s.sameKind(1));
 }
+
+test "a root keeps the kind it had, through any run of saves and replacements" {
+    const t = std.testing;
+    var prng = std.Random.DefaultPrng.init(79);
+    const rand = prng.random();
+    for (0..30) |_| {
+        var tmp = t.tmpDir(.{});
+        defer tmp.cleanup();
+        const was_dir = rand.boolean();
+        if (was_dir) try tmp.dir.createDir(t.io, "root", .default_dir) else try tmp.dir.writeFile(t.io, .{ .sub_path = "root", .data = "x" });
+        const dir = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+        defer t.allocator.free(dir);
+        const path = try std.fs.path.join(t.allocator, &.{ dir, "root" });
+        defer t.allocator.free(path);
+        const roots = [_]Root{.{ .name = "root", .path = path }};
+        var s = try Service.init(t.allocator, t.io, .{ .roots = &roots });
+        defer s.deinit();
+        for (0..rand.intRangeAtMost(usize, 1, 6)) |_| {
+            // Taken away, then a file or a directory in its place.
+            tmp.dir.deleteTree(t.io, "root") catch {};
+            const is_dir = rand.boolean();
+            if (is_dir) try tmp.dir.createDir(t.io, "root", .default_dir) else try tmp.dir.writeFile(t.io, .{ .sub_path = "root", .data = "y" });
+            try t.expectEqual(is_dir == was_dir, s.sameKind(0));
+        }
+    }
+}

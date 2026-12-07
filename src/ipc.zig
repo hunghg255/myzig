@@ -359,3 +359,63 @@ test wellFormed {
     const v = try std.json.parseFromSliceLeaky([]const []const u8, a, try wellFormed(a, "[\"ab\\ud83d\"]"), .{});
     try std.testing.expectEqualStrings("ab\u{fffd}", v[0]);
 }
+
+test "wellFormed: any string a page sends parses, its halves as U+FFFD, the rest as written" {
+    var prng = std.Random.DefaultPrng.init(0x5eed);
+    const r = prng.random();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for (0..2000) |_| {
+        _ = arena.reset(.retain_capacity);
+        // UTF-16 units, as JavaScript holds a string: surrogates likely.
+        var units: [24]u16 = undefined;
+        const n = r.uintAtMost(usize, units.len);
+        for (units[0..n]) |*u| u.* = switch (r.uintLessThan(u8, 5)) {
+            0 => r.intRangeAtMost(u16, 0xd800, 0xdbff),
+            1 => r.intRangeAtMost(u16, 0xdc00, 0xdfff),
+            2 => '\\',
+            3 => r.intRangeAtMost(u16, 0x20, 0x7e),
+            else => r.intRangeAtMost(u16, 0xa0, 0xd7ff),
+        };
+        // As JSON.stringify writes it: escapes for surrogates, `\\` for a
+        // backslash, the rest as UTF-8; and the decoding expected.
+        var json: std.ArrayList(u8) = .empty;
+        var want: std.ArrayList(u8) = .empty;
+        try json.append(a, '"');
+        var lone = false;
+        var i: usize = 0;
+        while (i < n) : (i += 1) {
+            const u = units[i];
+            var buf: [4]u8 = undefined;
+            if (u >= 0xd800 and u <= 0xdfff) {
+                try json.print(a, "\\u{x:0>4}", .{u});
+                if (u < 0xdc00 and i + 1 < n and units[i + 1] >= 0xdc00 and units[i + 1] <= 0xdfff) {
+                    try json.print(a, "\\u{x:0>4}", .{units[i + 1]});
+                    const cp = 0x10000 + ((@as(u21, u) - 0xd800) << 10) + (units[i + 1] - 0xdc00);
+                    try want.appendSlice(a, buf[0..try std.unicode.utf8Encode(cp, &buf)]);
+                    i += 1;
+                } else {
+                    lone = true;
+                    try want.appendSlice(a, "\u{fffd}");
+                }
+            } else if (u == '\\' or u == '"') {
+                try json.append(a, '\\');
+                try json.append(a, @intCast(u));
+                try want.append(a, @intCast(u));
+            } else {
+                const len = try std.unicode.utf8Encode(u, &buf);
+                try json.appendSlice(a, buf[0..len]);
+                try want.appendSlice(a, buf[0..len]);
+            }
+        }
+        try json.append(a, '"');
+        const fixed = try wellFormed(a, json.items);
+        // It parses, as what the page meant, halves aside.
+        const got = try std.json.parseFromSliceLeaky([]const u8, a, fixed, .{});
+        try std.testing.expectEqualStrings(want.items, got);
+        // Nothing to mend: the very same text; and mending twice is once.
+        if (!lone) try std.testing.expectEqualStrings(json.items, fixed);
+        try std.testing.expectEqualStrings(fixed, try wellFormed(a, fixed));
+    }
+}

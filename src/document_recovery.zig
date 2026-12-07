@@ -349,3 +349,70 @@ test "recovery copies survive a crash and are claimed once" {
     try std.testing.expectEqual(@as(usize, 0), last.len);
     next.release(last, &.{});
 }
+
+/// A session that crashed with copies `ids` (their bytes the id again):
+/// its files stay, its lock goes, as a process's end leaves them.
+fn crashWith(gpa: std.mem.Allocator, io: std.Io, data: []const u8, ids: []const []const u8) !void {
+    var s = try Store.init(gpa, io, data, "Text");
+    // No copy, no session: nothing is left behind.
+    if (ids.len == 0) return s.deinit();
+    for (ids) |id| try s.save(.{ .id = id, .name = "Untitled" }, id);
+    s.lock.?.close(io);
+    s.lock = null;
+    for (s.entries.items) |e| freeEntry(gpa, e);
+    s.entries.deinit(gpa);
+    gpa.free(s.session.?);
+    gpa.free(s.root);
+}
+
+test "recovery: a launch gets back exactly the copies the last one did not restore" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    const names = [_][]const u8{ "a1", "b2", "c3", "d4", "e5", "f6" };
+    var prng = std.Random.DefaultPrng.init(53);
+    const rand = prng.random();
+    for (0..40) |_| {
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const data = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+        defer gpa.free(data);
+        // One to three crashed sessions, sharing out the copies.
+        var left: [names.len]bool = @splat(false);
+        var at: usize = 0;
+        for (0..rand.intRangeAtMost(usize, 1, 3)) |_| {
+            const n = rand.uintAtMost(usize, names.len - at);
+            try crashWith(gpa, io, data, names[at .. at + n]);
+            for (at..at + n) |k| left[k] = true;
+            at += n;
+        }
+        // Launches restore some of what they find, until none is left.
+        var launches: usize = 0;
+        while (true) : (launches += 1) {
+            try std.testing.expect(launches < 50);
+            var s = try Store.init(gpa, io, data, "Text");
+            defer s.deinit();
+            const orphans = try s.claim();
+            defer freeOrphans(gpa, orphans);
+            var found: [names.len]bool = @splat(false);
+            for (orphans) |o| {
+                const k = for (names, 0..) |name, k| {
+                    if (std.mem.eql(u8, name, o.entry.id)) break k;
+                } else return error.Unknown;
+                try std.testing.expect(!found[k]);
+                found[k] = true;
+                try std.testing.expectEqualStrings(o.entry.id, o.bytes);
+            }
+            try std.testing.expectEqualSlices(bool, &left, &found);
+            if (orphans.len == 0) break;
+            const restored = try gpa.alloc(bool, orphans.len);
+            defer gpa.free(restored);
+            for (restored, orphans) |*r, o| {
+                r.* = rand.boolean();
+                if (r.*) for (names, 0..) |name, k| {
+                    if (std.mem.eql(u8, name, o.entry.id)) left[k] = false;
+                };
+            }
+            s.release(orphans, restored);
+        }
+    }
+}

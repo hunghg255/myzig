@@ -7,6 +7,7 @@
 const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
+const rows_table = @import("rows.zig");
 
 pub const Scene = enum {
     boxes,
@@ -17,6 +18,13 @@ pub const Scene = enum {
     layout,
     caret,
     spinner,
+    // mygo 1.0's benchmark: 3,000 rows built whole, and one interaction
+    // again each frame (rows.zig).
+    rows_hover,
+    rows_filter,
+    rows_sort,
+    rows_search,
+    rows_page,
 
     /// Whether mygo's twin has the scene.
     pub fn inMygo(s: Scene) bool {
@@ -38,9 +46,25 @@ pub const State = struct {
             .dashboard => dashboard(s, c),
             .layout => layoutScene(s, c),
             .caret, .spinner => page(s, c),
+            .rows_hover => rowsScene(.hover, s, c),
+            .rows_filter => rowsScene(.filter, s, c),
+            .rows_sort => rowsScene(.sort, s, c),
+            .rows_search => rowsScene(.search, s, c),
+            .rows_page => rowsScene(.page, s, c),
         }
     }
 };
+
+/// The rows' data, made once for the process (a benchmark's).
+var table: ?*rows_table.Table = null;
+
+fn rowsScene(action: rows_table.Action, s: *State, c: *ui.Context) void {
+    const t = table orelse blk: {
+        table = rows_table.Table.init(std.heap.page_allocator) catch @panic("OOM");
+        break :blk table.?;
+    };
+    rows_table.view(t, action, s.frame, c);
+}
 
 fn boxes(s: *State, c: *ui.Context) void {
     const t = s.time;

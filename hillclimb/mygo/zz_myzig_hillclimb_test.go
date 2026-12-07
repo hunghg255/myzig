@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,8 @@ func hcView(name string) func(c *Context) {
 		return hcLayout
 	case "list":
 		return hcList
+	case "rows_hover", "rows_filter", "rows_sort", "rows_search", "rows_page":
+		return hcRowsView(strings.TrimPrefix(name, "rows_"))
 	default:
 		return hcDashboard
 	}

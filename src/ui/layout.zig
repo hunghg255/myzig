@@ -18,6 +18,7 @@ const flex = @import("layout_flex.zig");
 const baseline = @import("layout_baseline.zig");
 const cull = @import("layout_cull.zig");
 const cache = @import("layout_cache.zig");
+const retained = @import("retained.zig");
 
 fn main(d: types.Direction, s: types.Size) f32 {
     return if (d == .row) s.w else s.h;
@@ -35,10 +36,13 @@ inline fn mainLen(d: types.Direction, st: *const types.Style) types.Length {
 pub fn measure(c: *Context, index: u32, avail_w: f32) types.Size {
     const n = c.node(index);
     if (c.layout_pass != 0 and n.pass == c.layout_pass and n.measured_at == avail_w and !c.layout_cache.off) return n.measured;
-    const size = compute(c, index, avail_w);
+    // A retained island no binding resized: as it was (`retained.zig`).
+    const island = index == c.island.box;
+    const size = (if (island) retained.keptSize(c, index, avail_w) else null) orelse compute(c, index, avail_w);
     const m = c.node(index);
     m.measured_at = avail_w;
     m.pass = c.layout_pass;
+    if (island) retained.keepSize(c, index, avail_w);
     return size;
 }
 
@@ -158,6 +162,8 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
     rect.x += st.offset.x;
     rect.y += st.offset.y;
     n.rect = rect;
+    // Kept boxes (`retained.zig`) may have been out of view last frame.
+    n.culled = false;
     if (n.first_child == none) {
         // An empty scrolling box scrolls nowhere: its offset goes to 0,
         // and the wheel passes it by.

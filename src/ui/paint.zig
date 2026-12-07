@@ -210,6 +210,7 @@ fn inks(c: *Context) ?[]const Ink {
     const sel = c.alloc().alloc(bool, nodes.len) catch return null;
     // Inside a box out of view: not laid out, no ink of their own.
     const out = c.alloc().alloc(bool, nodes.len) catch return null;
+    const kept: usize = c.island.kept;
     for (nodes, ink, sel, out, 0..) |*n, *k, *s, *o, i| {
         const st = &n.style;
         o.* = n.parent != none and n.parent < i and (out[n.parent] or nodes[n.parent].culled);
@@ -236,11 +237,20 @@ fn inks(c: *Context) ?[]const Ink {
         const turned = if (st.transform) |t| !t.isIdentity() else false;
         k.* = .{
             .b = .{ r.x - m - ox, r.y - m, r.x + r.w + m + ox, r.y + r.h + m + oy },
-            .keep = turned or (s.* and n.content == .text) or n.parent >= i and n.parent != none,
+            .keep = turned or (s.* and n.content == .text) or n.parent >= i and n.parent != none and i > kept,
         };
     }
-    var i = nodes.len;
-    while (i > 1) {
+    // A retained island's boxes, kept before the box holding them
+    // (`retained.zig`), go into it before it goes into its own.
+    gather(nodes, ink, 1, 1 + kept);
+    gather(nodes, ink, 1 + kept, nodes.len);
+    return ink;
+}
+
+/// Adds the ink of boxes [lo, hi) to their parents', the last first.
+fn gather(nodes: []const ctx_mod.Node, ink: []Ink, lo: usize, hi: usize) void {
+    var i = hi;
+    while (i > lo) {
         i -= 1;
         const parent = nodes[i].parent;
         if (parent == none) continue;
@@ -249,7 +259,6 @@ fn inks(c: *Context) ?[]const Ink {
         a.b = .{ @min(a.b[0], b.b[0]), @min(a.b[1], b.b[1]), @max(a.b[2], b.b[2]), @max(a.b[3], b.b[3]) };
         a.keep = a.keep or b.keep;
     }
-    return ink;
 }
 
 fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.Content.Text, clip4: [4]f32, opacity: f32, selectable: bool) void {

@@ -14,7 +14,7 @@ pub const row_h = 28;
 
 const first = [_][]const u8{ "Ada", "Grace", "Alan", "Barbara", "Edsger", "Frances", "Ken", "Margaret", "Dennis", "Radia", "Linus", "Anita", "Niklaus" };
 const last = [_][]const u8{ "Lovelace", "Hopper", "Turing", "Liskov", "Dijkstra", "Allen", "Thompson", "Hamilton", "Ritchie", "Perlman", "Torvalds", "Borg", "Wirth" };
-const statuses = [_][]const u8{ "Active", "Paused", "Invited" };
+pub const statuses = [_][]const u8{ "Active", "Paused", "Invited" };
 
 pub const Row = struct {
     id: usize,

@@ -8,6 +8,7 @@ const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
 const rows_table = @import("rows.zig");
+const rows_kept = @import("rows_kept.zig");
 
 pub const Scene = enum {
     boxes,
@@ -25,6 +26,10 @@ pub const Scene = enum {
     rows_sort,
     rows_search,
     rows_page,
+    // The same rows in a retained island (rows_kept.zig): what a frame
+    // costs when the view does not run again.
+    kept_hover,
+    kept_page,
 
     /// Whether mygo's twin has the scene.
     pub fn inMygo(s: Scene) bool {
@@ -36,6 +41,11 @@ pub const State = struct {
     scene: Scene,
     frame: usize = 0,
     time: f32 = 0,
+    kept: ?*rows_kept.Kept = null,
+
+    pub fn deinit(s: *State) void {
+        if (s.kept) |k| k.deinit(std.heap.page_allocator);
+    }
 
     pub fn view(s: *State, c: *ui.Context) void {
         switch (s.scene) {
@@ -51,6 +61,8 @@ pub const State = struct {
             .rows_sort => rowsScene(.sort, s, c),
             .rows_search => rowsScene(.search, s, c),
             .rows_page => rowsScene(.page, s, c),
+            .kept_hover => keptScene(.hover, s, c),
+            .kept_page => keptScene(.page, s, c),
         }
     }
 };
@@ -58,12 +70,23 @@ pub const State = struct {
 /// The rows' data, made once for the process (a benchmark's).
 var table: ?*rows_table.Table = null;
 
-fn rowsScene(action: rows_table.Action, s: *State, c: *ui.Context) void {
-    const t = table orelse blk: {
+fn tableOf() *rows_table.Table {
+    return table orelse blk: {
         table = rows_table.Table.init(std.heap.page_allocator) catch @panic("OOM");
         break :blk table.?;
     };
-    rows_table.view(t, action, s.frame, c);
+}
+
+fn rowsScene(action: rows_table.Action, s: *State, c: *ui.Context) void {
+    rows_table.view(tableOf(), action, s.frame, c);
+}
+
+fn keptScene(action: rows_kept.Action, s: *State, c: *ui.Context) void {
+    const k = s.kept orelse blk: {
+        s.kept = rows_kept.Kept.init(std.heap.page_allocator, tableOf()) catch @panic("OOM");
+        break :blk s.kept.?;
+    };
+    rows_kept.view(k, action, s.frame, c);
 }
 
 fn boxes(s: *State, c: *ui.Context) void {

@@ -119,6 +119,7 @@ const ui = [
       page('Right to left', '/ui/right-to-left'),
       page('Inspector', '/ui/inspector'),
       page('Performance', '/ui/performance'),
+      page('Retained islands', '/ui/retained'),
     ],
   },
 ]

@@ -1,6 +1,6 @@
 # RFC: retained native UI with signals
 
-Status: proposed (2026-12-07). Follows mygo 1.0 (`egoist/mygo`,
+Status: phases 1 to 3 done (2026-12-07): `ui.reactive`, `ui.retained`. Follows mygo 1.0 (`egoist/mygo`,
 `docs/rfc/retained-ui.md`, released as 1.0.0-beta on 2026-12-07).
 
 ## Why
@@ -144,7 +144,12 @@ the same (`--hash`), and `zig build test` as before.
    today's tree whose children a run-once view makes and keeps, flushed
    by its bindings, laid out and painted by today's code, measured from
    its kept boxes. hillclimb's rows written for it, beside the immediate
-   ones, are the measure of the engine from here on.
+   ones, are the measure of the engine from here on. Done: the island's
+   boxes are kept at the start of the tree, not built or copied again,
+   and its size is kept until a `.layout` binding runs. hillclimb's
+   `kept_hover` and `kept_page` paint rows_hover's and rows_page's
+   pixels with a ninth of the work: 34.0 M instructions a frame to 3.6 M
+   and 3.8 M (`hillclimb/notes/retained-island-2026-12-07.md`).
 4. **Incremental stages** inside the island: dirty bits, kept measures,
    kept paint ranges, kept hits.
 5. **Widgets**, one family at a time (text, buttons and fields, lists and

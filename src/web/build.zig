@@ -51,6 +51,12 @@ pub fn addSite(b: *std.Build, opts: Options) Site {
         .optimize = opts.optimize,
     });
     myzig.addOptions("build_options", options);
+    // `ui.reactive`'s graph (the plugin's sources, `build.zig.zon` paths).
+    myzig.addImport("signals", b.createModule(.{
+        .root_source_file = opts.myzig.path(b, "../plugins/signals/src/signals.zig"),
+        .target = target,
+        .optimize = opts.optimize,
+    }));
     const exe = b.addExecutable(.{
         .name = opts.name,
         .root_module = b.createModule(.{

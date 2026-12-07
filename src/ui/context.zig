@@ -79,6 +79,8 @@ pub const Context = struct {
     input: Input = .{},
 
     nodes: std.ArrayList(Node) = .empty,
+    /// The retained island whose boxes the tree keeps (`retained.zig`).
+    island: @import("retained.zig").Slot = .{},
     stack: std.ArrayList(u32) = .empty,
     /// Boxes over everything else (`openOverlay`), in the order opened:
     /// the root's last children once the view is built.
@@ -208,6 +210,7 @@ pub const Context = struct {
     }
 
     pub fn deinit(c: *Context) void {
+        if (c.island.island) |isl| isl.c = null;
         c.arena.deinit();
         c.nodes.deinit(c.gpa);
         c.stack.deinit(c.gpa);
@@ -256,7 +259,6 @@ pub const Context = struct {
     /// Starts building a frame: the root fills the window.
     pub fn begin(c: *Context) void {
         _ = c.arena.reset(.retain_capacity);
-        c.nodes.clearRetainingCapacity();
         c.stack.clearRetainingCapacity();
         c.overlays.clearRetainingCapacity();
         c.focus_order.clearRetainingCapacity();
@@ -274,10 +276,10 @@ pub const Context = struct {
         press_check.begin(c);
         scroll_check.begin(c);
         if (c.web) |l| l.built.clearRetainingCapacity();
-        c.nodes.append(c.gpa, .{
+        @import("retained.zig").restart(c, .{
             .id = 0x9e3779b97f4a7c15,
             .style = .{ .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h }, .background = c.theme.background },
-        }) catch @panic("OOM");
+        });
         c.stack.append(c.gpa, 0) catch @panic("OOM");
     }
 

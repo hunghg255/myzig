@@ -1,0 +1,143 @@
+# RFC: retained native UI with signals
+
+Status: proposed (2026-12-07). Follows mygo 1.0 (`egoist/mygo`,
+`docs/rfc/retained-ui.md`, released as 1.0.0-beta on 2026-12-07).
+
+## Why
+
+myzig's native UI is immediate: every frame runs the view, builds every
+box, measures and arranges them, and paints what shows. Its frames are
+already cheap (8-20 times mygo 0.x's on hillclimb's scenes), but their
+cost follows the size of the window, not what changed. hillclimb's
+3,000 rows (about 33,000 boxes, `hillclimb/src/rows.zig`), after the
+optimizations of December 2026 (`hillclimb/notes/rows-3000-2026-12-07.md`):
+
+| a frame of 3,000 rows where... | build | layout | paint |
+|---|---:|---:|---:|
+| one row's background changes (hover) | ~2 ms | ~3.5 ms | ~1 ms |
+| the rows are sorted | ~2 ms | ~6 ms | ~1 ms |
+
+What remains is per box: writing a 456-byte node (a 224-byte style, a
+144-byte content), its id, its text's cache entry, its measure. The
+next factor of ten is not in those: it is in not doing them for the
+32,990 boxes that did not change. mygo 1.0 measured the same: 1,000
+labels of which none changed, 239 µs in 0.11 and 2 µs in 1.0.
+
+## The model
+
+As mygo 1.0, Solid and Leptos: **a view runs once**, making boxes that
+live while they show. State lives in signals; a property of a box takes a
+value, a signal, a computed or a function, and only the bindings that
+read a signal run again when it changes, writing only the properties they
+change. Structure that changes is a box of its own: `show` (one branch or
+another), `each` (a row per item, by key), `dynamic` (runs immediate-mode
+code again when what it read changes).
+
+```zig
+const Counter = struct {
+    n: signals.Signal(i64) = .init(0),
+
+    fn view(s: *Counter, r: *ui.R) void {
+        r.column(.{ .gap = 12, .align_items = .center }, struct {
+            fn body(s: *Counter, r: *ui.R) void {
+                r.textf(.{ .size = 40 }, "{d}", .{&s.n});
+                r.button("Reset", .{ .disabled = ui.when(s, isZero) }).onClick(s, reset);
+                r.button("Increment", .{ .primary = true }).onClick(s, increment);
+            }
+        }.body);
+    }
+};
+```
+
+(The syntax is a sketch: Zig has no closures, so a binding is a context
+pointer and a function, as `plugins/signals`' `effectWith` already is.)
+
+### Why run-once, in Zig too
+
+- An update runs exactly the bindings that read what changed and writes
+  exactly the properties that changed. Nothing is diffed.
+- An update allocates nothing: a binding computes a value and compares it.
+- Zig has no closures to capture state by accident: a binding names its
+  context, and a read outside a binding (a signal read once, in a view's
+  body) can be found exactly, as mygo's development builds report it.
+
+### The signals
+
+`plugins/signals` is alien-signals 3.2.1 ported to Zig, with its tests:
+signals, computeds, effects, scopes, batching, cleanups, one graph on the
+main thread. It is the graph mygo's model needs. It moves into `src/ui`
+(the plugin re-exports it), gains owners (a box, a `show` branch, an
+`each` row) whose disposal disposes their bindings, and writes made in
+event handlers batch until the frame.
+
+## The engine
+
+Each stage costs what changed, as mygo 1.0's and zgui's do.
+
+- **Box store.** Boxes live in slabs whose addresses do not move, reached
+  by generational handles. The hot record keeps links as indices and a
+  style as an index into interned styles (equal styles share one), so
+  1,000 alike buttons hold one style. Text and handlers sit in side
+  tables. Removed boxes are recycled after the frame.
+- **Dirty bits.** A box keeps its own bits and the union of its subtree's
+  in one word: restyle, remeasure, rearrange, repaint, children, access,
+  hits. Marking costs one step per ancestor until one already has the
+  bit; a stage skips a clean subtree by reading one word.
+- **Layout.** Today's flexbox, grid and absolute boxes
+  (`layout.zig`, `layout_flex.zig`, `grid_layout.zig`), keeping each box's
+  measures across frames. A change climbs to the first ancestor whose
+  size it does not change, and arranges from there. Text keeps its shaping
+  (`layout_keep.zig`) and breaks lines again only at another width.
+- **Paint.** Each box keeps its range of instances; a clean box copies
+  them again, moved if it only moved. `damage.zig` and every renderer
+  already draw only what changed.
+- **Hits, accessibility, culling.** Hit rectangles kept as layout changes
+  them; the accessibility tree updated per box that changed;
+  `layout_cull.zig`'s rule (no layout far out of a clip's view) stays.
+- **Animation below the view.** `motion.zig`'s springs and transitions
+  move retained properties; a running animation paints, and may lay out,
+  but runs no binding.
+
+## Keeping what works
+
+Everything below the box tree stays: `gpu.zig`'s instances, the
+renderers (Metal, Direct3D 11, OpenGL, WebGL, the CPU), `damage.zig`, the
+text systems, the atlases, every backend's surface, input, IME and
+accessibility bridge, and all of `myzig` outside `ui` (pages, IPC, apps,
+windows). Widgets' behavior (text editing, IME, selection, scrolling,
+menus, the editor's buffer) is kept and ported, with its tests.
+
+## Getting there
+
+Each phase ends with hillclimb measured before and after (instructions,
+by callgrind, as `hillclimb/notes` records), the pixels of every scene
+the same (`--hash`), and `zig build test` as before.
+
+1. **Measure both models.** hillclimb's twin of mygo follows mygo 1.0's
+   API, so that the same scenes compare myzig with mygo as it is now.
+2. **Signals in `ui`.** Move `plugins/signals` into `src/ui/reactive`,
+   with owners and batching by frame; the plugin stays as a re-export.
+3. **A retained island.** `ui.retained(c, &state, view)`: a box of
+   today's tree whose children a run-once view makes and keeps, flushed
+   by its bindings, laid out and painted by today's code, measured from
+   its kept boxes. hillclimb's rows written for it, beside the immediate
+   ones, are the measure of the engine from here on.
+4. **Incremental stages** inside the island: dirty bits, kept measures,
+   kept paint ranges, kept hits.
+5. **Widgets**, one family at a time (text, buttons and fields, lists and
+   tables, overlays, the editor), each with its tests in both forms.
+6. **The window's root retained**, immediate views running in a
+   `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
+   is retired, with a guide and the examples moved.
+
+## Risks
+
+- **Size.** mygo's rewrite changed 1,072 files. Phases 3 and 4 decide
+  whether the engine pays for itself before widgets move.
+- **Zig's lack of closures** makes bindings verbose. Comptime helpers
+  (`ui.when(ctx, fn)`, `textf` reading signals among its arguments) keep
+  the common cases short; measure them in the examples.
+- **One graph per thread.** Signals belong to the main thread, as boxes
+  do: writes from other threads post to it (`Event.emit`, `mainthread`).
+- **Binary size.** Apps pay only for what they use: `counter` and
+  `hello` measured with `-Doptimize=ReleaseSmall` at each phase.

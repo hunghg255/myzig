@@ -49,6 +49,10 @@ shaping happens during layout; glyph atlases are read during paint.
    - A box far out of a clipping or scrolling box's view keeps its
      place. The boxes inside it are not placed or painted, as boxes not
      yet laid out (`layout_cull.zig`).
+   - A row of a fixed height that fills its parent's width is measured
+     without its boxes. They are measured when the row is arranged, so
+     rows out of view are never measured (`layout_lazy.zig`). Rows with
+     wrapping text, grids and scroll views are measured whole.
    - Absolute or moved boxes, selectable text, scroll views, the focus,
      overlays and input handlers pin the boxes around them. With
      assistive technology on, every box is laid out.

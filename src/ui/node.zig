@@ -74,4 +74,9 @@ pub const Node = struct {
     /// A binding changed its size, or that of a box inside it, since it
     /// was measured: a kept box (`retained.zig`) is measured again.
     stale: bool = false,
+    /// It, or a box inside it, holds wrapping text (`context_add.zig`).
+    wraps: bool = false,
+    /// Measured without the boxes inside it, which are measured once it
+    /// is arranged (`layout_lazy.zig`).
+    lazy: bool = false,
 };

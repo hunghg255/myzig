@@ -91,7 +91,7 @@ pub fn divider(c: *Context) void {
 pub fn text(c: *Context, str: []const u8, style: types.TextStyle) void {
     const color = style.color orelse c.theme.text;
     const width: types.Length = if (style.wrap) .fill else .auto;
-    _ = c.leaf(.{ .width = width }, .{ .text = .{ .str = str, .style = style, .color = color } }, null);
+    _ = c.textLeaf(width, str, &style, color, &.{}, false);
 }
 
 /// Text whose byte ranges `spans` have colors of their own (ANSI output,
@@ -99,14 +99,14 @@ pub fn text(c: *Context, str: []const u8, style: types.TextStyle) void {
 pub fn richText(c: *Context, str: []const u8, spans: []const types.Span, style: types.TextStyle) void {
     const color = style.color orelse c.theme.text;
     const width: types.Length = if (style.wrap) .fill else .auto;
-    _ = c.leaf(.{ .width = width }, .{ .text = .{ .str = str, .style = style, .color = color, .spans = spans } }, null);
+    _ = c.textLeaf(width, str, &style, color, spans, false);
 }
 
 pub fn textf(c: *Context, style: types.TextStyle, comptime fmt: []const u8, args: anytype) void {
     // Printed into the frame's memory: the leaf keeps it as it is.
     const color = style.color orelse c.theme.text;
     const width: types.Length = if (style.wrap) .fill else .auto;
-    _ = c.leafInFrame(.{ .width = width }, .{ .text = .{ .str = c.print(fmt, args), .style = style, .color = color } }, null);
+    _ = c.textLeaf(width, c.print(fmt, args), &style, color, &.{}, true);
 }
 
 pub const IconOptions = struct {

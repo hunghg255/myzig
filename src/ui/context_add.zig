@@ -1,0 +1,47 @@
+//! Nodes added under the open box (`Context.open`, `leaf`), each made
+//! where it lies in the tree: a node is large (its style above all), and
+//! views add thousands a frame, so what is not given is not copied.
+const types = @import("types.zig");
+const Context = @import("context.zig").Context;
+const node_mod = @import("node.zig");
+const Node = node_mod.Node;
+const none = node_mod.none;
+const cull = @import("layout_cull.zig");
+
+/// A node of `style` showing `content`.
+pub fn add(c: *Context, id: u64, noalias style: *const types.Style, content: node_mod.Content) u32 {
+    const parent = c.stack.items[c.stack.items.len - 1];
+    const index: u32 = @intCast(c.nodes.items.len);
+    const n = c.nodes.addOne(c.gpa) catch @panic("OOM");
+    n.* = .{ .id = id, .style = style.*, .parent = parent };
+    // A box shows nothing: its content is not copied.
+    switch (content) {
+        .none => {},
+        else => n.content = content,
+    }
+    return link(c, n, index, parent);
+}
+
+/// A leaf of text `str` of `width`, in `style` and `color`, with `spans`.
+pub fn text(c: *Context, id: u64, width: types.Length, str: []const u8, noalias style: *const types.TextStyle, color: types.Color, spans: []const types.Span) u32 {
+    const parent = c.stack.items[c.stack.items.len - 1];
+    const index: u32 = @intCast(c.nodes.items.len);
+    const n = c.nodes.addOne(c.gpa) catch @panic("OOM");
+    n.* = .{
+        .id = id,
+        .style = .{ .width = width },
+        .content = .{ .text = .{ .str = str, .style = style.*, .color = color, .spans = spans } },
+        .parent = parent,
+    };
+    return link(c, n, index, parent);
+}
+
+/// Links node `n`, at `index`, as the last child of `parent`.
+fn link(c: *Context, n: *Node, index: u32, parent: u32) u32 {
+    cull.pinNew(c, n);
+    const p = &c.nodes.items[parent];
+    if (p.last_child == none) p.first_child = index else c.nodes.items[p.last_child].next = index;
+    p.last_child = index;
+    p.child_count += 1;
+    return index;
+}

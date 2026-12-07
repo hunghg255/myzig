@@ -117,7 +117,7 @@ pub const App = struct {
         const no_display = flags.snapshot != null or flags.generate_dir != null;
         if (!no_display) {
             if (!gtk.load()) return error.GtkMissing;
-            if (gtk.api.gtk_init_check(null, null) == 0) return error.NoDisplay;
+            if (!initGtk()) return error.NoDisplay;
             self.gui = true;
         }
         return self;
@@ -127,7 +127,7 @@ pub const App = struct {
     /// makes them, without a command line: for tests of windows' behavior.
     pub fn createHidden(gpa: std.mem.Allocator, io: std.Io, options: Options) !*App {
         if (!gtk.load()) return error.GtkMissing;
-        if (gtk.api.gtk_init_check(null, null) == 0) return error.NoDisplay;
+        if (!initGtk()) return error.NoDisplay;
         const self = try gpa.create(App);
         self.* = .{ .gpa = gpa, .io = io, .options = options, .flags = .{ .hidden = true }, .gui = true };
         return self;
@@ -424,3 +424,20 @@ pub const App = struct {
         return if (self.windows.items.len > 0) self.windows.items[0] else null;
     }
 };
+
+extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+
+/// Opens the display. Where frames are drawn on the CPU (no GPU, or
+/// `MYZIG_GPU=0`), GDK is told to leave OpenGL alone: it would load Mesa's
+/// GLX, and with it llvmpipe and LLVM (40 MiB and more), only to choose a
+/// visual for windows that never draw with it. `GDK_GL` an app or its user
+/// set stays as it is; the one set here is not passed to child processes.
+fn initGtk() bool {
+    const set = std.c.getenv("GDK_GL") == null and !@import("../ui/gl_gtk.zig").wanted();
+    if (set) _ = setenv("GDK_GL", "disable", 1);
+    defer if (set) {
+        _ = unsetenv("GDK_GL");
+    };
+    return gtk.api.gtk_init_check(null, null) != 0;
+}

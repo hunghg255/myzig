@@ -68,7 +68,8 @@ pub fn disconnect(instance: *anyopaque, data: *anyopaque) void {
     if (load()) _ = api.g_signal_handlers_disconnect_matched(instance, 1 << 4, 0, 0, null, null, data);
 }
 
-fn wanted() bool {
+/// Whether surfaces draw with OpenGL: `MYZIG_GPU`, else a GPU to draw on.
+pub fn wanted() bool {
     if (std.c.getenv("MYZIG_GPU")) |v| {
         if (v[0] == '0') return false;
         if (v[0] == '1') return true;

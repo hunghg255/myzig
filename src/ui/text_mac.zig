@@ -65,6 +65,8 @@ const max_run_fonts = 256;
 
 pub const TextSystem = struct {
     gpa: std.mem.Allocator,
+    /// How many times its caches were dropped (`paint_keep.zig`).
+    drops: u32 = 0,
     atlas: Atlas,
     /// The pictures shown (`ui.image`).
     images: @import("images.zig").Images,
@@ -140,6 +142,7 @@ pub const TextSystem = struct {
 
     /// Drops every cached font, shaping and wrap.
     fn dropCaches(self: *TextSystem) void {
+        self.drops +%= 1;
         var fit = self.fonts.valueIterator();
         while (fit.next()) |f| cf.CFRelease(f.ref);
         self.fonts.clearRetainingCapacity();

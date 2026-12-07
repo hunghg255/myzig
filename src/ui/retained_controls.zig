@@ -29,10 +29,12 @@ pub fn put(isl: *Island, rel: u32, parent: u64, place: u32, leaf: ?Leaf, change:
     const l: Leaf = leaf orelse .{ .style = hidden };
     const id = if (leaf != null) ids.mixId(parent, place) else ids.mixId(parent, 64 + place);
     if (m.id == id and std.meta.eql(m.style, l.style) and std.meta.eql(m.content, l.content)) return;
+    // Named again, it is placed again (`Context.rects`).
+    const renamed = m.id != id;
     m.id = id;
     m.style = l.style;
     m.content = l.content;
-    if (change == .layout) isl.resized(rel);
+    if (change == .layout or renamed) isl.resized(rel);
 }
 
 /// The box a control is pressed through, as `widgets.pressable` makes it.

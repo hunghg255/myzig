@@ -132,6 +132,13 @@ const Pair = struct {
         try std.testing.expect(std.mem.eql(u8, std.mem.sliceAsBytes(p.a.instances.items), std.mem.sliceAsBytes(p.b.instances.items)));
         for (&p.kept.opened, &p.built.opened) |*x, *y| try std.testing.expectEqual(y.peek(), x.peek());
         try std.testing.expectEqual(p.b.ctx.focus, p.a.ctx.focus);
+        // Every place the island's tree has, kept or not, is the built
+        // tree's (`Context.rects`). (The built tree lays out a focused
+        // row out of view; the island does not pin it.)
+        for ([_]*const std.AutoHashMapUnmanaged(u64, ui.Rect){ &p.a.ctx.rects.frame, &p.a.ctx.rects.island }) |m| {
+            var it = m.iterator();
+            while (it.next()) |e| try std.testing.expectEqual(e.value_ptr.*, p.b.ctx.rects.get(e.key_ptr.*).?);
+        }
     }
 
     fn frame(p: *Pair) !void {

@@ -163,8 +163,7 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
     var child = if (n.culled) none else n.first_child;
     while (child != none) : (child = c.node(child).next) {
         if (p.ink) |*inks| if (p.sp.mode == .plain) {
-            const k = inks.of(child, selectable);
-            if (!k.keep and !meets(k.b, child_clip)) {
+            if (!inks.shows(child, selectable, child_clip)) {
                 skipped +%= 1;
                 continue;
             }
@@ -191,23 +190,39 @@ fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, sele
 
 const ink_mod = @import("paint_ink.zig");
 pub const Ink = ink_mod.Ink;
-const meets = ink_mod.meets;
 
 fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.Content.Text, clip4: [4]f32, opacity: f32, selectable: bool) void {
     const c = p.c;
     const out = p.out;
     const sel: ?Sel = if (selectable) .{ .id = n.id, .index = index, .x0 = n.rect.x, .x1 = n.rect.x + n.rect.w } else null;
     const inner = n.rect.inset(n.style.padding);
-    const f = c.text.font(t.style);
-    const lh = if (t.style.leading == 1) f.lineHeight() else @ceil(f.lineHeight() * t.style.leading);
     if (t.style.wrap) {
+        const f = c.text.font(t.style);
+        const lh = lineHeight(f, t.style);
         for (t.lines, 0..) |l, i| {
             const y = inner.y + lh * @as(f32, @floatFromInt(i));
             textRun(c, out, t, l.start, l.end, inner.x, y, f, lh, clip4, opacity, sel);
         }
     } else {
-        textRun(c, out, t, 0, t.str.len, inner.x, inner.y, f, lh, clip4, opacity, sel);
+        // A retained island's line, as it was: what it painted then
+        // (while its boxes stay where they were).
+        const isl = if (c.island.placed and index >= 1 and index <= c.island.kept and keep_mod.keeps(t, sel != null)) c.island.island else null;
+        const l = if (isl) |k| keep_mod.line(c, k.events.gpa, &k.texts, index, t, inner.x, inner.y, clip4, opacity) else null;
+        if (l) |x| if (x.made(t)) |made| {
+            out.appendSlice(c.gpa, made) catch {};
+            return;
+        };
+        const first = out.items.len;
+        const f = c.text.font(t.style);
+        textRun(c, out, t, 0, t.str.len, inner.x, inner.y, f, lineHeight(f, t.style), clip4, opacity, sel);
+        if (l) |x| keep_mod.keep(isl.?.events.gpa, &isl.?.texts, index, x, t, out.items[first..]);
     }
+}
+
+const keep_mod = @import("paint_keep.zig");
+
+fn lineHeight(f: text_mod.Font, style: types.TextStyle) f32 {
+    return if (style.leading == 1) f.lineHeight() else @ceil(f.lineHeight() * style.leading);
 }
 
 /// Draws bytes [start, end) of `t`, each glyph in its span's color.

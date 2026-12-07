@@ -99,6 +99,8 @@ pub const Options = struct {
 
 pub const TextSystem = struct {
     gpa: std.mem.Allocator,
+    /// How many times its caches were dropped (`paint_keep.zig`).
+    drops: u32 = 0,
     db: fontdb.Db,
     atlas: Atlas,
     /// The pictures shown (`ui.image`), and color glyphs.
@@ -185,6 +187,7 @@ pub const TextSystem = struct {
     }
 
     fn dropCaches(self: *TextSystem) void {
+        self.drops +%= 1;
         self.fonts.clearRetainingCapacity();
         self.layouts.clear(self.gpa);
         self.clearWraps();

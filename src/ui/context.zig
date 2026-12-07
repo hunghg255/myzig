@@ -91,7 +91,7 @@ pub const Context = struct {
     overlays: std.ArrayList(u32) = .empty,
 
     // Kept across frames.
-    rects: std.AutoHashMapUnmanaged(u64, types.Rect) = .empty,
+    rects: @import("rects.zig").Rects = .{},
     hits: std.ArrayList(Hit) = .empty,
     next_hits: std.ArrayList(Hit) = .empty,
     anims: std.AutoHashMapUnmanaged(u64, Anim) = .empty,

@@ -124,3 +124,40 @@ for every `kept_*` scene, with and without `--whole` (60 frames).
 `mmap` calls over a 100-frame run fell from 393,000 to 9,400. A test
 checks that rows made again from spares bind their own items; with the
 spare row's scope not disposed, it fails.
+
+## Retained paint: inks, places, lines
+
+Three changes, each with pixels unchanged for all 18 scenes, with and
+without `--whole` (60 frames).
+
+1. **Ink on demand** (`paint_ink.zig`). A box whose own ink meets the
+   clip is painted without asking the boxes inside it. Before, the
+   island's column asked all 3,000 rows (and the rows laid out, their
+   boxes). This applies to immediate views too.
+2. **Kept places** (`rects.zig`). `Context.rects` holds the frame's
+   boxes and, apart, the island's. While the island's boxes stay where
+   the last frame arranged them (`keptPlaces`), the island's map is
+   kept; else it is written again. A box `retained_controls.put` names
+   again is placed again.
+3. **Kept lines** (`paint_keep.zig`). While the island's boxes stay
+   where they were, a one-line text paints the instances it made last
+   frame, if what decides them is the same: its bytes, style, color,
+   x and y, clip, opacity, scale, atlas resets and text-cache drops.
+   They are compared, not trusted. A line is kept once it paints in
+   the same place two frames running, so a moving page copies nothing.
+
+Instructions a frame (`Tester.frame`, 70 frames less 10, over 60):
+
+| scene | before | inks | + places | + lines |
+|---|---:|---:|---:|---:|
+| kept_hover | 1.65 M | 1.60 M | 1.25 M | 0.85 M |
+| kept_page | 2.37 M | 2.34 M | 2.34 M | 2.34 M |
+
+- What is left in kept_hover: the paint walk over 3,000 rows (0.31 M)
+  and their own inks (0.32 M). Rows out of view keep a place and are
+  walked; skipping them by their distance would change the instance
+  lists, not the pixels.
+- Found on the way: a focused box of an island, far out of view, is
+  not pinned (the immediate view lays it out). It has no place in
+  `Context.rects`. The keyed-list tests compare the island's places
+  against the built view's, in that direction.

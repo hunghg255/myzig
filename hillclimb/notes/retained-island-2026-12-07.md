@@ -266,3 +266,35 @@ coming into view, none taken out for boxes going out, no arranging of
 boxes coming into view, no check of the grid. Two mutations were not
 caught because they do nothing: a box with an offset is pinned and
 never left out. That code was removed.
+
+## Immediate mode: nodes made in place, texts found in order
+
+rows_hover and scroll rebuild their whole tree every frame. A `Node`
+is 456 bytes: its `Style` is 224 bytes and its `Content` 144 bytes.
+
+Made in place (`context_add.zig`):
+
+- `ui.text`, `textf` and `richText` built a `Style` and a `Content` on
+  the stack, and `add` copied both into the node. Now they write the
+  node where it lies.
+- A box with no content no longer copies 144 bytes of `Content`.
+- rows_hover: 32.8 M instructions a frame before, 27.0 M after. memcpy
+  went from 6.4 M to 1.7 M.
+
+Found in order (`layout_cache.zig`, `layout_keep.zig`):
+
+- Measuring a text looked up what layout kept of it by its box's id,
+  all over a map. Kept texts now lie in one array. Each is looked for
+  first where the last frame's order says, and its id is checked.
+- Telling the text system a line is still used looked the line up
+  again. Each text now keeps where its line lay (`Keep.Mark`), valid
+  while no line came or went.
+- rows_hover: 27.0 M to 25.5 M instructions; L1 read misses 460 K to
+  370 K a frame.
+
+Making a `Node` twice as large, as a test, slowed scroll by 8 to 15%
+and rows_hover by 15 to 30%. Most of what measuring still costs is
+reading the nodes. Shrinking them means changing `Style` or `Node`,
+which apps write to.
+
+Pixels are unchanged in all 18 scenes, with and without `--whole`.

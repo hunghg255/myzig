@@ -128,7 +128,13 @@ pub fn glide(c: *Context) void {
                 // Notches the other way than the travel left stop it and
                 // start over from where the box is: reversing the wheel
                 // turns at once, not after the notches still on their way.
-                if (g.ch.moving and (g.queued > 0) != (g.ch.goal() > g.ch.value)) g.ch = .init(g.ch.value, c.time);
+                // What the old travel moved this frame is dropped too: at
+                // an end it would read as the end reached, and the glide
+                // would end with the new notches.
+                if (g.ch.moving and (g.queued > 0) != (g.ch.goal() > g.ch.value)) {
+                    g.ch = .init(g.ch.value, c.time);
+                    g.done = g.ch.value;
+                }
                 g.ch.retarget(g.ch.goal() + g.queued, animation);
                 g.queued = 0;
             }

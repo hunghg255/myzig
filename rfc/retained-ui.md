@@ -23,6 +23,29 @@ next factor of ten is not in those: it is in not doing them for the
 32,990 boxes that did not change. mygo 1.0 measured the same: 1,000
 labels of which none changed, 239 µs in 0.11 and 2 µs in 1.0.
 
+### Measured against mygo 1.0
+
+hillclimb's twin follows mygo 1.0 (1.0.0-beta.2) as a 1.0 app is
+written: signals, a `For` keyed by id, a selector for the hovered row.
+Linux, CPU renderers, frame CPU (build, layout and paint) in ms, the
+median of 300 frames (`hillclimb/history.jsonl`, 2026-12-07):
+
+| scene | myzig (immediate) | mygo 1.0 (retained) |
+|---|---:|---:|
+| rows_hover: one row's look | 4.54 | **0.072** |
+| rows_sort: every row moves | 7.81 | **2.82** |
+| rows_page: the rows move a page | 6.14 | **1.29** |
+| rows_search: a query hides most rows | **4.44** | 6.94 |
+| rows_filter: 2,000 rows go and come back | **4.88** | 207.7 |
+| boxes, text, list, dashboard, layout | **0.04–0.28** | 0.21–4.74 |
+| scroll: 1,000 rows moving | 0.59 | **0.17** |
+
+Retained wins by one or two orders of magnitude where little changes,
+and loses as much where much of the tree is made and dropped: mounting
+is its cost, as zortax measured for zgui. myzig's engine has to keep
+both: the update of a retained engine, and mounts and unmounts as cheap
+as a box of today's tree.
+
 ## The model
 
 As mygo 1.0, Solid and Leptos: **a view runs once**, making boxes that
@@ -132,6 +155,10 @@ the same (`--hash`), and `zig build test` as before.
 
 ## Risks
 
+- **Mounting.** A row made or dropped must cost about what a row built
+  by today's immediate view costs: slabs, interned styles, no allocation
+  per binding, and rows dropped after the frame in one sweep. hillclimb's
+  rows_filter is the check (mygo 1.0: 207.7 ms a frame, myzig today 4.88).
 - **Size.** mygo's rewrite changed 1,072 files. Phases 3 and 4 decide
   whether the engine pays for itself before widgets move.
 - **Zig's lack of closures** makes bindings verbose. Comptime helpers

@@ -474,3 +474,24 @@ test slug {
     defer std.testing.allocator.free(s);
     try std.testing.expectEqualStrings("my_cool_app_2", s);
 }
+
+test "a MIME type is taken only as type/subtype of tokens, which no XML or desktop entry can break" {
+    const alphabet = "ab/+-.;= \"<>&\n\t*'é";
+    var prng = std.Random.DefaultPrng.init(41);
+    const rand = prng.random();
+    var buf: [12]u8 = undefined;
+    for (0..20000) |_| {
+        const t = buf[0..rand.uintAtMost(usize, buf.len)];
+        for (t) |*ch| ch.* = alphabet[rand.uintLessThan(usize, alphabet.len)];
+        const ok = validMimeType(t);
+        // The spec: one slash between two runs of RFC 7230 token characters.
+        const slash = std.mem.indexOfScalar(u8, t, '/');
+        var want = slash != null and slash.? > 0 and slash.? + 1 < t.len and std.mem.count(u8, t, "/") == 1;
+        for (t) |ch| if (ch != '/' and !std.ascii.isAlphanumeric(ch) and std.mem.indexOfScalar(u8, "!#$%&'*+-.^_`|~", ch) == null) {
+            want = false;
+        };
+        try std.testing.expectEqual(want, ok);
+        // What it takes holds nothing a file format would read as its own.
+        if (ok) for (t) |ch| try std.testing.expect(std.mem.indexOfScalar(u8, "<>\"\n\r;= ", ch) == null);
+    }
+}

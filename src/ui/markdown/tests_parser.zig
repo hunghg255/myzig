@@ -307,3 +307,69 @@ test "GFM's tagfilter escapes the tags a browser reads to their end" {
     defer gpa.free(cm);
     try std.testing.expectEqualStrings("<script>x</script>\n", cm);
 }
+
+/// Whether `s` at `i` opens or closes one of the tags GFM's tagfilter
+/// escapes: the spec's rule, written apart from html.zig's.
+fn rawFiltered(s: []const u8, i: usize) bool {
+    const tags = [_][]const u8{ "title", "textarea", "style", "xmp", "iframe", "noembed", "noframes", "script", "plaintext" };
+    if (s[i] != '<') return false;
+    var j = i + 1;
+    if (j < s.len and s[j] == '/') j += 1;
+    for (tags) |t| {
+        if (j + t.len >= s.len or !std.ascii.eqlIgnoreCase(s[j .. j + t.len], t)) continue;
+        const c = s[j + t.len];
+        if (c == '>' or c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == 0x0b or c == 0x0c) return true;
+        if (c == '/' and j + t.len + 1 < s.len and s[j + t.len + 1] == '>') return true;
+    }
+    return false;
+}
+
+/// `html` with each `&lt;` that opens a filtered tag written `<` again.
+fn unfiltered(gpa: std.mem.Allocator, html_text: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < html_text.len) {
+        if (std.mem.startsWith(u8, html_text[i..], "&lt;")) {
+            const rest = try std.mem.concat(gpa, u8, &.{ "<", html_text[i + 4 ..] });
+            defer gpa.free(rest);
+            if (rawFiltered(rest, 0)) {
+                try out.append(gpa, '<');
+                i += 4;
+                continue;
+            }
+        }
+        try out.append(gpa, html_text[i]);
+        i += 1;
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+test "tagfilter: no filtered tag is left raw, and nothing else changes" {
+    const gpa = std.testing.allocator;
+    const parts = [_][]const u8{ "<script>", "</SCRIPT>", "<Style ", "<xmp/>", "<iframe\t", "<scripts>", "<b>", "</b>", "text ", "\n", "\n\n", "<div>\n", "`<style>`", "    <title>\n", "a < style", "<!-- x -->", "<textarea>", "<plaintext>" };
+    var prng = std.Random.DefaultPrng.init(23);
+    const rand = prng.random();
+    var md: std.ArrayList(u8) = .empty;
+    defer md.deinit(gpa);
+    for (0..1500) |_| {
+        md.clearRetainingCapacity();
+        for (0..rand.uintAtMost(usize, 8)) |_| try md.appendSlice(gpa, parts[rand.uintLessThan(usize, parts.len)]);
+        const on = html.toHtml(gpa, md.items, .gfm);
+        defer gpa.free(on);
+        var no_filter: doc.Extensions = .gfm;
+        no_filter.tagfilter = false;
+        const off = html.toHtml(gpa, md.items, no_filter);
+        defer gpa.free(off);
+        // Raw: none of them, however written.
+        for (0..on.len) |i| if (rawFiltered(on, i)) {
+            std.debug.print("raw tag left in {s}\n", .{on});
+            return error.RawTag;
+        };
+        // Escaping their '<' is all it does.
+        const a = try unfiltered(gpa, on);
+        defer gpa.free(a);
+        const b = try unfiltered(gpa, off);
+        defer gpa.free(b);
+        try std.testing.expectEqualStrings(b, a);
+    }
+}

@@ -143,3 +143,24 @@ test "a manifest that is missing fails the check" {
 test {
     _ = updater;
 }
+
+test "an update is found exactly when the failures in a row fit the retries" {
+    var f: Fixture = .{};
+    try f.init("2.0.0");
+    defer f.deinit();
+    for (0..4) |retries| for (0..6) |fails| {
+        const waits = [_]u32{ 0, 0, 0, 0 };
+        var u = f.updaterFor("/flaky.json", "1.0.0");
+        u.retry_ms = waits[0..retries];
+        f.server.flaky.store(@intCast(fails), .monotonic);
+        const got = u.check(f.arena.allocator());
+        if (fails <= retries) {
+            try testing.expectEqualStrings("2.0.0", (try got).?.version);
+            try testing.expectEqual(@as(u32, 0), f.server.flaky.load(.monotonic));
+        } else {
+            try testing.expectError(error.HttpStatus, got);
+            // It asked once, then once a retry: no more.
+            try testing.expectEqual(@as(u32, @intCast(fails - retries - 1)), f.server.flaky.load(.monotonic));
+        }
+    };
+}

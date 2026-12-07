@@ -55,14 +55,15 @@ inline fn compute(c: *Context, index: u32, avail_w: f32) types.Size {
     var flexible = false;
     switch (n.content) {
         .text => |*t| {
-            const lh = c.text.lineHeight(t.style);
+            const held = cache.heldOf(c, index, t);
+            const lh = cache.lineHeight(c, held, t);
             if (t.style.wrap) {
                 flexible = true;
-                t.lines = cache.wrap(c, index, t, inner_w);
+                t.lines = cache.wrap(c, held, t, inner_w);
                 for (t.lines) |l| content.w = @max(content.w, l.width);
                 content.h = lh * @as(f32, @floatFromInt(t.lines.len));
             } else {
-                content.w = cache.width(c, index, t) orelse w: {
+                content.w = cache.width(c, held, t) orelse w: {
                     const w = if (rich.styled(t.spans)) rich.layout(c.text, t.str, t.style, t.spans, 0).width else c.text.width(t.str, t.style);
                     break :w @ceil(w);
                 };

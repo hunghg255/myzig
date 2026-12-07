@@ -16,6 +16,8 @@ const Rows = struct {
     offset: signals.Signal(f32) = .init(0),
     retain: bool,
     show: bool = true,
+    /// Moves the island's box, from the frame.
+    shift: f32 = 0,
     runs: usize = 0,
 
     fn view(s: *Rows, c: *Context) void {
@@ -26,10 +28,10 @@ const Rows = struct {
         defer c.end();
         if (!s.show) return;
         if (s.retain) {
-            ui.retained(c, &s.isl, .{ .width = .fill }, s, island);
+            ui.retained(c, &s.isl, .{ .width = .fill, .offset = .{ .y = -s.shift } }, s, island);
         } else {
             // The same boxes, built every frame from the signals' values.
-            _ = c.open(.{ .width = .fill }, null);
+            _ = c.open(.{ .width = .fill, .offset = .{ .y = -s.shift } }, null);
             defer c.end();
             body(s, c, null);
         }
@@ -172,4 +174,58 @@ test "a retained island not shown for a frame is let go of, and built again when
     try p.frame();
     try p.frame();
     try std.testing.expectEqual(@as(usize, 2), p.kept.runs);
+}
+
+/// The node of the text `s`.
+fn textNode(t: *ui.Tester, s: []const u8) *Node {
+    for (t.ctx.nodes.items) |*n| if (n.content == .text and std.mem.eql(u8, n.content.text.str, s)) return n;
+    unreachable;
+}
+
+test "a retained island measures again only the boxes a binding resized, and those they are in" {
+    var p: Pair = undefined;
+    try p.init();
+    defer p.deinit();
+    try p.frame();
+    try p.frame();
+    for (&[_]*Rows{ &p.kept, &p.built }) |s| s.label.set(1);
+    try p.frame();
+    const pass = p.a.ctx.layout_seq;
+    // The text that changed was measured in this frame's pass; another
+    // row's text was kept as it was.
+    try std.testing.expectEqual(pass, textNode(&p.a, "one hundred and one").pass);
+    try std.testing.expect(textNode(&p.a, "Row 100").pass != pass);
+    // Narrower and wider (`resize` runs a frame), every box is measured
+    // again.
+    for (&[_]*ui.Tester{ &p.a, &p.b }) |t| t.resize(260, 200);
+    try sameFrames(&p.a, &p.b);
+    try std.testing.expectEqual(p.a.ctx.layout_seq, textNode(&p.a, "Row 100").pass);
+    for (&[_]*ui.Tester{ &p.a, &p.b }) |t| t.resize(320, 240);
+    try sameFrames(&p.a, &p.b);
+    try p.frame();
+}
+
+test "a retained island nothing moved keeps its places; moved, it is arranged again" {
+    var p: Pair = undefined;
+    try p.init();
+    defer p.deinit();
+    try p.frame();
+    try p.frame();
+    // A look changes: the boxes are not arranged again.
+    const row = textNode(&p.a, "Row 1");
+    const was = row.rect;
+    row.rect.x += 1000;
+    for (&[_]*Rows{ &p.kept, &p.built }) |s| s.hovered[1].set(true);
+    p.a.frame();
+    try std.testing.expectEqual(was.x + 1000, textNode(&p.a, "Row 1").rect.x);
+    textNode(&p.a, "Row 1").rect = was;
+    try p.frame();
+    // The island's box moves: its boxes go with it.
+    for (&[_]*Rows{ &p.kept, &p.built }) |s| s.shift = 37;
+    try p.frame();
+    try std.testing.expectEqual(was.y - 37, textNode(&p.a, "Row 1").rect.y);
+    for (&[_]*Rows{ &p.kept, &p.built }) |s| s.shift = 4000;
+    try p.frame();
+    try std.testing.expect(placed(&p.a, "Row 210"));
+    try std.testing.expectEqual(@as(usize, 1), p.kept.runs);
 }

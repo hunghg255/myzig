@@ -49,7 +49,8 @@ Tạo island bằng `ui.Island.init(gpa)` và giải phóng bằng `deinit`.
 - View chạy một lần, ở frame đầu tiên hiện island.
 - Binding chỉ ghi vào box của nó. Không có bước so sánh nào.
 - Style của island lấy từ frame, nên view bên ngoài có thể dời nó mỗi frame.
-- Kích thước được đo lại chỉ sau khi một binding `.layout` chạy, hoặc ở độ rộng khác.
+- Binding `.layout` đánh dấu box của nó và các box chứa nó. Chỉ những box đó được đo lại.
+- Các box giữ nguyên vị trí khi box island, vùng nhìn và kích thước của chúng không đổi.
 - Dòng ngoài màn hình không được layout hay vẽ, như view immediate.
 - Island không hiện trong một frame thì bị bỏ, cùng các binding. Nó được dựng lại khi hiện.
 - Chữ mà binding trả về phải sống trong lúc hiện: của state, hoặc tĩnh.
@@ -59,7 +60,7 @@ Tạo island bằng `ui.Island.init(gpa)` và giải phóng bằng `deinit`.
 
 ## Giới hạn
 
-Đây là giai đoạn 3 của [RFC về UI retained](../../../rfc/retained-ui.md):
+Đây là giai đoạn 4 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
 - Một island mỗi cửa sổ.
 - Chỉ box và chữ: không widget, không chữ xuống dòng, không grid, không overlay.
@@ -74,8 +75,8 @@ frame do callgrind đếm:
 
 | cảnh | immediate | island |
 |---|---:|---:|
-| dáng vẻ một dòng | 34,0 M lệnh | 3,6 M |
-| các dòng dời một trang | 34,1 M | 3,8 M |
+| dáng vẻ một dòng | 32,9 M lệnh | 1,6 M |
+| các dòng dời một trang | 33,0 M | 2,4 M |
 
-Điểm ảnh giống hệt từng frame (`--hash`). Phần còn lại là việc theo từng
-box, thuộc giai đoạn 4: ink, sắp xếp, vị trí.
+Điểm ảnh giống hệt từng frame (`--hash`). Khi vẽ, chỉ những box được vẽ
+tới mới cần tính ink, cả trong island lẫn view immediate.

@@ -46,7 +46,8 @@ Make the island with `ui.Island.init(gpa)` and free it with `deinit`.
 - The view runs once, the first frame that shows the island.
 - A binding writes only its own box. Nothing is diffed.
 - The island's style comes from the frame, so the outer view may move it each frame.
-- Its size is measured again only after a `.layout` binding ran, or at another width.
+- A `.layout` binding marks its box and the boxes it is in. Only those are measured again.
+- Its boxes keep their places while its box, its view and their sizes stay the same.
 - Rows out of view are not laid out or painted, as in an immediate view.
 - An island not shown for a frame is let go of, with its bindings. It is built again when shown.
 - Text a binding returns must live while it shows: state's, or static.
@@ -54,7 +55,7 @@ Make the island with `ui.Island.init(gpa)` and free it with `deinit`.
 
 ## Limits
 
-This is phase 3 of [the retained UI RFC](../../rfc/retained-ui.md):
+This is phase 4 of [the retained UI RFC](../../rfc/retained-ui.md):
 
 - One island per window.
 - Boxes and text only: no widgets, no wrapping text, no grids, no overlays.
@@ -67,8 +68,8 @@ counted by callgrind:
 
 | scene | immediate | island |
 |---|---:|---:|
-| one row's look | 34.0 M instructions | 3.6 M |
-| the rows move a page | 34.1 M | 3.8 M |
+| one row's look | 32.9 M instructions | 1.6 M |
+| the rows move a page | 33.0 M | 2.4 M |
 
-The pixels are the same frame for frame (`--hash`). What remains is per
-box and goes in phase 4: inks, arranging, places.
+The pixels are the same frame for frame (`--hash`). Painting asks for
+the ink of the boxes it reaches only, in islands and immediate views.

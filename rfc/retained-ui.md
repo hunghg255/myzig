@@ -1,6 +1,6 @@
 # RFC: retained native UI with signals
 
-Status: phases 1 to 3 done (2026-12-07): `ui.reactive`, `ui.retained`. Follows mygo 1.0 (`egoist/mygo`,
+Status: phases 1 to 4 done (2026-12-07): `ui.reactive`, `ui.retained`. Follows mygo 1.0 (`egoist/mygo`,
 `docs/rfc/retained-ui.md`, released as 1.0.0-beta on 2026-12-07).
 
 ## Why
@@ -151,7 +151,13 @@ the same (`--hash`), and `zig build test` as before.
    pixels with a ninth of the work: 34.0 M instructions a frame to 3.6 M
    and 3.8 M (`hillclimb/notes/retained-island-2026-12-07.md`).
 4. **Incremental stages** inside the island: dirty bits, kept measures,
-   kept paint ranges, kept hits.
+   kept paint ranges, kept hits. Done for measures and places: a
+   `.layout` binding marks its box and those it is in (`Node.stale`),
+   only they are measured again, and the island keeps its places while
+   its box, its view and its sizes stay; painting finds inks only for
+   the boxes it reaches (`paint_ink.zig`). 1.6 M and 2.4 M instructions
+   a frame (`hillclimb/notes/retained-island-2026-12-07.md`). Kept paint
+   ranges and places (`Context.rects`) are left.
 5. **Widgets**, one family at a time (text, buttons and fields, lists and
    tables, overlays, the editor), each with its tests in both forms.
 6. **The window's root retained**, immediate views running in a

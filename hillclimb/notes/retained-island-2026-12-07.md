@@ -209,3 +209,24 @@ Mutations caught by tests: no touch from handlers or `Island.node`,
 no check of the inherited style, of the count, of the name, of rows of
 data, of the clip of unpainted boxes, of the boxes out of view, and
 of the island's surroundings.
+
+## Retained links: rows stay linked to their box
+
+The 0.20 M of kept_hover above was measured from frame 10 to 70. It
+took in frame 60, when the layout cache lets go of the 21,000 texts of
+an island no longer laid out: about 350 frees a frame on average, once.
+From frame 80 to 140 a frame is 0.09 M.
+
+Of that, `retained()` linked each of the island's 3,000 rows to its
+box every frame. It cost only 18 K instructions, but it walked 3,000
+boxes and missed the cache on each. The rows are now linked only when
+the first or the last row is not linked to the box: `relocate` and
+`rects` unlink them all together.
+
+| scene | before | after |
+|---|---:|---:|
+| kept_hover | 0.108 ms | 0.011 ms |
+| kept_page | 0.627 ms | 0.527 ms |
+
+Pixels are unchanged in all 18 scenes, with and without `--whole`. A
+mutation that never links the rows again fails the retained tests.

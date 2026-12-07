@@ -51,6 +51,7 @@ test {
     _ = @import("layout_cull.zig");
     _ = @import("context_ids.zig");
     _ = @import("reactive.zig");
+    _ = @import("tests_retained.zig");
     _ = @import("textdoc.zig");
     _ = @import("textarea.zig");
     _ = @import("editor/regex.zig");

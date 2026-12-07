@@ -64,6 +64,10 @@ pub fn Keep(comptime Layout: type, comptime free: fn (std.mem.Allocator, Layout)
         /// Lines used in this frame and the last.
         used_now: usize = 0,
         used_last: usize = 0,
+        /// Lines boxes kept across frames may show (a retained island's,
+        /// `retained.zig`): kept on top of what frames use, since those
+        /// boxes are not measured again each frame.
+        held: usize = 0,
 
         pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
             self.clear(gpa);
@@ -100,7 +104,7 @@ pub fn Keep(comptime Layout: type, comptime free: fn (std.mem.Allocator, Layout)
             self.used_last = self.used_now;
             self.used_now = 0;
             self.frame +%= 1;
-            const budget = @max(floor, slack * (self.used_last + 1));
+            const budget = @max(floor, slack * (self.used_last + 1)) + self.held;
             if (self.map.count() > budget) {
                 self.sweep(gpa, 1);
             } else if (self.frame % sweep_every == 0) {
@@ -158,6 +162,23 @@ test "lines that change every frame keep the cache within its size, never the la
         }
         try std.testing.expect(k.map.count() <= slack * 5001 + 5000 + 1);
     }
+}
+
+test "lines kept boxes may show stay within the budget" {
+    const gpa = std.testing.allocator;
+    var k: Keep(u32, Fake.free) = .{};
+    defer k.deinit(gpa);
+    k.held = 20_000;
+    for (0..20_000) |i| try std.testing.expect(k.put(gpa, i, 0));
+    // Frames that use a few of them let go of none.
+    for (0..10) |_| {
+        k.beginFrame(gpa);
+        for (0..100) |i| _ = k.get(i);
+    }
+    try std.testing.expectEqual(@as(u32, 20_000), k.map.count());
+    k.held = 0;
+    k.beginFrame(gpa);
+    try std.testing.expect(k.map.count() <= 100);
 }
 
 test "line keys tell texts and styles apart, the same for the same" {

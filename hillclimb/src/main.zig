@@ -83,6 +83,7 @@ fn p95Of(xs: []f64) f64 {
 /// `--gpu`).
 fn runMyzig(gpa: std.mem.Allocator, scene: scenes.Scene, frames: usize, hash: bool, whole: bool, use_gpu: bool) !Result {
     var state: scenes.State = .{ .scene = scene };
+    defer state.deinit();
     var t: ui.Tester = undefined;
     try t.init(gpa, .init(&state, scenes.State.view), .{ .width = width, .height = height, .scale = scale });
     defer t.deinit();
@@ -210,7 +211,7 @@ fn parseArgs(init: std.process.Init) !Options {
             o.scenes = list.items;
             i += 1;
         } else if (std.mem.eql(u8, a, "--help") or std.mem.eql(u8, a, "-h")) {
-            std.debug.print("usage: hillclimb [--scene boxes,text,scroll,list,dashboard,layout,caret,spinner,rows_hover,rows_filter,rows_sort,rows_search,rows_page] [--frames N] [--only myzig|mygo] [--label NAME] [--mygo REPO] [--hash] [--whole] [--gpu]\n", .{});
+            std.debug.print("usage: hillclimb [--scene boxes,text,scroll,list,dashboard,layout,caret,spinner,rows_hover,rows_filter,rows_sort,rows_search,rows_page,kept_hover,kept_page] [--frames N] [--only myzig|mygo] [--label NAME] [--mygo REPO] [--hash] [--whole] [--gpu]\n", .{});
             std.process.exit(0);
         } else return error.UnknownArgument;
     }

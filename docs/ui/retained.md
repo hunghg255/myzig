@@ -1,0 +1,74 @@
+# Retained islands
+
+A retained island is a box whose children a view makes once and keeps.
+Signals change them through bindings; the view never runs again. Use one
+for a large part of a window that changes little, such as a table of
+thousands of rows.
+
+```zig
+const Table = struct {
+    isl: ui.Island,
+    hovered: [3000]ui.reactive.Signal(bool) = @splat(.init(false)),
+
+    fn view(s: *Table, c: *ui.Context) void {
+        ui.column(c, .{ .width = .fill, .height = .fill, .clip = true });
+        defer ui.end(c);
+        ui.retained(c, &s.isl, .{ .width = .fill }, s, rows);
+    }
+
+    fn rows(s: *Table, c: *ui.Context, isl: *ui.Island) void {
+        for (0..3000) |i| {
+            const row = c.open(.{ .direction = .row, .height = .{ .px = 28 } }, null);
+            isl.bind(row, .paint, &s.hovered[i], struct {
+                fn f(h: *ui.reactive.Signal(bool), n: *ui.Node) void {
+                    n.style.background = if (h.get()) ui.Color.hex(0xe8f0fe) else ui.Color.white;
+                }
+            }.f);
+            ui.textf(c, .{ .size = 12 }, "Row {d}", .{i});
+            c.end();
+        }
+    }
+};
+```
+
+Make the island with `ui.Island.init(gpa)` and free it with `deinit`.
+
+| Function | |
+|---|---|
+| `ui.retained(c, &isl, style, state, view)` | a box of `style` holding the island |
+| `isl.bind(index, change, ctx, f)` | runs `f` on box `index` now and when a signal it read changes |
+| `isl.bindText(index, ctx, f)` | binds a text box's text to what `f` returns |
+
+`change` is `.paint` for how a box looks, `.layout` for its size or place.
+
+## Behavior
+
+- The view runs once, the first frame that shows the island.
+- A binding writes only its own box. Nothing is diffed.
+- The island's style comes from the frame, so the outer view may move it each frame.
+- Its size is measured again only after a `.layout` binding ran, or at another width.
+- Rows out of view are not laid out or painted, as in an immediate view.
+- An island not shown for a frame is let go of, with its bindings. It is built again when shown.
+- Text a binding returns must live while it shows: state's, or static.
+- What an island shows is what the same view built each frame shows. Tests compare them instance for instance.
+
+## Limits
+
+This is phase 3 of [the retained UI RFC](../../rfc/retained-ui.md):
+
+- One island per window.
+- Boxes and text only: no widgets, no wrapping text, no grids, no overlays.
+- A frame after a signal changes comes as it does today: from input, or a request to redraw.
+
+## Cost
+
+hillclimb's 3,000 rows (`kept_hover`, `kept_page`), the work of a frame
+counted by callgrind:
+
+| scene | immediate | island |
+|---|---:|---:|
+| one row's look | 34.0 M instructions | 3.6 M |
+| the rows move a page | 34.1 M | 3.8 M |
+
+The pixels are the same frame for frame (`--hash`). What remains is per
+box and goes in phase 4: inks, arranging, places.

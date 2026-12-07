@@ -54,6 +54,8 @@ test {
     _ = @import("tests_retained.zig");
     _ = @import("tests_retained_widgets.zig");
     _ = @import("tests_retained_each.zig");
+    _ = @import("rects.zig");
+    _ = @import("tests_retained_paint.zig");
     _ = @import("tests_retained_field.zig");
     _ = @import("tests_retained_controls.zig");
     _ = @import("tests_retained_select.zig");

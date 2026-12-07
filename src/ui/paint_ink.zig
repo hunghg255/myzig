@@ -37,7 +37,13 @@ pub const Inks = struct {
         const n = &s.nodes[i];
         const st = &n.style;
         const sel = (up or st.selectable) and !st.control;
-        var k = own(n, i, sel, s.kept);
+        return s.with(i, sel, own(n, i, sel, s.kept));
+    }
+
+    /// Box `i`'s ink from its own, `own_ink`, and those inside it.
+    fn with(s: *Inks, i: u32, sel: bool, own_ink: Ink) Ink {
+        const n = &s.nodes[i];
+        var k = own_ink;
         // Out of view, what is inside it was not laid out.
         var ch = if (n.culled) none else n.first_child;
         while (ch != none) : (ch = s.nodes[ch].next) {
@@ -48,6 +54,19 @@ pub const Inks = struct {
         s.ink[i] = k;
         s.done[i] = true;
         return k;
+    }
+
+    /// Whether box `i` may paint in `clip`: its own ink meeting it says
+    /// so without asking the boxes inside it (a list's thousand rows).
+    pub fn shows(s: *Inks, i: u32, up: bool, clip: types.Rect) bool {
+        const k = if (s.done[i]) s.ink[i] else full: {
+            const n = &s.nodes[i];
+            const sel = (up or n.style.selectable) and !n.style.control;
+            const o = own(n, i, sel, s.kept);
+            if (meets(o.b, clip)) return true;
+            break :full s.with(i, sel, o);
+        };
+        return k.keep or meets(k.b, clip);
     }
 };
 

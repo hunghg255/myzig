@@ -186,6 +186,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Rows' ids are `c.keyed(key)`'s, so the focus and animations follow a row.
 - Changed while the view builds, the list shows the change in that frame: the frame is built again.
 - The boxes of rows that went are taken out once they outnumber the others.
+- Rows that went keep their memory for the rows to come.
 
 ## Behavior
 
@@ -195,6 +196,8 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - A `.layout` binding marks its box and the boxes it is in. Only those are measured again.
 - Its boxes keep their places while its box, its view and their sizes stay the same.
 - Rows out of view are not laid out or painted, as in an immediate view.
+- While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
+- While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.
 - An island not shown for a frame is let go of, with its bindings. It is built again when shown.
 - Text a binding returns must live while it shows: state's, or static.
 - What an island shows is what the same view built each frame shows. Tests compare them instance for instance.

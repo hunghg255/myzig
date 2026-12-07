@@ -199,6 +199,7 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Id của dòng là id của `c.keyed(key)`, nên focus và animation đi theo dòng.
 - Đổi trong lúc view đang dựng, danh sách hiện thay đổi ngay frame đó: frame được dựng lại.
 - Box của các dòng đã mất được dọn đi khi chúng nhiều hơn các box còn lại.
+- Dòng đã mất giữ lại bộ nhớ cho những dòng sắp tới.
 
 <a id="behavior"></a>
 
@@ -210,6 +211,8 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Binding `.layout` đánh dấu box của nó và các box chứa nó. Chỉ những box đó được đo lại.
 - Các box giữ nguyên vị trí khi box island, vùng nhìn và kích thước của chúng không đổi.
 - Dòng ngoài màn hình không được layout hay vẽ, như view immediate.
+- Khi các box của island không dời chỗ, vị trí của chúng trong `Context.rects` cũng được giữ. Frame không ghi lại chúng.
+- Khi các box của island không dời chỗ, một dòng chữ vẽ lại đúng những gì nó vẽ ở frame trước nếu không có gì quyết định nét vẽ của nó thay đổi. Chữ, style, màu, vị trí, vùng cắt, độ mờ, tỉ lệ và font đều được so sánh.
 - Island không hiện trong một frame thì bị bỏ, cùng các binding. Nó được dựng lại khi hiện.
 - Chữ mà binding trả về phải sống trong lúc hiện: của state, hoặc tĩnh.
 - Island hiện đúng những gì cùng view dựng lại mỗi frame hiện. Test so sánh từng instance.

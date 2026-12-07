@@ -37,6 +37,8 @@ pub const Slot = struct {
     box: u32 = none,
     /// Kept boxes no binding resized are as last measured (`layout.zig`).
     reuse: bool = false,
+    /// The island's boxes are where the last frame arranged them.
+    placed: bool = false,
 };
 
 /// What a binding changes: how the box looks, or its size or place.
@@ -48,6 +50,8 @@ pub const Island = struct {
     arena: std.heap.ArenaAllocator,
     /// Owns the bindings: disposed with the island.
     scope: ?*signals.Effect = null,
+    /// Its lines' glyphs as painted (`paint_keep.zig`).
+    texts: @import("paint_keep.zig").Texts = .{},
     built: bool = false,
     /// The index of the island's first box, and how many there are.
     base: u32 = 0,
@@ -201,6 +205,8 @@ pub const Island = struct {
         if (isl.lists) |l| l.deinit(isl);
         isl.eaches.deinit(isl.events.gpa);
         isl.eaches = .empty;
+        isl.texts.deinit(isl.events.gpa);
+        isl.texts = .{};
         isl.refs.deinit(isl.events.gpa);
         isl.refs = .empty;
         isl.dead = 0;
@@ -284,6 +290,7 @@ pub fn restart(c: *Context, root: Node) void {
     const slot = &c.island;
     slot.box = none;
     slot.reuse = false;
+    slot.placed = false;
     var keep: u32 = 0;
     if (slot.island) |isl| {
         if (isl.built and isl.seen + 1 >= c.frame) {
@@ -353,7 +360,10 @@ pub fn keptPlaces(c: *Context, rect: types.Rect) bool {
     const isl = c.island.island orelse return false;
     const now: Island.Places = .{ .rect = rect, .view = c.layout_view, .culling = cull.on(c) };
     const same = if (isl.places) |p| std.meta.eql(p, now) else false;
-    if (same and !isl.moved and !isl.scrolls and !@import("direction.zig").mirrors(c)) return true;
+    if (same and !isl.moved and !isl.scrolls and !@import("direction.zig").mirrors(c)) {
+        c.island.placed = true;
+        return true;
+    }
     isl.places = now;
     isl.moved = false;
     return false;
@@ -388,14 +398,18 @@ pub fn rects(c: *Context) void {
             i = j;
         }
     }
-    if (!shown) return;
+    if (!shown) return c.rects.dropIsland();
+    // Where the last frame put them: their places are kept.
+    if (slot.placed and c.rects.island_kept) return;
+    c.rects.dropIsland();
     // By the tree: a list's rows lie where they were made, among dead boxes.
     var ch = nodes[slot.box].first_child;
     while (ch != none) : (ch = nodes[ch].next) place(c, nodes, ch);
+    c.rects.island_kept = true;
 }
 
 fn place(c: *Context, nodes: []const Node, i: u32) void {
-    c.rects.put(c.gpa, nodes[i].id, nodes[i].rect) catch {};
+    c.rects.island.put(c.gpa, nodes[i].id, nodes[i].rect) catch {};
     if (nodes[i].culled) return;
     var ch = nodes[i].first_child;
     while (ch != none) : (ch = nodes[ch].next) place(c, nodes, ch);

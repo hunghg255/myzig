@@ -345,7 +345,7 @@ pub const Context = struct {
     /// Opens a box; its children follow until `end`.
     pub fn open(c: *Context, style: types.Style, key: ?[]const u8) u32 {
         const index = c.add(c.childId(key), &style, .none);
-        c.stack.append(c.gpa, index) catch @panic("OOM");
+        c.stack.appendBounded(index) catch c.stack.append(c.gpa, index) catch @panic("OOM");
         return index;
     }
 

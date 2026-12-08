@@ -343,3 +343,9 @@ building its 33,000 nodes. Instructions over the same 90-frame run:
 - kept_filter: 1576 M to 1481 M.
 
 Pixels are unchanged in all 18 scenes, with and without `--whole`.
+- A text's style is only its width: only the focus pins it, without
+  checking the rest (`cull.pinNew`). The open boxes' stack grows without
+  a call while it has room. rows_hover: 1404 M to 1331 M.
+- Tried and dropped: integers printed by a compile-time unrolled path
+  (0.6%, and code in every `textf`); `row`/`column` setting the
+  direction on the node rather than a copy of the style (slower).

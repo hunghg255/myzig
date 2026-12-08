@@ -39,7 +39,12 @@ pub fn text(c: *Context, id: u64, width: types.Length, str: []const u8, noalias 
         .parent = parent,
     };
     if (style.wrap) wraps(c, n);
-    return link(c, n, index, parent);
+    // Of its style only its width is given: only the focus pins it.
+    if (id == c.focus and id != 0) {
+        n.pinned = true;
+        cull.pinOpen(c);
+    }
+    return attach(c, index, parent);
 }
 
 /// `from` copied to `to` sixteen bytes at a time: a style is copied for
@@ -83,6 +88,11 @@ fn wraps(c: *Context, n: *Node) void {
 /// Links node `n`, at `index`, as the last child of `parent`.
 fn link(c: *Context, n: *Node, index: u32, parent: u32) u32 {
     cull.pinNew(c, n);
+    return attach(c, index, parent);
+}
+
+/// Links node `index` as the last child of `parent`.
+inline fn attach(c: *Context, index: u32, parent: u32) u32 {
     const p = &c.nodes.items[parent];
     if (p.last_child == none) p.first_child = index else c.nodes.items[p.last_child].next = index;
     p.last_child = index;

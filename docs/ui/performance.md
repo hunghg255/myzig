@@ -1,7 +1,8 @@
 # Native UI performance
 
 Views are immediate mode: the view runs on every frame and builds the
-whole tree again. That is cheap for two reasons:
+whole tree again. A [retained island](retained.md) is the other mode: its
+boxes are made once. Immediate is cheap for two reasons:
 
 - A frame is only built when something happens: input, a resize, an
   animation, a request from outside the view.
@@ -12,7 +13,8 @@ whole tree again. That is cheap for two reasons:
 | **Layout** | each text box's text, width and last two wraps, by its id (`layout_cache.zig`, after mygo's layout cache) |
 | **Text layouts** | cached by string and style; glyphs rasterized once into the glyph atlas |
 | **Pictures** | decoded once and packed into the image atlas |
-| **The frame's memory** | an arena reset each frame |
+| **Rows out of view** | measured once, then only placed until they come into view |
+| **The frame's memory** | an arena reset each frame; strings in 16 KB blocks |
 | **Control animations** | values kept by widget id |
 | **Drawing** | one instanced draw call a frame on the GPU (see [Rendering](rendering.md)) |
 
@@ -22,6 +24,10 @@ whole tree again. That is cheap for two reasons:
   nothing. One whose text changed allocates nothing.
 - Within a frame, a box measured again at the same width is as it was.
   Deep trees are measured once, not once per level around them.
+- A row of a clipped column that lies out of view is measured, not
+  arranged. Its children are arranged when it scrolls into view.
+- A focused text field out of view is still arranged, with the rows
+  around it, so the caret and input methods keep their place.
 - Every 60 frames, entries unused for more than two frames are discarded.
   The sweep drains all expired entries, so continuous scrolling builds no
   backlog. If scratch allocation fails, it still removes a small batch.
@@ -45,10 +51,33 @@ whole tree again. That is cheap for two reasons:
 **The frame's memory.** Strings made with `c.print` and `c.alloc()` cost
 a bump of a pointer.
 
+- `c.print` and text boxes copy their strings into 16 KB blocks, reset
+  each frame. A short string costs a copy, not an allocation.
+- A new box is written in place, not built on the stack and copied.
+
 **Control animations.** Every 120 frames, values unused for more than 120
 frames are discarded in one sweep. Scrolling past buttons does not pile
 up old hover and press states. If scratch allocation fails, the sweep
 still removes a small batch.
+
+## Immediate or retained
+
+| | Immediate view | [Retained island](retained.md) |
+|---|---|---|
+| The view runs | every frame | once |
+| A change reaches the screen by | the view running again | a signal and its binding |
+| Cost of a frame | grows with the boxes built | grows with the boxes that changed |
+| Widgets | all | boxes, text, buttons, fields, form controls, selects, menus |
+| Best for | most views, and long lists with `ui.list` | thousands of rows that stay, changing little |
+
+- Start with an immediate view. It is the simplest, and it is fast enough
+  for most windows.
+- Reach for `ui.list` when a list is long. It builds only the rows in view.
+- Reach for an island when every row must exist at once and each frame
+  changes few of them. A hover over 3,000 rows is the example.
+- Both can share a window: an immediate toolbar setting signals that an
+  island reads. [The invoices example](../../examples/retained/main.zig)
+  does that.
 
 ## Writing fast views
 
@@ -174,8 +203,47 @@ The scenes:
 - **scroll**: a plain column of 1000 rows, clipped, moving every frame.
 - **list**: a virtualized list of 100 000 rows, scrolled every frame.
 - **dashboard**: 12 cards of text, a large number and a progress bar.
+- **layout**: nested rows and columns that wrap, resized every frame.
+- **rows_…** (`rows_*`): 3,000 rows built every frame: a hover moves, rows are
+  filtered, sorted, searched or paged.
+- **kept_…** (`kept_*`): the same rows in a retained island, as mygo keeps them.
+  **kept_scroll** is scroll's column in an island.
 
 ## Results
+
+On Linux, an Intel Xeon at 2.10 GHz with 4 threads. Both frameworks'
+CPU renderers draw only what changed. Zig 0.17.0 against mygo
+v1.0.0-beta.4, medians per frame in milliseconds:
+
+| scene | myzig | mygo | myzig is |
+|---|---:|---:|---:|
+| boxes | 0.134 | 0.950 | 7.1× faster |
+| text | 0.351 | 7.126 | 20× faster |
+| list | 0.081 | 0.877 | 11× faster |
+| dashboard | 0.054 | 0.988 | 18× faster |
+| layout | 0.154 | 0.197 | 1.3× faster |
+| kept_scroll | 0.083 | 0.182 | 2.2× faster |
+| kept_hover | 0.012 | 0.070 | 5.8× faster |
+| kept_filter | 6.08 | 292.3 | 48× faster |
+| kept_sort | 0.786 | 2.783 | 3.5× faster |
+| kept_search | 3.13 | 8.43 | 2.7× faster |
+| kept_page | 0.954 | 1.281 | 1.3× faster |
+
+The same rows built every frame, against mygo's kept rows:
+
+| scene | myzig, immediate | mygo, kept | myzig is |
+|---|---:|---:|---:|
+| scroll | 0.344 | 0.264 | 0.77× |
+| rows_hover | 2.228 | 0.072 | 0.03× |
+| rows_filter | 2.499 | 284.5 | 114× faster |
+| rows_sort | 2.115 | 2.196 | 1.04× |
+| rows_search | 2.004 | 8.268 | 4.1× faster |
+| rows_page | 2.764 | 1.326 | 0.48× |
+
+- Compare like with like: mygo builds its tree once.
+- In an island, myzig is faster than mygo in every scene.
+- Built every frame, 3,000 rows cost about 2 ms. Where mygo changes one
+  row, as in rows_hover, that loses.
 
 On an Apple M3 Ultra, with the frames drawn by each framework's offscreen
 Metal renderer. Medians per frame in milliseconds, lower is better:

@@ -8,6 +8,24 @@ which myzig is a port of, and [Electron](https://www.electronjs.org).
 - Binary sizes are in
   [Testing, size and features](architecture-testing.md).
 
+## Native UI against mygo
+
+Frame times on Linux, Zig 0.17.0 against mygo v1.0.0-beta.4. Lower is
+better; the full table is in [Native UI performance](ui/performance.md#results).
+
+| scene | myzig (ms) | mygo (ms) | myzig is |
+|---|---:|---:|---:|
+| boxes: 600 shadowed boxes | 0.134 | 0.950 | 7.1× faster |
+| text: 300 changing labels | 0.351 | 7.126 | 20× faster |
+| list: 100,000-row virtual list | 0.081 | 0.877 | 11× faster |
+| dashboard: 12 cards | 0.054 | 0.988 | 18× faster |
+| kept_scroll: 1,000 kept rows scrolling | 0.083 | 0.182 | 2.2× faster |
+| kept_hover: a hover over 3,000 kept rows | 0.012 | 0.070 | 5.8× faster |
+| kept_filter: 3,000 kept rows filtered | 6.08 | 292.3 | 48× faster |
+
+- mygo keeps its tree. The `kept_*` scenes keep myzig's rows the same way, in a [retained island](ui/retained.md).
+- An immediate myzig view builds its rows every frame. For 3,000 rows that is about 2 ms, slower than mygo where one row changes.
+
 ## Memory of a page window on Windows
 
 One window on `about:blank`. The memory is private bytes of the app's

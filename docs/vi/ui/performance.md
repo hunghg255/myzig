@@ -2,7 +2,7 @@
 
 # Hiệu năng của UI native
 
-View chạy theo kiểu immediate mode: view chạy lại mỗi frame và dựng lại toàn bộ cây. Việc này rẻ vì hai lý do:
+View chạy theo kiểu immediate mode: view chạy lại mỗi frame và dựng lại toàn bộ cây. [Retained island](retained.md) là kiểu còn lại: các box của nó chỉ được tạo một lần. Immediate rẻ vì hai lý do:
 
 - Frame chỉ được dựng khi có chuyện xảy ra: input, đổi kích thước, animation, hoặc yêu cầu từ bên ngoài view.
 - Những phần tốn kém được giữ lại qua các frame:
@@ -12,7 +12,8 @@ View chạy theo kiểu immediate mode: view chạy lại mỗi frame và dựng
 | **Layout** | chữ, độ rộng và hai lần ngắt dòng gần nhất của mỗi box chữ, theo id (`layout_cache.zig`, theo layout cache của mygo) |
 | **Layout chữ** | cache theo chuỗi và style; glyph được rasterize một lần vào atlas glyph |
 | **Hình ảnh** | giải mã một lần rồi xếp vào atlas ảnh |
-| **Bộ nhớ của frame** | một arena được reset mỗi frame |
+| **Dòng ngoài vùng nhìn** | đo một lần, sau đó chỉ đặt chỗ cho tới khi vào vùng nhìn |
+| **Bộ nhớ của frame** | một arena được reset mỗi frame; chuỗi nằm trong các khối 16 KB |
 | **Animation của control** | giá trị giữ theo id của widget |
 | **Vẽ** | một draw call instanced mỗi frame trên GPU (xem [Render](rendering.md)) |
 
@@ -20,6 +21,8 @@ View chạy theo kiểu immediate mode: view chạy lại mỗi frame và dựng
 
 - Box có chữ không đổi, như phần lớn các box, không hỏi gì hệ thống chữ. Box có chữ thay đổi cũng không cấp phát gì.
 - Trong cùng một frame, box được đo lại ở cùng độ rộng thì giữ nguyên kết quả. Cây sâu chỉ được đo một lần, không phải một lần cho mỗi tầng bao quanh.
+- Dòng của một cột bị cắt mà nằm ngoài vùng nhìn thì được đo, không được sắp xếp. Phần tử con của nó được sắp xếp khi nó scroll vào vùng nhìn.
+- Ô nhập chữ đang có focus mà nằm ngoài vùng nhìn vẫn được sắp xếp, cùng các dòng quanh nó, để con trỏ chữ và bộ gõ giữ đúng chỗ.
 - Cứ 60 frame, các mục không dùng tới quá hai frame bị bỏ đi. Lượt dọn xóa hết mọi mục đã hết hạn, nên scroll liên tục không dồn việc tồn đọng. Nếu cấp phát bộ nhớ tạm thất bại, nó vẫn xóa được một ít.
 
 **Layout chữ**
@@ -34,7 +37,27 @@ View chạy theo kiểu immediate mode: view chạy lại mỗi frame và dựng
 
 **Bộ nhớ của frame.** Chuỗi tạo bằng `c.print` và `c.alloc()` chỉ tốn một lần tăng con trỏ.
 
+- `c.print` và box chữ chép chuỗi vào các khối 16 KB, reset mỗi frame. Chuỗi ngắn chỉ tốn một lần chép, không cấp phát.
+- Box mới được ghi tại chỗ, không dựng trên stack rồi chép sang.
+
 **Animation của control.** Cứ 120 frame, các giá trị không dùng tới quá 120 frame bị bỏ đi trong một lượt. Scroll qua các nút không làm dồn lại state hover và bấm cũ. Nếu cấp phát bộ nhớ tạm thất bại, lượt dọn vẫn xóa được một ít.
+
+<a id="immediate-or-retained"></a>
+
+## Immediate hay retained
+
+| | View immediate | [Retained island](retained.md) |
+|---|---|---|
+| View chạy | mỗi frame | một lần |
+| Thay đổi tới màn hình nhờ | view chạy lại | signal và binding của nó |
+| Chi phí một frame | tăng theo số box được dựng | tăng theo số box thay đổi |
+| Widget | tất cả | box, chữ, nút, ô nhập, điều khiển form, select, menu |
+| Hợp nhất với | phần lớn view, và list dài với `ui.list` | hàng nghìn dòng giữ nguyên, ít thay đổi |
+
+- Hãy bắt đầu bằng view immediate. Nó đơn giản nhất, và đủ nhanh cho phần lớn cửa sổ.
+- Dùng `ui.list` khi list dài. Nó chỉ dựng các dòng đang thấy.
+- Dùng island khi mọi dòng phải cùng tồn tại và mỗi frame chỉ đổi vài dòng. Hover trên 3.000 dòng là ví dụ.
+- Hai kiểu có thể chung một cửa sổ: thanh công cụ immediate đặt signal mà island đọc. [Ví dụ hóa đơn](../../../examples/retained/main.zig) làm đúng như vậy.
 
 <a id="writing-fast-views"></a>
 
@@ -125,10 +148,44 @@ Các cảnh:
 - **scroll**: một cột đơn giản 1000 dòng, bị cắt, di chuyển mỗi frame.
 - **list**: một list ảo 100 000 dòng, scroll mỗi frame.
 - **dashboard**: 12 card gồm chữ, một con số lớn và một thanh tiến trình.
+- **layout**: hàng và cột lồng nhau có xuống dòng, đổi kích thước mỗi frame.
+- **rows_…** (`rows_*`): 3.000 dòng dựng lại mỗi frame: hover di chuyển, các dòng được lọc, sắp xếp, tìm kiếm hoặc lật trang.
+- **kept_…** (`kept_*`): cũng các dòng đó trong một retained island, như mygo giữ chúng. **kept_scroll** là cột của scroll trong một island.
 
 <a id="results"></a>
 
 ## Kết quả
+
+Trên Linux, Intel Xeon 2,10 GHz với 4 thread. Renderer CPU của cả hai framework chỉ vẽ phần thay đổi. Zig 0.17.0 so với mygo v1.0.0-beta.4, trung vị mỗi frame tính bằng mili giây:
+
+| cảnh | myzig | mygo | myzig |
+|---|---:|---:|---:|
+| boxes | 0.134 | 0.950 | nhanh hơn 7.1× |
+| text | 0.351 | 7.126 | nhanh hơn 20× |
+| list | 0.081 | 0.877 | nhanh hơn 11× |
+| dashboard | 0.054 | 0.988 | nhanh hơn 18× |
+| layout | 0.154 | 0.197 | nhanh hơn 1.3× |
+| kept_scroll | 0.083 | 0.182 | nhanh hơn 2.2× |
+| kept_hover | 0.012 | 0.070 | nhanh hơn 5.8× |
+| kept_filter | 6.08 | 292.3 | nhanh hơn 48× |
+| kept_sort | 0.786 | 2.783 | nhanh hơn 3.5× |
+| kept_search | 3.13 | 8.43 | nhanh hơn 2.7× |
+| kept_page | 0.954 | 1.281 | nhanh hơn 1.3× |
+
+Cũng các dòng đó nhưng dựng lại mỗi frame, so với các dòng được giữ của mygo:
+
+| cảnh | myzig, immediate | mygo, giữ | myzig |
+|---|---:|---:|---:|
+| scroll | 0.344 | 0.264 | 0.77× |
+| rows_hover | 2.228 | 0.072 | 0.03× |
+| rows_filter | 2.499 | 284.5 | nhanh hơn 114× |
+| rows_sort | 2.115 | 2.196 | 1.04× |
+| rows_search | 2.004 | 8.268 | nhanh hơn 4.1× |
+| rows_page | 2.764 | 1.326 | 0.48× |
+
+- Hãy so cùng mô hình: mygo dựng cây một lần.
+- Trong island, myzig nhanh hơn mygo ở mọi cảnh.
+- Dựng lại mỗi frame, 3.000 dòng tốn khoảng 2 ms. Khi mygo chỉ đổi một dòng, như ở rows_hover, cách đó thua.
 
 Trên Apple M3 Ultra, frame được vẽ bằng renderer Metal offscreen của từng framework. Trung vị mỗi frame tính bằng mili giây, càng thấp càng tốt:
 

@@ -428,7 +428,8 @@ const Files = struct {
 - Lựa chọn là một key, nên nó đi theo dòng của nó khi các dòng được sắp xếp hay lọc.
 - Một selector cho mỗi dòng biết nó có được chọn không: chọn dòng mới thì chỉ hai dòng được vẽ lại.
 - Khi sắp xếp, các dòng dời chỗ; không dòng nào được tạo lại. Sọc đi theo vị trí của dòng.
-- Mọi dòng đều được giữ. Dòng ngoài vùng nhìn không được layout hay vẽ.
+- Chỉ các dòng trong vùng nhìn được tạo, thêm 4 dòng ở mỗi phía, như `ui.table` dựng. Khi cuộn, dòng lọt vào vùng nhìn được tạo, dòng rời đi được bỏ; các dòng khác giữ nguyên.
+- Phím và số dòng tính trên mọi item, dù đã tạo dòng hay chưa.
 - `columns` phải sống lâu bằng island. Gọi `state.deinit()` sau khi island deinit.
 
 Chưa có trong island: chọn nhiều dòng hoặc nhiều ô, kéo chọn, độ rộng
@@ -438,13 +439,12 @@ Thời gian một frame, tính bằng mili giây (`ui.table` / island, renderer 
 
 | số dòng | hover | một phím | sắp xếp | cuộn chuột |
 |---:|---:|---:|---:|---:|
-| 200 | 0.10 / 0.04 | 0.11 / 0.03 | 0.25 / 0.15 | 0.10 / 0.10 |
-| 2,000 | 0.11 / 0.07 | 0.08 / 0.05 | 0.53 / 1.24 | 0.08 / 0.36 |
-| 20,000 | 0.11 / 2.5 | 0.12 / 1.5 | 4.8 / 32 | 0.10 / 10 |
+| 200 | 0.08 / 0.02 | 0.08 / 0.02 | 0.18 / 0.17 | 0.08 / 0.05 |
+| 2,000 | 0.08 / 0.02 | 0.08 / 0.02 | 0.34 / 0.18 | 0.08 / 0.05 |
+| 20,000 | 0.10 / 0.02 | 0.16 / 0.02 | 4.1 / 0.95 | 0.13 / 0.05 |
 
-`ui.table` chỉ dựng các dòng trong vùng nhìn. Island giữ mọi dòng, nên
-cuộn hay sắp xếp chạm tới tất cả. Tới vài nghìn dòng, bảng trong island
-tốn ít hơn; với hàng chục nghìn dòng, hãy dùng `ui.table`.
+Chi phí một frame tính theo các dòng trong vùng nhìn, dù có bao nhiêu
+item. Khi sắp xếp, phần lớn thời gian là bước sắp xếp của chính app.
 
 <a id="several-islands"></a>
 

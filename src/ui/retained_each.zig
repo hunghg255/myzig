@@ -60,6 +60,13 @@ pub const Each = struct {
     ready: bool = false,
     /// Told when its rows were made, kept, moved or let go of.
     after: ?After = null,
+    /// Which of the items have rows: all, else those `window` says.
+    window: ?Window = null,
+    /// The items' count, and the first that has a row (`order[0]`).
+    count: usize = 0,
+    lo: usize = 0,
+    /// The key of item `i` of the items last read.
+    key_at: *const fn (e: *Each, i: usize) u64,
     sync: *const fn (e: *Each, c: *Context) void,
     destroy: *const fn (e: *Each, gpa: std.mem.Allocator) void,
 
@@ -78,6 +85,18 @@ pub const After = struct {
     f: *const fn (ctx: *anyopaque, e: *Each) void,
 };
 
+/// The items that have rows, `lo` to `hi` (excluded), of `count`: a
+/// list that makes rows only for those in view.
+pub const Window = struct {
+    ctx: *anyopaque,
+    f: *const fn (ctx: *anyopaque, count: usize) [2]usize,
+};
+
+pub const Options = struct {
+    after: ?After = null,
+    window: ?Window = null,
+};
+
 /// `Island.each`: a box of `style` with a row per item of `items(ctx)`.
 pub fn each(
     c: *Context,
@@ -88,6 +107,22 @@ pub fn each(
     comptime items: fn (@TypeOf(ctx)) []const T,
     comptime key: fn (@TypeOf(ctx), T) u64,
     comptime row: fn (@TypeOf(ctx), *Context, *Island, T) void,
+) u32 {
+    return eachWith(c, isl, T, style, ctx, items, key, row, .{});
+}
+
+/// `each`, told of its rows (`after`) or making rows only for the items
+/// `window` says.
+pub fn eachWith(
+    c: *Context,
+    isl: *Island,
+    comptime T: type,
+    style: types.Style,
+    ctx: anytype,
+    comptime items: fn (@TypeOf(ctx)) []const T,
+    comptime key: fn (@TypeOf(ctx), T) u64,
+    comptime row: fn (@TypeOf(ctx), *Context, *Island, T) void,
+    opts: Options,
 ) u32 {
     if (isl.cur_row != null) @panic("myzig: a retained island's lists are not in a list's rows for now");
     const gpa = isl.events.gpa;
@@ -116,9 +151,15 @@ pub fn each(
             const l: *@This() = @alignCast(@fieldParentPtr("base", e));
             const g = e.gen +% 1;
             e.gen = g;
+            const n = l.list.len;
+            const w = if (e.window) |win| win.f(win.ctx, n) else [2]usize{ 0, n };
+            const hi = @min(w[1], n);
+            const lo = @min(w[0], hi);
+            e.count = n;
+            e.lo = lo;
             var next: std.ArrayList(*Row) = .empty;
-            next.ensureTotalCapacity(e.isl.events.gpa, l.list.len) catch @panic("OOM");
-            for (l.list) |item| {
+            next.ensureTotalCapacity(e.isl.events.gpa, hi - lo) catch @panic("OOM");
+            for (l.list[lo..hi]) |item| {
                 const k = key(l.ctx, item);
                 const r = e.rows.get(k) orelse made: {
                     const m = mountItem(cx, e, k, l.ctx, item);
@@ -150,18 +191,24 @@ pub fn each(
             return mount(cx, e, k, &arg, Arg.build);
         }
 
+        fn keyAt(e: *Each, i: usize) u64 {
+            const l: *@This() = @alignCast(@fieldParentPtr("base", e));
+            return key(l.ctx, l.list[i]);
+        }
+
         fn destroy(e: *Each, g: std.mem.Allocator) void {
             const l: *@This() = @alignCast(@fieldParentPtr("base", e));
             g.destroy(l);
         }
     };
     const l = gpa.create(L) catch @panic("OOM");
-    l.* = .{ .base = .{ .isl = isl, .rel = box - isl.base, .sync = L.sync, .destroy = L.destroy }, .ctx = ctx };
+    l.* = .{ .base = .{ .isl = isl, .rel = box - isl.base, .sync = L.sync, .destroy = L.destroy, .key_at = L.keyAt, .after = opts.after, .window = opts.window }, .ctx = ctx };
     isl.eaches.append(gpa, &l.base) catch @panic("OOM");
     isl.lists = &fns;
     _ = signals.effectWith(l, L.track);
     // The first rows, where the view makes them.
     L.sync(&l.base, c);
+    if (opts.after) |a| a.f(a.ctx, &l.base);
     l.base.ready = true;
     return box;
 }
@@ -233,6 +280,16 @@ fn kill(e: *Each, row: *Row) void {
     // A row's memory is small: what is more goes back.
     _ = row.arena.reset(.{ .retain_with_limit = 16 << 10 });
     e.spare.append(gpa, row) catch row.free(gpa);
+}
+
+/// Marks list `e` to be made again from its items (its window moved):
+/// at the next frame's start, or, asked while the view builds, in a
+/// build of this frame.
+pub fn again(e: *Each) void {
+    e.pending = true;
+    const il = e.isl;
+    il.pending = true;
+    if (il.c) |cx| cx.changed = true;
 }
 
 /// Makes and drops the rows of the lists whose items changed, at the
@@ -357,9 +414,23 @@ fn walk(nodes: []const Node, base: u32, rel: u32, out: *std.ArrayList(u32)) void
 pub const Fns = struct {
     flush: *const fn (*Context, *Island) void,
     deinit: *const fn (*Island) void,
+    windows: *const fn (*Island) void,
 };
 
-const fns: Fns = .{ .flush = flush, .deinit = deinit };
+const fns: Fns = .{ .flush = flush, .deinit = deinit, .windows = windows };
+
+/// Marks the lists whose window moved (scrolled, resized), at the start
+/// of a build: their rows are made before anything is answered.
+fn windows(isl: *Island) void {
+    for (isl.eaches.items) |e| if (e.window) |w| {
+        const r = w.f(w.ctx, e.count);
+        const hi = @min(r[1], e.count);
+        if (@min(r[0], hi) != e.lo or hi != e.lo + e.order.items.len) {
+            e.pending = true;
+            isl.pending = true;
+        }
+    };
+}
 
 pub fn deinit(isl: *Island) void {
     const gpa = isl.events.gpa;

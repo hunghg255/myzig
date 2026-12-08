@@ -106,6 +106,9 @@ pub const Island = struct {
     /// island. `once`: it opened an overlay, and is let go of next frame.
     memo: bool = false,
     once: bool = false,
+    /// Frames it may go unshown and keep its boxes: a kept part's rows
+    /// that a search hides and shows again come back as they were.
+    linger: u8 = 1,
     /// Its place in `Slot.more`, if it is there.
     at: ?u32 = null,
     /// Something inside it is laid out wherever it is (`layout_cull.zig`).

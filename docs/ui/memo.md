@@ -43,7 +43,7 @@ Its code runs again, and the part is built anew, when:
 - one of its widgets has the focus;
 - it asked for a frame, such as an animation;
 - assistive technology is on;
-- it was not shown in the last frame.
+- it was not shown for more than 8 frames.
 
 `deps` are compared by value:
 
@@ -62,6 +62,8 @@ number in `deps` for it.
   any view; the second builds it to keep.
 - A part built and dropped before it was kept waits a frame longer next
   time. Rows that come and go every frame then run as plain code.
+- A built part hidden for up to 8 frames keeps its boxes. Rows a search
+  or a filter hides and shows again come back kept.
 - Its widgets answer the pointer, clicks, keys and Tab as in any view.
 - Kept, its boxes keep their places while its box and size stay the same.
 - What the part shows is what the same view built each frame shows. Tests
@@ -70,7 +72,8 @@ number in `deps` for it.
   kept. Its code runs every frame.
 - A part not shown for 120 frames is forgotten.
 - Its key is its box's id. In a loop, give each part `c.keyed(id)`, so a
-  part follows its item when items move.
+  part follows its item when items move. Without a key, a part is found
+  by its place, and shows another item's boxes when items move.
 
 ## Limits
 
@@ -88,14 +91,15 @@ milliseconds on Linux, an Intel Xeon at 2.10 GHz:
 
 | scene | built every frame | `ui.memo` | |
 |---|---:|---:|---:|
-| one row's look | 2.02 | 0.79 | 2.6× faster |
-| the rows move a page | 2.55 | 1.09 | 2.3× faster |
-| sorted, every row moves | 2.19 | 1.48 | 1.5× faster |
-| filtered, 2,000 rows go or come | 2.07 | 2.09 | the same |
-| searched, letter by letter | 2.03 | 2.43 | 1.2× slower |
+| one row's look | 2.13 | 0.88 | 2.4× faster |
+| the rows move a page | 2.72 | 1.04 | 2.6× faster |
+| sorted, every row moves | 2.33 | 1.58 | 1.5× faster |
+| filtered, 2,000 rows go or come | 2.28 | 1.31 | 1.7× faster |
+| searched, letter by letter | 2.08 | 0.98 | 2.1× faster |
 
 - A part that stays costs little. A part that changes costs a run and a
   lookup.
+- Rows a filter or a search hides come back kept, within 8 frames.
 - Where most rows change every frame, build them plainly or use
   [an island](retained.md).
 - The pixels are the same frame for frame (`--hash`).

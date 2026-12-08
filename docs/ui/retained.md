@@ -199,6 +199,8 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Rows out of view are not laid out or painted, as in an immediate view.
 - While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
 - While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.
+- When the island moved only up or down, a line that moved with it takes its glyphs from last frame. They are placed again as painting would place them, to the bit.
+- While its boxes stay or move with its box, what each box may paint (its ink) is kept, not found again each frame. A binding or handler that writes a box starts it anew.
 - While its boxes stay where they were, the island takes what it painted last frame. Only the boxes its bindings and handlers reached are painted again, in place. A box that paints more or fewer instances, or that was not painted, has the island painted whole.
 - An island not shown for a frame is let go of, with its bindings. It is built again when shown.
 - Text a binding returns must live while it shows: state's, or static.

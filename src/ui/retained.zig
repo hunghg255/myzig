@@ -344,6 +344,7 @@ pub fn restart(c: *Context, root: Node) void {
 /// Moves the boxes of an island built last frame to the start of the tree.
 fn relocate(c: *Context, isl: *Island) void {
     isl.paint.drop();
+    isl.paint.inks.stale = true;
     const from = isl.base;
     const d = from - 1;
     const items = c.nodes.items;

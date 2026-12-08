@@ -62,10 +62,13 @@ pub const State = struct {
     /// Frames painted from last frame's paint, and painted whole.
     patched: u64 = 0,
     recorded: u64 = 0,
+    /// Its boxes' inks, kept while they move with the island.
+    inks: @import("paint_ink.zig").Held = .{},
 
     /// Boxes `first` to `last` (from the island's first) may paint
     /// otherwise.
     pub fn touch(s: *State, gpa: std.mem.Allocator, first: u32, last: u32) void {
+        s.inks.stale = true;
         if (!s.ok) return;
         if (s.dirty.items.len >= 256) return s.drop();
         s.dirty.append(gpa, .{ first, last }) catch s.drop();
@@ -82,6 +85,7 @@ pub const State = struct {
         s.hits.deinit(gpa);
         s.recs.deinit(gpa);
         s.dirty.deinit(gpa);
+        s.inks.deinit(gpa);
         s.* = .{};
     }
 };

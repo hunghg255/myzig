@@ -45,7 +45,8 @@ func hcView(name string) func() {
 		return hcBoxes
 	case "text":
 		return hcText
-	case "scroll":
+	case "scroll", "kept_scroll":
+		// mygo's views are all retained: the same rows.
 		return hcScroll
 	case "layout":
 		return hcLayout

@@ -406,6 +406,9 @@ const Files = struct {
 | `rows` | `KeySet`: with `multiple`, the keys of the rows chosen |
 | `anchor` | `?u64`: the row Shift extends from |
 | `resized` | `Signal(u32)`: counts the widths a grip changed |
+| `cols` | `Signal(?[2]usize)`: with `cells`, the run of columns chosen |
+| `cell_menu`, `menu_cell` | the cells' menu, and the cell it is for (`MenuCell`: `key`, `col`) |
+| `menu_keeps_selection` | a right-click outside the choice keeps it, rather than choosing its row |
 
 `TableOptions` has `row_height`, `header_height`, `width`, `height` and
 `striped`, as `ui.table`'s options, and:
@@ -415,6 +418,10 @@ const Files = struct {
 | `multiple` | rows chosen as a set, as `ui.table`'s with a selection |
 | `drag_select` | a drag over the rows chooses them; it makes the table `multiple` |
 | `column_widths` | `?[]f32`: the columns' widths, the app's, as `ui.table`'s; 0 shares the room |
+| `sideways` | columns wider than the table scroll sideways inside it |
+| `frozen` | the first `frozen` columns (hidden ones count) stay as the others scroll; it makes the table `sideways` |
+| `cell_menu` | `?TableCellMenu`: a context menu over each cell |
+| `cells` | chooses blocks of cells as a spreadsheet does; it makes the table `multiple` and `drag_select` |
 
 - It looks as `ui.table` does, frame for frame: hover, the chosen row, stripes and the header's arrows.
 - A click chooses a row and focuses the table. The arrows, Page Up and Down, Home and End move the choice; the row is scrolled into view.
@@ -423,6 +430,7 @@ const Files = struct {
 - Sorted, the rows move; none is made again. Stripes follow the rows' places.
 - Only the rows in view have rows made, and 4 beyond each edge, as `ui.table` builds them. Scrolled, the rows that come into view are made and those that leave are let go of; the others stay.
 - The keys and the count reach every item, made or not.
+- A sortable column's `tooltip` shows over its header, as `ui.table`'s.
 - `columns` lives as long as the island. Call `state.deinit()` after the island's.
 
 ### Several rows
@@ -468,8 +476,53 @@ _ = ui.island.table(c, isl, File, &s.table, &columns, .{ .column_widths = &s.wid
 - The new width goes to the header and to that column's cell in each row made; they are measured again, and nothing is built again. Rows made later read the slice.
 - The table reads the slice when it is built: to set widths itself, the app builds the island again (`isl.drop()`).
 
-Not yet in an island: choosing cells, frozen columns, sideways
-scrolling, menus and header tooltips.
+### Sideways and frozen columns
+
+With `sideways`, the columns keep their widths and the table scrolls
+sideways; those that share the room get at least their `min_width`.
+With `frozen`, the first columns stay in view, as a spreadsheet's do.
+
+- The columns that scroll past the frozen ones are in a box of their own in each row, made once.
+- When the table's width or its sideways offset changes, the widths and offsets go to the header and the rows made. Nothing is built again.
+- A table too narrow to show any other column scrolls the frozen ones with the others, as `ui.table` does.
+- Right to left, the frozen columns stay on the right.
+
+### Cell menus
+
+`cell_menu` builds a menu for the cell right-clicked:
+
+```zig
+fn menu(ctx: *anyopaque, m: *ui.MenuPanel, key: u64, col: usize) void {
+    const s: *Files = @ptrCast(@alignCast(ctx));
+    if (m.item("Copy", .{})) s.copy(key, col);
+}
+
+_ = ui.island.table(c, isl, File, &s.table, &columns, .{ .cell_menu = .{ .ctx = s, .build = menu } }, s, items, key, cell);
+```
+
+- `ui.table`'s menu gets a row's place; the island's gets the item's key.
+- A right-click over a cell opens it at the pointer, unless what the cell holds takes the click. A frozen cell's menu wins over a cell scrolled under it.
+- A menu built without items does not open.
+- With `multiple`, a right-click outside the choice chooses its row (or cell) first, unless `menu_keeps_selection` is set.
+
+### Choosing cells
+
+With `cells`, the choice is the rows in `state.rows` times the run of
+columns in `state.cols`:
+
+| Action | |
+|---|---|
+| a click | chooses the cell |
+| Shift-click | extends the rows and the columns from the anchor |
+| Cmd-click (Ctrl off macOS) | adds the row, or takes it out; the columns stay |
+| Left and Right | move the column, skipping hidden ones; Shift extends the run |
+| Up, Down and the other keys | move the row; without Shift, one row and one column |
+| a drag | chooses the cells it passes over, and scrolls at the edges, sideways too |
+| Cmd+A | chooses every row and column |
+
+- A column with `row_header` chooses whole rows. A click on its header chooses every cell.
+- A column brought in by the keys comes out from under the frozen ones.
+- The cells chosen show in `theme.surface_hover`, not the rows. Each row paints its own cells when the choice changes.
 
 A frame, in milliseconds (`ui.table` / island, CPU renderer, ReleaseFast):
 

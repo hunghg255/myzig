@@ -31,7 +31,7 @@ fn fill() void {
 
 const columns = [_]ui.TableColumn{
     .{ .title = "Name", .sortable = true },
-    .{ .title = "Size", .width = 90, .alignment = .end, .sortable = true },
+    .{ .title = "Size", .tooltip = "In kilobytes", .width = 90, .alignment = .end, .sortable = true },
     .{ .title = "Kind", .width = 100 },
 };
 
@@ -545,4 +545,18 @@ test "an island's table resizes its columns as ui.table: the keys, a drag" {
         try p.frame();
     }
     try p.frame();
+}
+
+test "an island's table shows a header's tooltip as ui.table" {
+    var p: Pair = undefined;
+    try p.init();
+    defer p.deinit();
+    try p.frame();
+    try p.moveTo(p.at("Size"));
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| t.advance(1.5);
+    try p.same();
+    try std.testing.expect(p.a.hasText("In kilobytes"));
+    try p.moveTo(p.at("notes.txt"));
+    for (0..3) |_| try p.frame();
+    try std.testing.expect(!p.a.hasText("In kilobytes"));
 }

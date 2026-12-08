@@ -220,7 +220,20 @@ the same (`--hash`), and `zig build test` as before.
    `ui.table`'s grips (`retained_table_widths.zig`): a width is written
    to the header and to each row's cell, which are measured again, and a
    grip placed by the last frame's layout follows its header through
-   `watch`. Next: frozen columns in islands.
+   `watch`. Sideways scrolling and frozen columns
+   (`retained_table_side.zig`) make the box of the columns that scroll
+   in every row once, standing aside while the table is too narrow to
+   freeze; a passive handler on the box scrolling sideways writes widths
+   and offsets when its width or offset moves, and pins what it offsets
+   (`layout_cull.pinNew`), else a frozen cell far from its place is left
+   out. Cell menus (`retained_table_menu.zig`) are answered by a box
+   after the rows, after what the cells hold; blocks of cells
+   (`retained_table_cells.zig`) are the rows chosen times a run of
+   columns in a signal each row reads. A drag past an edge scrolls as
+   the build starts (`Table.window`), as `ui.table` scrolls before its
+   rows: a scroll in a handler would build the frame again, and step
+   the rows' hover twice. `ui.island.table` now has every option of
+   `ui.table`.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

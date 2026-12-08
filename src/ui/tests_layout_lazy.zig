@@ -62,3 +62,23 @@ test "rows out of view are left unmeasured, laid out and painted as if measured"
         for (b.ctx.nodes.items) |n| try std.testing.expect(!n.lazy);
     }
 }
+
+test "a focused text far out of view is laid out, and the rows around it" {
+    const gpa = std.testing.allocator;
+    var s: List = .{};
+    var t: ui.Tester = undefined;
+    try t.init(gpa, .init(&s, List.view), .{ .width = 240, .height = 200 });
+    defer t.deinit();
+    t.frame();
+    const id = for (t.ctx.nodes.items) |n| {
+        if (n.content == .text and std.mem.eql(u8, n.content.text.str, "Row 150")) break n.id;
+    } else return error.NoRow;
+    // Out of view: not laid out.
+    t.frame();
+    try std.testing.expect(t.ctx.rects.get(id) == null);
+    // Focused: laid out where it is.
+    t.ctx.focus = id;
+    t.frame();
+    const r = t.ctx.rects.get(id) orelse return error.NotLaidOut;
+    try std.testing.expect(r.y > 150 * 24);
+}

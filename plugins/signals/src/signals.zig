@@ -39,6 +39,7 @@ pub const flags = system.flags;
 pub const Signal = values.Signal;
 pub const Computed = values.Computed;
 pub const Effect = core.Effect;
+pub const Selector = @import("selector.zig").Selector;
 
 /// Where effects, scopes and links come from. Set it before the first
 /// signal is read or effect made.
@@ -120,4 +121,5 @@ pub fn deinit() void {
 test {
     _ = @import("tests.zig");
     _ = @import("tests_owned.zig");
+    _ = @import("tests_selector.zig");
 }

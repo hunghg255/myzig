@@ -29,11 +29,26 @@ const each_mod = @import("retained_each.zig");
 pub const Interaction = ev.Interaction;
 pub const EventOptions = ev.Options;
 
-/// What a Context keeps of its island between frames.
+/// What a Context keeps of its islands between frames. The first island
+/// shown (`island`) is painted and placed from what it kept; the others
+/// (`more`) are only not built again.
 pub const Slot = struct {
     island: ?*Island = null,
-    /// The island's boxes, kept after the root: indices 1 to `kept`.
+    /// The island's boxes, kept after the root: indices `lo` to
+    /// `lo + kept - 1`.
     kept: u32 = 0,
+    lo: u32 = 1,
+    /// The other islands, and where the boxes kept for all of them end.
+    more: std.ArrayList(*Island) = .empty,
+    end: u32 = 1,
+    /// Kept boxes of no island, taken out once they outnumber the others.
+    holes: u32 = 0,
+    /// Grids kept by islands: none spares layout a search per box.
+    grids: u32 = 0,
+    /// The island whose view runs now.
+    building: ?*Island = null,
+    /// The parts of immediate views kept (`memo.zig`), by their boxes' ids.
+    memos: @import("memo.zig").Map = .empty,
     /// The box holding the island this frame, else none.
     box: u32 = none,
     /// Kept boxes no binding resized are as last measured (`layout.zig`).
@@ -42,6 +57,16 @@ pub const Slot = struct {
     placed: bool = false,
     /// They moved with its box (`layout_shift.zig`).
     shifted: bool = false,
+
+    /// Whether box `i` is one the first island kept.
+    pub fn inKept(s: *const Slot, i: u32) bool {
+        return i -% s.lo < s.kept;
+    }
+
+    /// Whether box `i` is one an island kept.
+    pub fn inAny(s: *const Slot, i: u32) bool {
+        return i -% 1 < s.end - 1;
+    }
 };
 
 /// What a binding changes: how the box looks, or its size or place.
@@ -71,8 +96,15 @@ pub const Island = struct {
     first: u32 = none,
     last: u32 = none,
     count: u32 = 0,
-    /// The frame that last showed it.
+    /// The frame that last showed it, and its box in that frame.
     seen: u64 = 0,
+    box: u32 = none,
+    /// It holds a part of an immediate view (`memo.zig`): never the first
+    /// island. `once`: it opened an overlay, and is let go of next frame.
+    memo: bool = false,
+    once: bool = false,
+    /// Its place in `Slot.more`, if it is there.
+    at: ?u32 = null,
     /// Something inside it is laid out wherever it is (`layout_cull.zig`).
     pinned: bool = false,
     /// Its size may be kept: nothing inside it is laid out per frame.
@@ -104,6 +136,10 @@ pub const Island = struct {
     refs: std.ArrayList(*u32) = .empty,
     /// Boxes of rows let go of, not yet taken out.
     dead: u32 = 0,
+    /// Its grids (`grid.zig`), whose places the frame does not keep.
+    grids: std.ArrayList(KeptGrid) = .empty,
+
+    const KeptGrid = struct { id: u64, spec: @import("grid.zig").Spec };
 
     const Size = struct { avail: f32, scale: f32, measured: types.Size, base: types.Size, flexible: bool };
     /// Where its box was arranged, in what view, culling or not.
@@ -111,6 +147,31 @@ pub const Island = struct {
 
     pub fn init(gpa: std.mem.Allocator) Island {
         return .{ .arena = .init(gpa), .events = .{ .gpa = gpa } };
+    }
+
+    /// Whether box `index` is being made by the island's view, outside
+    /// its lists' rows.
+    pub fn building(isl: *const Island, index: u32) bool {
+        if (isl.built or index < isl.base) return false;
+        if (isl.cur_row != null) @panic("myzig: a retained list's rows hold no grids for now");
+        return true;
+    }
+
+    /// Keeps grid `id`, made by the island's view, in `arena` (its own).
+    pub fn keepGrid(isl: *Island, arena: std.mem.Allocator, id: u64, spec: @import("grid.zig").Spec) !void {
+        try isl.grids.append(arena, .{ .id = id, .spec = spec });
+        isl.c.?.island.grids += 1;
+    }
+
+    /// The grid box `index` is, if the island made it.
+    fn grid(isl: *const Island, c: *Context, index: u32) ?*const @import("grid.zig").Spec {
+        if (index < isl.base or index >= isl.base + isl.len) return null;
+        const n = &c.nodes.items[index];
+        for (isl.grids.items) |*g| if (g.id == n.id) {
+            if (n.child_count != g.spec.kept.len) return null;
+            return &g.spec;
+        };
+        return null;
     }
 
     pub fn deinit(isl: *Island) void {
@@ -216,7 +277,7 @@ pub const Island = struct {
 
     /// Lets go of the island's boxes and bindings: it is built again when
     /// next shown.
-    fn drop(isl: *Island) void {
+    pub fn drop(isl: *Island) void {
         // Rows first: their scopes may be the island's scope's.
         if (isl.lists) |l| l.deinit(isl);
         isl.eaches.deinit(isl.events.gpa);
@@ -227,15 +288,24 @@ pub const Island = struct {
         isl.refs.deinit(isl.events.gpa);
         isl.refs = .empty;
         isl.dead = 0;
+        if (isl.c) |c| c.island.grids -= @intCast(isl.grids.items.len);
+        isl.grids = .empty;
         isl.pending = false;
         if (isl.scope) |s| s.dispose();
         isl.scope = null;
         isl.events.deinit();
-        if (isl.c) |c| if (c.island.island == isl) {
-            c.island.island = null;
-        };
+        if (isl.c) |c| {
+            if (c.island.island == isl) c.island.island = null;
+            if (isl.at) |i| {
+                const more = &c.island.more;
+                _ = more.swapRemove(i);
+                if (i < more.items.len) more.items[i].at = i;
+                isl.at = null;
+            }
+        }
         _ = isl.arena.reset(.free_all);
         isl.built = false;
+        isl.once = false;
         isl.dirty = true;
         isl.size = null;
         isl.moved = true;
@@ -243,14 +313,27 @@ pub const Island = struct {
     }
 };
 
+/// The grid box `index` is, if an island made it.
+pub fn keptGrid(c: *Context, index: u32) ?*const @import("grid.zig").Spec {
+    if (c.island.island) |isl| if (isl.grid(c, index)) |g| return g;
+    for (c.island.more.items) |isl| if (isl.grid(c, index)) |g| return g;
+    return null;
+}
+
 /// A box of `style` holding `isl`: built by `view` the first time, kept
 /// after that.
 pub fn retained(c: *Context, isl: *Island, style: types.Style, state: anytype, comptime view: fn (@TypeOf(state), *Context, *Island) void) void {
-    if (c.island.island) |other| if (other != isl) @panic("myzig: one retained island per window for now");
     const box = c.open(style, null);
     defer c.end();
-    c.island.box = box;
+    // The first island shown is the one placed and painted from what it kept.
+    if (c.island.island == null and !isl.built and !isl.memo) c.island.island = isl;
+    if (c.island.island == isl) c.island.box = box else if (isl.at == null) {
+        isl.at = @intCast(c.island.more.items.len);
+        c.island.more.append(c.gpa, isl) catch @panic("OOM");
+    }
+    c.nodes.items[box].island = true;
     isl.seen = c.frame;
+    isl.box = box;
     if (!isl.built) {
         isl.lines = &@import("paint_keep.zig").fns;
         isl.painter = &@import("island_paint.zig").fns;
@@ -276,8 +359,9 @@ pub fn retained(c: *Context, isl: *Island, style: types.Style, state: anytype, c
 
 fn build(c: *Context, isl: *Island, box: u32, state: anytype, comptime view: fn (@TypeOf(state), *Context, *Island) void) void {
     isl.c = c;
-    c.island.island = isl;
     isl.base = box + 1;
+    c.island.building = isl;
+    defer c.island.building = null;
     const overlays = c.overlays.items.len;
     const Run = struct {
         s: @TypeOf(state),
@@ -297,7 +381,10 @@ fn build(c: *Context, isl: *Island, box: u32, state: anytype, comptime view: fn 
     isl.scope = signals.effectScopeWith(r, Run.run);
     std.mem.swap(std.heap.ArenaAllocator, &c.arena, &isl.arena);
     c.bytes = frame_bytes;
-    if (c.overlays.items.len != overlays) @panic("myzig: a retained island holds no overlays for now");
+    if (c.overlays.items.len != overlays) {
+        if (!isl.memo) @panic("myzig: a retained island holds no overlays for now");
+        isl.once = true;
+    }
     isl.len = @intCast(c.nodes.items.len - isl.base);
     const n = &c.nodes.items[box];
     isl.first = n.first_child -% isl.base;
@@ -313,51 +400,7 @@ fn build(c: *Context, isl: *Island, box: u32, state: anytype, comptime view: fn 
     isl.built = true;
 }
 
-/// Starts a frame's tree with `root`, after which the island's boxes are
-/// kept if the last frame (or this one, built again) showed it.
-pub fn restart(c: *Context, root: Node) void {
-    const slot = &c.island;
-    slot.box = none;
-    slot.reuse = false;
-    slot.placed = false;
-    slot.shifted = false;
-    var keep: u32 = 0;
-    if (slot.island) |isl| {
-        if (isl.built and isl.seen + 1 >= c.frame) {
-            if (isl.base != 1) relocate(c, isl);
-            c.nodes.shrinkRetainingCapacity(1 + isl.len);
-            isl.restarted = c.frame;
-            if (isl.pending) if (isl.lists) |l| l.flush(c, isl);
-            keep = isl.len;
-        } else isl.drop();
-    }
-    slot.kept = keep;
-    if (keep == 0) {
-        c.nodes.clearRetainingCapacity();
-        c.nodes.append(c.gpa, root) catch @panic("OOM");
-    } else {
-        c.nodes.shrinkRetainingCapacity(1 + keep);
-        c.nodes.items[0] = root;
-    }
-}
-
-/// Moves the boxes of an island built last frame to the start of the tree.
-fn relocate(c: *Context, isl: *Island) void {
-    isl.paint.drop();
-    isl.paint.inks.stale = true;
-    const from = isl.base;
-    const d = from - 1;
-    const items = c.nodes.items;
-    std.mem.copyForwards(Node, items[1 .. 1 + isl.len], items[from .. from + isl.len]);
-    for (items[1 .. 1 + isl.len]) |*n| {
-        // Those directly in the island's box are linked to it each frame.
-        n.parent = if (n.parent == none or n.parent < from) none else n.parent - d;
-        inline for (.{ "first_child", "last_child", "next" }) |f| {
-            if (@field(n, f) != none) @field(n, f) -= d;
-        }
-    }
-    isl.base = 1;
-}
+pub const restart = @import("retained_prefix.zig").restart;
 
 /// The island's size, as last measured, when nothing changed it.
 pub fn keptSize(c: *Context, index: u32, avail_w: f32) ?types.Size {
@@ -420,28 +463,32 @@ pub fn rects(c: *Context) void {
     c.rects.clearRetainingCapacity();
     const slot = &c.island;
     const nodes = c.nodes.items;
-    const kept: usize = slot.kept;
+    const prefix = @import("retained_prefix.zig");
     // Kept but not shown this frame: let go of at the next.
-    if (kept > 0 and slot.box == none) {
-        for (nodes[1 .. 1 + kept]) |*n| if (n.parent != none and n.parent > kept) {
-            n.parent = none;
-        };
+    if (slot.island) |isl| if (slot.kept > 0 and slot.box == none) prefix.unlink(nodes, isl);
+    for (slot.more.items) |isl| {
+        if (isl.seen != c.frame and isl.base < slot.end) prefix.unlink(nodes, isl);
     }
     var shown = false;
     var i: usize = 0;
     while (i < nodes.len) : (i += 1) {
+        // The kept boxes go with their islands.
         if (i == 1) {
-            i = 1 + kept;
+            i = slot.end;
             if (i >= nodes.len) break;
         }
         c.rects.put(c.gpa, nodes[i].id, nodes[i].rect) catch {};
         if (i == slot.box) shown = !nodes[i].culled;
-        if (nodes[i].culled) {
-            var j = i;
-            while (nodes[j].last_child != none and j != slot.box) j = nodes[j].last_child;
-            i = j;
-        }
+        if (nodes[i].culled) i = prefix.skip(nodes, @intCast(i));
     }
+    // The other islands' boxes, as the frame's.
+    for (slot.more.items) |isl| if (isl.seen == c.frame and isl.base < slot.end and prefix.laidOut(nodes, isl.box)) {
+        var k: usize = isl.base;
+        while (k < isl.base + isl.len) : (k += 1) {
+            c.rects.put(c.gpa, nodes[k].id, nodes[k].rect) catch {};
+            if (nodes[k].culled) k = prefix.skip(nodes, @intCast(k));
+        }
+    };
     if (!shown) return c.rects.dropIsland();
     // Where the last frame put them: their places are kept.
     if ((slot.placed or slot.shifted) and c.rects.island_kept) return;

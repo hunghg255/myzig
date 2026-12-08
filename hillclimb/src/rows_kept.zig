@@ -1,7 +1,6 @@
 //! rows.zig's table with its rows in a retained island (`ui.retained`):
-//! the rows are made once, a signal a row holds whether the pointer is
-//! over it (as mygo 1.0's selector does), and the page moves the island's
-//! box. The filter, the sort and the search are a keyed list
+//! the rows are made once, a selector tells each whether the pointer is
+//! over it (as mygo 1.0's does), and the page moves the island's box. The filter, the sort and the search are a keyed list
 //! (`Island.each`) over signals: rows stay, move, come and go by their
 //! ids. The pixels are rows.zig's, frame for frame (`--hash`).
 const std = @import("std");
@@ -15,9 +14,9 @@ pub const Action = enum { hover, filter, sort, search, page };
 pub const Kept = struct {
     isl: ui.Island,
     t: *const rows.Table,
-    hovered: [rows.count]Signal(bool) = @splat(.init(false)),
-    /// The row the pointer is over.
-    over: usize = 4,
+    /// The row the pointer is over, and whether it is each row.
+    over: Signal(u32) = .init(4),
+    hovered: ui.reactive.Selector(u32) = undefined,
     only_active: Signal(bool) = .init(false),
     sorted: Signal(bool) = .init(false),
     /// Of `rows.queries`.
@@ -28,25 +27,21 @@ pub const Kept = struct {
     pub fn init(gpa: std.mem.Allocator, t: *const rows.Table) !*Kept {
         const k = try gpa.create(Kept);
         k.* = .{ .isl = .init(gpa), .t = t };
-        k.hovered[k.over] = .init(true);
+        k.hovered = .init(&k.over);
         return k;
     }
 
     pub fn deinit(k: *Kept, gpa: std.mem.Allocator) void {
         k.isl.deinit();
+        k.hovered.deinit();
         gpa.destroy(k);
     }
 };
 
 pub fn view(k: *Kept, action: Action, frame: usize, c: *ui.Context) void {
     const flip = frame % 2 == 1;
-    const over: usize = if (action == .hover and flip) 5 else 4;
-    if (over != k.over) {
-        // Two bindings run: the row left, the row entered.
-        k.hovered[k.over].set(false);
-        k.hovered[over].set(true);
-        k.over = over;
-    }
+    // Two bindings run: the row left, the row entered.
+    k.over.set(if (action == .hover and flip) 5 else 4);
     const only_active = action == .filter and flip;
     const sorted = action == .sort and flip;
     const query = if (action == .search) frame % rows.queries.len else 0;
@@ -113,7 +108,7 @@ fn key(_: *Kept, i: u32) u64 {
 fn row(k: *Kept, c: *ui.Context, isl: *ui.Island, i: u32) void {
     const r = &k.t.rows[i];
     const row_box = c.open(.{ .width = .fill, .height = .{ .px = rows.row_h }, .padding = .xy(12, 0), .gap = 10, .align_items = .center, .direction = .row, .background = .white }, null);
-    isl.bind(row_box, .paint, &k.hovered[i], struct {
+    isl.bind(row_box, .paint, k.hovered.of(i), struct {
         fn f(h: *Signal(bool), n: *ui.Node) void {
             n.style.background = if (h.get()) ui.Color.hex(0xe8f0fe) else ui.Color.white;
         }

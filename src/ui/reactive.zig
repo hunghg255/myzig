@@ -7,6 +7,9 @@ const signals = @import("signals");
 pub const Signal = signals.Signal;
 pub const Computed = signals.Computed;
 pub const Effect = signals.Effect;
+/// Many readers asking whether a source equals their key; a change wakes
+/// only those whose answer changed.
+pub const Selector = signals.Selector;
 pub const effect = signals.effect;
 pub const effectWith = signals.effectWith;
 pub const effectScope = signals.effectScope;

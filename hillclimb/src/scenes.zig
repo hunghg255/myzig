@@ -36,6 +36,12 @@ pub const Scene = enum {
     kept_page,
     // scroll's rows in a retained island (scroll_kept.zig).
     kept_scroll,
+    // rows_*, each row kept by ui.memo while its item is the same.
+    memo_hover,
+    memo_filter,
+    memo_sort,
+    memo_search,
+    memo_page,
 
     /// Whether mygo's twin has the scene.
     pub fn inMygo(s: Scene) bool {
@@ -65,6 +71,11 @@ pub const State = struct {
             .layout => layoutScene(s, c),
             .caret, .spinner => page(s, c),
             .rows_hover => rowsScene(.hover, s, c),
+            .memo_hover => memoScene(.hover, s, c),
+            .memo_filter => memoScene(.filter, s, c),
+            .memo_sort => memoScene(.sort, s, c),
+            .memo_search => memoScene(.search, s, c),
+            .memo_page => memoScene(.page, s, c),
             .rows_filter => rowsScene(.filter, s, c),
             .rows_sort => rowsScene(.sort, s, c),
             .rows_search => rowsScene(.search, s, c),
@@ -93,7 +104,11 @@ fn tableOf() *rows_table.Table {
 }
 
 fn rowsScene(action: rows_table.Action, s: *State, c: *ui.Context) void {
-    rows_table.view(tableOf(), action, s.frame, c);
+    rows_table.view(tableOf(), action, s.frame, c, false);
+}
+
+fn memoScene(action: rows_table.Action, s: *State, c: *ui.Context) void {
+    rows_table.view(tableOf(), action, s.frame, c, true);
 }
 
 fn keptScene(action: rows_kept.Action, s: *State, c: *ui.Context) void {

@@ -78,6 +78,25 @@ var label = signals.Computed([]const u8).init(struct {
 - Muốn giữ lâu hơn thế thì sao chép nó.
 - View có thể hiện nó nguyên như vậy: native UI sao chép chữ vào bộ nhớ của frame.
 
+<a id="selectors"></a>
+
+## Selector
+
+```zig
+var hovered = signals.Signal(u32).init(4);
+var sel = signals.Selector(u32).init(&hovered);
+defer sel.deinit();
+
+_ = sel.is(5); // false; what reads it runs again only when row 5's answer changes
+hovered.set(5); // wakes the readers of 4 and 5, not the others
+```
+
+- `Selector(K).init(source)` nhận một `*Signal(K)` hoặc `*Computed(K)`. Nguồn phải sống lâu hơn nó.
+- `is(key)` cho biết nguồn có bằng `key` không. Thứ đọc nó chỉ phụ thuộc vào câu trả lời đó.
+- `of(key)` trả về `*Signal(bool)` đứng sau `is(key)`, dùng cho binding nhận signal. Nó sống bằng selector.
+- `deinit()` ngừng theo dõi nguồn và giải phóng signal của các key.
+- Đây là `createSelector` của Solid và `Selector` của mygo. Lựa chọn trong danh sách dời từ dòng 4 sang dòng 5 thì chạy hai dòng, không phải tất cả.
+
 <a id="effects-and-scopes"></a>
 
 ## Effect và scope

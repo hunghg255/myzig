@@ -35,7 +35,7 @@ pub fn passes(c: *Context, index: u32) bool {
 }
 
 fn inIsland(c: *const Context, index: u32) bool {
-    return index == c.island.box or index -% 1 < c.island.kept;
+    return index == c.island.box or c.island.inKept(index);
 }
 
 /// Measures child `index` of a box whose children may be free.

@@ -73,6 +73,8 @@ still removes a small batch.
 - Start with an immediate view. It is the simplest, and it is fast enough
   for most windows.
 - Reach for `ui.list` when a list is long. It builds only the rows in view.
+- Reach for [`ui.memo`](memo.md) when rows or cards change one at a
+  time. It keeps a part of the view while its deps stay, with no new code.
 - Reach for an island when every row must exist at once and each frame
   changes few of them. A hover over 3,000 rows is the example.
 - Both can share a window: an immediate toolbar setting signals that an
@@ -208,6 +210,8 @@ The scenes:
   filtered, sorted, searched or paged.
 - **kept_…** (`kept_*`): the same rows in a retained island, as mygo keeps them.
   **kept_scroll** is scroll's column in an island.
+- **memo_…** (`memo_*`): the rows built every frame, each in a
+  [`ui.memo`](memo.md). Its [cost](memo.md#cost) is on its page.
 
 ## Results
 

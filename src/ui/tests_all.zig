@@ -64,6 +64,9 @@ test {
     _ = @import("tests_retained_controls.zig");
     _ = @import("tests_retained_select.zig");
     _ = @import("tests_retained_overlays.zig");
+    _ = @import("tests_retained_wrap.zig");
+    _ = @import("tests_retained_many.zig");
+    _ = @import("tests_memo.zig");
     _ = @import("textdoc.zig");
     _ = @import("textarea.zig");
     _ = @import("editor/regex.zig");

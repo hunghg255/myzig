@@ -83,7 +83,9 @@ pub fn contains(name: []const u8, q: []const u8) bool {
     return false;
 }
 
-pub fn view(t: *const Table, action: Action, frame: usize, c: *ui.Context) void {
+/// The rows built every frame; with `memo`, each row's boxes kept by
+/// `ui.memo` while its item is the same (its look is the frame's).
+pub fn view(t: *const Table, action: Action, frame: usize, c: *ui.Context, memo: bool) void {
     const flip = frame % 2 == 1;
     const hovered: usize = if (action == .hover and flip) 5 else 4;
     const only_active = action == .filter and flip;
@@ -118,8 +120,25 @@ pub fn view(t: *const Table, action: Action, frame: usize, c: *ui.Context) void 
         if (!contains(r.name, query)) continue;
         // 11 elements: the row, a check box, five texts, a badge and its
         // text, a button and its text.
-        ui.row(c, .{ .width = .fill, .height = .{ .px = row_h }, .padding = .xy(12, 0), .gap = 10, .align_items = .center, .background = if (i == hovered) ui.Color.hex(0xe8f0fe) else ui.Color.white });
-        defer ui.end(c);
+        const style: ui.Style = .{ .direction = .row, .width = .fill, .height = .{ .px = row_h }, .padding = .xy(12, 0), .gap = 10, .align_items = .center, .background = if (i == hovered) ui.Color.hex(0xe8f0fe) else ui.Color.white };
+        const row: Line = .{ .r = r };
+        if (memo) {
+            c.keyed(@as(u64, i));
+            ui.memo(c, style, .{}, row, Line.view);
+        } else {
+            _ = c.open(style, null);
+            defer c.end();
+            row.view(c);
+        }
+    }
+}
+
+/// What a row holds.
+const Line = struct {
+    r: *const Row,
+
+    fn view(x: Line, c: *ui.Context) void {
+        const r = x.r;
         _ = c.leaf(.{ .width = .{ .px = 14 }, .height = .{ .px = 14 }, .radius = 3, .background = .hex(0xd0d0d6) }, .none, null);
         ui.textf(c, .{ .size = 12 }, "#{d}", .{r.id});
         ui.text(c, r.name, .{ .size = 13 });
@@ -133,7 +152,7 @@ pub fn view(t: *const Table, action: Action, frame: usize, c: *ui.Context) void 
         ui.text(c, "Open", .{ .size = 12 });
         ui.end(c);
     }
-}
+};
 
 test "the table: 3,000 rows, a third active, sorted by amount" {
     const t = try Table.init(std.testing.allocator);

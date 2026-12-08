@@ -28,7 +28,7 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     c.frame_in = null;
     ts.setFamilies(theme.font, theme.mono_font);
     // A retained island's lines are not used by measuring them again.
-    ts.layouts.held = c.island.kept;
+    ts.layouts.held = c.island.end - 1;
     ts.beginFrame();
 
     const t0 = now();

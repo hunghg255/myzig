@@ -82,4 +82,6 @@ pub const Node = struct {
     /// Measured without the boxes inside it, which are measured once it
     /// is arranged (`layout_lazy.zig`).
     lazy: bool = false,
+    /// Holds a retained island's boxes, which lie before it (`retained.zig`).
+    island: bool = false,
 };

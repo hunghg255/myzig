@@ -50,7 +50,7 @@ pub fn measureIn(c: *Context, index: u32, avail_w: f32, free: bool) types.Size {
     const n = c.node(index);
     if (c.layout_pass != 0 and n.pass == c.layout_pass and n.measured_at == avail_w and !c.layout_cache.off) return n.measured;
     // A kept box no binding resized, at the width it was measured at.
-    if (index -% 1 < c.island.kept and c.island.reuse and !n.stale and n.measured_at == avail_w) return n.measured;
+    if (c.island.inKept(index) and c.island.reuse and !n.stale and n.measured_at == avail_w) return n.measured;
     // A retained island no binding resized: as it was (`retained.zig`).
     const island = index == c.island.box;
     const size = (if (island) retained.keptSize(c, index, avail_w) else null) orelse compute(c, index, avail_w, free);

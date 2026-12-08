@@ -216,6 +216,9 @@ pub const Context = struct {
 
     pub fn deinit(c: *Context) void {
         if (c.island.island) |isl| isl.c = null;
+        @import("memo.zig").deinit(c);
+        for (c.island.more.items) |isl| isl.c = null;
+        c.island.more.deinit(c.gpa);
         c.arena.deinit();
         c.nodes.deinit(c.gpa);
         c.stack.deinit(c.gpa);

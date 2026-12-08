@@ -176,6 +176,14 @@ Một ô nhập chữ dựng từ các primitive nhập chữ của myzig, hỗ 
 
 Kéo và chụm hai ngón, được xử lý trước box scroll bao quanh. [Source](../../examples/gestures/main.zig)
 
+<a id="invoices"></a>
+
+### Hóa đơn
+
+![Bảng 2.000 hóa đơn sắp theo số tiền, chỉ hóa đơn chưa trả.](../images/showcase/retained.jpg)
+
+2.000 dòng trong một retained island, tạo một lần và thay đổi qua signal. [Source](../../examples/retained/main.zig)
+
 <a id="counter"></a>
 
 ### Counter

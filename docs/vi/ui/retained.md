@@ -372,6 +372,80 @@ const Table = struct {
 
 Đây là `Selector` của [plugin signals](../plugins/signals.md), theo `createSelector` của Solid và `Selector` của mygo.
 
+<a id="tables"></a>
+
+## Bảng
+
+`ui.island.table` là [`ui.table`](lists.md#tables) trong island. Header và
+các dòng được tạo một lần. Các dòng là một danh sách theo key trên item của app.
+
+```zig
+const Files = struct {
+    isl: ui.Island,
+    table: ui.island.TableState = .{},
+    files: []const File,
+    sorted: []File,
+
+    fn island(s: *Files, c: *ui.Context, isl: *ui.Island) void {
+        _ = ui.island.table(c, isl, File, &s.table, &columns, .{}, s, items, key, cell);
+    }
+
+    fn items(s: *Files) []const File {
+        // Đọc thứ tự sắp xếp: click vào header thì các dòng được sắp lại.
+        @memcpy(s.sorted, s.files);
+        if (s.table.sort.get()) |by| sortFiles(s.sorted, by);
+        return s.sorted;
+    }
+
+    fn key(_: *Files, f: File) u64 {
+        return f.id;
+    }
+
+    fn cell(_: *Files, c: *ui.Context, _: *ui.Island, f: File, col: usize) void {
+        switch (col) {
+            0 => ui.text(c, f.name, .{}),
+            else => ui.textf(c, .{}, "{d} KB", .{f.size}),
+        }
+    }
+};
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.table(c, isl, T, state, columns, opts, ctx, items, key, cell)` | header cho `columns` và một dòng cho mỗi item; trả về box của bảng |
+
+| Field của `TableState` | |
+|---|---|
+| `selected` | `Signal(?u64)`: key của dòng được chọn |
+| `sort` | `Signal(?Sort)`: header của cột sắp xếp được sẽ đặt nó; `items` đọc nó |
+| `submitted` | `Signal(u32)`: đếm số lần Enter và double click vào một dòng |
+
+`TableOptions` có `row_height`, `header_height`, `width`, `height` và
+`striped`, như option của `ui.table`.
+
+- Bảng trông giống `ui.table` từng frame: hover, dòng được chọn, sọc và mũi tên ở header.
+- Click chọn một dòng và focus vào bảng. Phím mũi tên, Page Up và Page Down, Home và End dời lựa chọn; dòng đó được cuộn vào vùng nhìn.
+- Lựa chọn là một key, nên nó đi theo dòng của nó khi các dòng được sắp xếp hay lọc.
+- Một selector cho mỗi dòng biết nó có được chọn không: chọn dòng mới thì chỉ hai dòng được vẽ lại.
+- Khi sắp xếp, các dòng dời chỗ; không dòng nào được tạo lại. Sọc đi theo vị trí của dòng.
+- Mọi dòng đều được giữ. Dòng ngoài vùng nhìn không được layout hay vẽ.
+- `columns` phải sống lâu bằng island. Gọi `state.deinit()` sau khi island deinit.
+
+Chưa có trong island: chọn nhiều dòng hoặc nhiều ô, kéo chọn, độ rộng
+cột, cột cố định, cuộn ngang, menu và tooltip ở header.
+
+Thời gian một frame, tính bằng mili giây (`ui.table` / island, renderer CPU, ReleaseFast):
+
+| số dòng | hover | một phím | sắp xếp | cuộn chuột |
+|---:|---:|---:|---:|---:|
+| 200 | 0.10 / 0.04 | 0.11 / 0.03 | 0.25 / 0.15 | 0.10 / 0.10 |
+| 2,000 | 0.11 / 0.07 | 0.08 / 0.05 | 0.53 / 1.24 | 0.08 / 0.36 |
+| 20,000 | 0.11 / 2.5 | 0.12 / 1.5 | 4.8 / 32 | 0.10 / 10 |
+
+`ui.table` chỉ dựng các dòng trong vùng nhìn. Island giữ mọi dòng, nên
+cuộn hay sắp xếp chạm tới tất cả. Tới vài nghìn dòng, bảng trong island
+tốn ít hơn; với hàng chục nghìn dòng, hãy dùng `ui.table`.
+
 <a id="several-islands"></a>
 
 ## Nhiều island
@@ -397,7 +471,8 @@ Một cửa sổ có thể có nhiều island, ví dụ một danh sách và m�
 - Khi các box của island không dời chỗ, vị trí của chúng trong `Context.rects` cũng được giữ. Frame không ghi lại chúng.
 - Khi các box của island không dời chỗ, một dòng chữ vẽ lại đúng những gì nó vẽ ở frame trước nếu không có gì quyết định nét vẽ của nó thay đổi. Chữ, style, màu, vị trí, vùng cắt, độ mờ, tỉ lệ và font đều được so sánh.
 - Khi island chỉ dời lên hoặc xuống, một dòng chữ dời theo nó lấy lại glyph của frame trước. Chúng được đặt lại đúng như lúc vẽ, không lệch một bit.
-- Khi các box giữ chỗ hoặc dời theo box island, vùng mỗi box có thể vẽ (ink) được giữ lại, không phải tính lại mỗi frame. Binding hay handler nào ghi vào một box thì vùng đó được tính lại từ đầu.
+- Box cuộn bên trong island giữ vị trí của island khi offset của nó không đổi. Khi nó cuộn, island được sắp xếp lại.
+- Khi các box giữ chỗ hoặc dời theo box island, vùng mỗi box có thể vẽ (ink) được giữ lại, không phải tính lại mỗi frame. Binding hay handler nào ghi vào một box thì ink của box đó và của các box chứa nó được tính lại.
 - Khi các box của island không dời chỗ, island lấy lại những gì nó vẽ ở frame trước. Chỉ các box mà binding và handler chạm tới được vẽ lại, tại chỗ. Box vẽ nhiều hoặc ít instance hơn, hoặc box trước đó chưa được vẽ, khiến cả island được vẽ lại.
 - Island không hiện trong một frame thì bị bỏ, cùng các binding. Nó được dựng lại khi hiện.
 - Chữ mà binding trả về phải sống trong lúc hiện: của state, hoặc tĩnh.
@@ -409,7 +484,7 @@ Một cửa sổ có thể có nhiều island, ví dụ một danh sách và m�
 
 Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
-- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider, select, menu button và popover: chưa có widget khác.
+- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider, select, menu button, popover và bảng: chưa có widget khác.
 - Chữ xuống dòng và grid được giữ. Grid trong dòng của danh sách thì không.
 - Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
 - Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.

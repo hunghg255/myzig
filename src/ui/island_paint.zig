@@ -68,7 +68,7 @@ pub const State = struct {
     /// Boxes `first` to `last` (from the island's first) may paint
     /// otherwise.
     pub fn touch(s: *State, gpa: std.mem.Allocator, first: u32, last: u32) void {
-        s.inks.stale = true;
+        s.inks.touch(gpa, first, last);
         if (!s.ok) return;
         if (s.dirty.items.len >= 256) return s.drop();
         s.dirty.append(gpa, .{ first, last }) catch s.drop();

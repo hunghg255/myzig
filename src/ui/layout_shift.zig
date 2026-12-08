@@ -97,11 +97,13 @@ fn children(c: *Context, index: u32, dx: f32, dy: f32) void {
         if (cn.style.absolute) {
             move(c, ch, r, dx, dy);
         } else if (!cn.pinned and cull.on(c) and cull.outside(r, c.layout_view)) {
+            if (!cn.culled) c.island.island.?.paint.inks.forget(c.nodes.items, ch);
             if (!cn.culled and keep) unplace(c, c.nodes.items, ch);
             cn.rect = r;
             cn.culled = true;
         } else if (cn.culled) {
             layout.arrangeBox(c, ch, r);
+            c.island.island.?.paint.inks.forget(c.nodes.items, ch);
             // Arranged anew: its places, if they are on the grid (else
             // all are put again, `retained.rects`).
             if (keep) {
@@ -121,6 +123,7 @@ fn move(c: *Context, index: u32, r: types.Rect, dx: f32, dy: f32) void {
     if (n.content == .none and grid.lookup(c, index) != null) {
         c.island.island.?.reach = null;
         c.rects.island_kept = false;
+        c.island.island.?.paint.inks.forget(c.nodes.items, index);
         return layout.arrangeBox(c, index, r);
     }
     n.rect.x += dx;

@@ -31,10 +31,19 @@ const Entry = struct {
     seen: Key,
     str: std.ArrayList(u8) = .empty,
     out: std.ArrayList(gpu.Instance) = .empty,
+    /// How `paint.textRun` placed `out` up and down: the three terms of
+    /// its baseline, its line's height, and each glyph's two (its offset
+    /// and its picture's). A line moved up or down is placed anew from
+    /// them, as `textRun` would place it, to the bit.
+    ys: std.ArrayList(f32) = .empty,
+    parts: [3]f32 = undefined,
+    lh: f32 = 0,
+    shaped: bool = false,
 
     fn deinit(e: *Entry, gpa: std.mem.Allocator) void {
         e.str.deinit(gpa);
         e.out.deinit(gpa);
+        e.ys.deinit(gpa);
     }
 };
 
@@ -87,6 +96,39 @@ fn keyOf(c: *Context, t: *const Text, x: f32, y: f32, clip4: [4]f32, opacity: f3
     };
 }
 
+/// What `paint.textRun` records of the line being kept, while it draws
+/// it (null otherwise).
+pub var rec: ?*Rec = null;
+
+pub const Rec = struct {
+    e: *Entry,
+    gpa: std.mem.Allocator,
+
+    /// The line, shaped and placed: its baseline's terms and height.
+    pub fn line(r: *Rec, parts: [3]f32, lh: f32) void {
+        r.e.parts = parts;
+        r.e.lh = lh;
+        r.e.shaped = true;
+    }
+
+    /// A glyph, placed at its baseline less `gy`, plus `sy`.
+    pub fn glyph(r: *Rec, gy: f32, sy: f32) void {
+        r.e.ys.appendSlice(r.gpa, &.{ gy, sy }) catch {
+            r.e.shaped = false;
+        };
+    }
+};
+
+/// Whether `a` and `b` differ at most up and down: the place, and the
+/// clip's top and bottom.
+fn vertical(a: Key, b: Key) bool {
+    var v = a;
+    v.y = b.y;
+    v.clip[1] = b.clip[1];
+    v.clip[3] = b.clip[3];
+    return std.meta.eql(v, b);
+}
+
 /// A line being painted: its entry, and what it is painted from now.
 pub const Line = struct {
     e: *Entry,
@@ -99,7 +141,32 @@ pub const Line = struct {
         if (!std.meta.eql(key, l.key) or !std.mem.eql(u8, l.e.str.items, t.str)) return null;
         return l.e.out.items;
     }
+
+    /// Whether it paints as it did last frame but moved up or down.
+    fn moved(l: Line, t: *const Text) bool {
+        const key = l.e.key orelse return false;
+        return l.e.shaped and l.e.ys.items.len == 2 * l.e.out.items.len and vertical(key, l.key) and std.mem.eql(u8, l.e.str.items, t.str);
+    }
 };
+
+/// Places line `l`'s instances where it lies now, as `textRun` would.
+fn shift(c: *Context, l: Line, out: *std.ArrayList(gpu.Instance)) void {
+    const e = l.e;
+    const k = l.key;
+    e.seen = k;
+    // Out of its clip, up or down: it paints nothing (`textRun`).
+    if (k.y > k.clip[3] or k.y + e.lh < k.clip[1]) {
+        e.key = null;
+        return;
+    }
+    const baseline = @round((((k.y + e.parts[0]) + e.parts[1]) + e.parts[2]) * k.scale) / k.scale;
+    for (e.out.items, 0..) |*inst, i| {
+        inst.rect[1] = baseline - e.ys.items[2 * i] + e.ys.items[2 * i + 1];
+        inst.clip = k.clip;
+    }
+    e.key = k;
+    out.appendSlice(c.gpa, e.out.items) catch {};
+}
 
 /// The line box `index` paints with `t` at (x, y).
 fn line(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const Text, x: f32, y: f32, clip4: [4]f32, opacity: f32) ?Line {
@@ -114,7 +181,8 @@ fn line(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const Te
 /// too.
 fn keep(gpa: std.mem.Allocator, k: *Texts, index: u32, l: Line, t: *const Text, out: []const gpu.Instance) void {
     const e = l.e;
-    const stays = !l.new and std.meta.eql(e.seen, l.key);
+    // Painted there last frame too, or moved only up or down since.
+    const stays = !l.new and (std.meta.eql(e.seen, l.key) or (e.shaped and vertical(e.seen, l.key)));
     e.seen = l.key;
     e.key = null;
     if (!stays) return;
@@ -136,8 +204,14 @@ fn paint(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const T
         out.appendSlice(c.gpa, made) catch {};
         return;
     }
+    if (l.moved(t)) return shift(c, l, out);
     const first = out.items.len;
+    l.e.ys.clearRetainingCapacity();
+    l.e.shaped = false;
+    var r: Rec = .{ .e = l.e, .gpa = gpa };
+    rec = &r;
     draw.run(draw.ctx);
+    rec = null;
     keep(gpa, k, index, l, t, out.items[first..]);
 }
 

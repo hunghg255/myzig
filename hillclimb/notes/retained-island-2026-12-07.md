@@ -349,3 +349,37 @@ Pixels are unchanged in all 18 scenes, with and without `--whole`.
 - Tried and dropped: integers printed by a compile-time unrolled path
   (0.6%, and code in every `textf`); `row`/`column` setting the
   direction on the node rather than a copy of the style (slower).
+
+## Comparing like with like: kept_scroll
+
+mygo's twin of every scene is retained: it builds its tree once. The
+rows_* scenes and scroll run myzig's view again every frame, so they
+compare immediate mode with retained. Running the view alone (3,000
+rows of style literals and calls) costs more than mygo's whole
+rows_hover frame. kept_* scenes run the same rows in a retained island.
+
+- kept_scroll (`scroll_kept.zig`): scroll's 1,000 rows in an island
+  moved by its offset. Its pixels are scroll's (`--hash`). mygo runs
+  its scroll twin for it.
+- First run: kept_scroll 0.078 ms, mygo 0.111 ms.
+
+What a frame cost, per frame (instructions):
+
+| change | kept_scroll |
+|---|---:|
+| before | 551 K |
+| inks kept while the island moves with its box (`paint_ink.Held`) | 479 K |
+| moved lines take last frame's glyphs, placed anew (`paint_keep.zig`) | 353 K |
+
+- An island's box inks are kept relative to its box; layout_shift
+  forgets those of rows it lays out or leaves out, and a binding's
+  touch starts them anew.
+- A line kept while moving up or down records how `textRun` placed it
+  (its baseline's three terms, each glyph's two). Placed again from
+  them, it lands as `textRun` would put it, to the bit.
+- Lines moving up or down are now kept: kept_page, whose page jumps a
+  screen a frame, keeps lines it never uses (+19 M over 60 frames),
+  still below where it was before this session's work.
+- Timed: kept_scroll 0.058 ms, mygo 0.101 ms (1.76×).
+
+Pixels are unchanged in all scenes, with and without `--whole`.

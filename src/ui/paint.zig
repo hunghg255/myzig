@@ -237,8 +237,8 @@ fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.
         }
     } else {
         // A retained island's line, as it was: what it painted then
-        // (while its boxes stay where they were).
-        if (c.island.placed and index >= 1 and index <= c.island.kept and keep_mod.keeps(t, sel != null)) if (c.island.island) |isl| if (isl.lines) |fns| {
+        // (while its boxes stay where they were, or moved with its box).
+        if ((c.island.placed or c.island.shifted) and index >= 1 and index <= c.island.kept and keep_mod.keeps(t, sel != null)) if (c.island.island) |isl| if (isl.lines) |fns| {
             const D = struct {
                 c: *Context,
                 out: *std.ArrayList(metal.Instance),
@@ -288,7 +288,10 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
     if (lay.glyphs.len == 0 or x + lay.width < clip4[0]) return;
     const scale = c.scale;
     // The line's extra height (its leading) goes half above, half below.
-    const baseline = snap(y + (lh - f.lineHeight()) / 2 + f.leading / 2 + f.ascent, scale);
+    const parts: [3]f32 = .{ (lh - f.lineHeight()) / 2, f.leading / 2, f.ascent };
+    const baseline = snap(y + parts[0] + parts[1] + parts[2], scale);
+    const kept = keep_mod.rec;
+    if (kept) |r| r.line(parts, lh);
     const base = metal.color4(t.color.alpha(opacity));
     if (sel) |s| @import("selection.zig").line(c, out, s.id, s.index, t.str, start, end, lay, x, y, lh, s.x0, s.x1, clip4);
     if (t.spans.len > 0) decorations(c, out, t, lay, start, end, x, baseline, f, clip4, opacity);
@@ -312,6 +315,7 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
                 color = metal.color4(sc.alpha(opacity));
             };
         }
+        if (kept) |r| r.glyph(g.y, sp.y);
         push(c, out, .{
             .rect = .{ px / scale + sp.x, baseline - g.y + sp.y, sp.w, sp.h },
             .color = color,

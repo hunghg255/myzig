@@ -305,10 +305,12 @@ test "grid view: as many columns as fit, a screenful built, the arrows move both
     const p0 = t.findText("Photo 0").?;
     const p1 = t.findText("Photo 1").?;
     const p4 = t.findText("Photo 4").?;
+    // Labels are centered in their cells, and figures differ in width in
+    // proportional fonts: their centers are where the cells are.
     try testing.expectApproxEqAbs(p0.y, p1.y, 0.5);
-    try testing.expectApproxEqAbs(p0.x, p4.x, 0.5);
+    try testing.expectApproxEqAbs(center(p0), center(p4), 0.5);
     try testing.expectApproxEqAbs(@as(f32, 90), p4.y - p0.y, 0.5);
-    try testing.expectApproxEqAbs(@as(f32, 117.5), p1.x - p0.x, 0.5);
+    try testing.expectApproxEqAbs(@as(f32, 117.5), center(p1) - center(p0), 0.5);
     try testing.expect(t.ctx.nodes.items.len < 200);
 
     try t.clickText("Photo 5");
@@ -344,6 +346,11 @@ test "grid view: a last row short of items keeps its columns' widths" {
     try t.init(testing.allocator, .init(&s, Photos.view), .{ .width = 480, .height = 300 });
     defer t.deinit();
     t.frame();
-    try testing.expectApproxEqAbs(t.findText("Photo 0").?.x, t.findText("Photo 4").?.x, 0.5);
-    try testing.expectApproxEqAbs(t.findText("Photo 1").?.x, t.findText("Photo 5").?.x, 0.5);
+    try testing.expectApproxEqAbs(center(t.findText("Photo 0").?), center(t.findText("Photo 4").?), 0.5);
+    try testing.expectApproxEqAbs(center(t.findText("Photo 1").?), center(t.findText("Photo 5").?), 0.5);
+}
+
+/// The middle of a label across: where a centered label's cell is.
+fn center(r: ui.Rect) f32 {
+    return r.x + r.w / 2;
 }

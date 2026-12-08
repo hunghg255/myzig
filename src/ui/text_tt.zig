@@ -447,7 +447,7 @@ pub const TextSystem = struct {
             const l = (ts.engineLine(e, &ts.short_sink, s, &pieces, false) catch return .{}) orelse return .{};
             defer l.free(ts.gpa);
             var out: simple.Short = .{ .n = l.glyphs.len, .width = l.width };
-            if (l.glyphs.len == 0 or l.glyphs.len > 2) return out;
+            if (l.glyphs.len == 0 or l.glyphs.len > 3) return out;
             out.font = l.glyphs[0].font;
             for (l.glyphs, 0..) |g, i| {
                 out.glyphs[i] = g.glyph;

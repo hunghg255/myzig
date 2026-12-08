@@ -211,13 +211,14 @@ test "simple text takes the fast path once its characters are learned" {
     var ts = nativeSystem() orelse return error.SkipZigTest;
     defer ts.deinit();
     var buf: [48]u8 = undefined;
-    // Learned: every digit after a space and before one, every pair of digits.
+    // Learned: every digit after a space and before a comma, every pair of
+    // digits. (A dash beside figures may be another glyph: Inter raises it.)
     for (0..10) |i| for (0..10) |j| {
-        _ = ts.layout(std.fmt.bufPrint(&buf, "Row {d}{d} — a line", .{ i, j }) catch unreachable, style);
+        _ = ts.layout(std.fmt.bufPrint(&buf, "Row {d}{d}, a line", .{ i, j }) catch unreachable, style);
     };
     const before = ts.engine_lines;
     for (0..50) |i| {
-        const l = ts.layout(std.fmt.bufPrint(&buf, "Row {d} — a line", .{100 + i * 7919}) catch unreachable, style);
+        const l = ts.layout(std.fmt.bufPrint(&buf, "Row {d}, a line", .{100 + i * 7919}) catch unreachable, style);
         try t.expect(l.glyphs.len > 10);
     }
     try t.expectEqual(before, ts.engine_lines);

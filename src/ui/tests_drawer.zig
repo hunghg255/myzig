@@ -216,7 +216,8 @@ test "drawers at the other sides; the presence follows how far it is from open" 
     const title = t.findText("Move goal").?;
     try testing.expect(title.x > 600 - 384 and title.x < 600 - 384 + 40);
     // Dragged right, toward its edge: it closes.
-    press(&t, title.x + 4, title.y + 60);
+    // Beside the title, where nothing takes the press.
+    press(&t, title.x + title.w + 40, title.y + 4);
     slide(&t, 200, 0, 0.8);
     letGo(&t);
     try testing.expect(!s.drawer.open);

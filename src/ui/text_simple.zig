@@ -12,15 +12,15 @@ const std = @import("std");
 const runs = @import("text_runs.zig");
 const utf8 = @import("utf8.zig");
 
-/// What the engine makes of one or two characters.
+/// What the engine makes of one to three characters.
 pub const Short = struct {
     n: usize = 0,
     /// The run font of the first glyph, as text systems number them.
     font: u16 = 0xffff,
     /// Every glyph is in that font.
     one_font: bool = true,
-    glyphs: [2]u16 = .{ 0, 0 },
-    x: [2]f32 = .{ 0, 0 },
+    glyphs: [3]u16 = .{ 0, 0, 0 },
+    x: [3]f32 = .{ 0, 0, 0 },
     width: f32 = 0,
 };
 
@@ -34,6 +34,30 @@ pub fn simple(cp: u21) bool {
         (cp >= 0x2030 and cp <= 0x205e) or
         (cp >= 0x20a0 and cp <= 0x20c0) or
         (cp >= 0x2100 and cp < 0x2150);
+}
+
+/// Punctuation and symbols: a font may draw them otherwise beside capitals
+/// or figures (Inter's raised dashes, "42 \u{2014} a").
+fn symbol(cp: u21) bool {
+    if (cp < 0x80) return !std.ascii.isAlphanumeric(@intCast(cp)) and cp != ' ';
+    return (cp >= 0xa0 and cp < 0xc0) or cp >= 0x2010;
+}
+
+/// Whether `ch`, the bytes of one character, keeps `glyph` a space away
+/// from a capital and from a figure, before and after: the contexts the
+/// pairs a line is checked by do not reach.
+fn alike(shaper: anytype, ch: []const u8, glyph: u16) bool {
+    for ([_][]const u8{ "H", "0" }) |other| for ([_]bool{ false, true }) |after| {
+        var buf: [8]u8 = undefined;
+        const s = if (after)
+            std.fmt.bufPrint(&buf, "{s} {s}", .{ other, ch }) catch return false
+        else
+            std.fmt.bufPrint(&buf, "{s} {s}", .{ ch, other }) catch return false;
+        const r = shaper.short(s);
+        if (r.n != 3 or !r.one_font) return false;
+        if (r.glyphs[if (after) 2 else 0] != glyph) return false;
+    };
+    return true;
 }
 
 const Char = struct { glyph: u16 = 0, advance: f32 = 0, ok: bool = false };
@@ -59,7 +83,8 @@ pub const Table = struct {
         const n = std.unicode.utf8Encode(cp, &buf) catch return .{};
         const s = shaper.short(buf[0..n]);
         if (s.n != 1 or s.font != t.font or !s.one_font) return .{};
-        return .{ .glyph = s.glyphs[0], .advance = s.width, .ok = true };
+        const c: Char = .{ .glyph = s.glyphs[0], .advance = s.width, .ok = true };
+        return if (symbol(cp) and !alike(shaper, buf[0..n], c.glyph)) .{} else c;
     }
 
     fn char(t: *Table, gpa: std.mem.Allocator, shaper: anytype, cp: u21) ?Char {
@@ -132,8 +157,8 @@ test "the fast path from a fake engine: kerning, ligatures, fallbacks" {
         calls: usize = 0,
         fn short(f: *@This(), s: []const u8) Short {
             f.calls += 1;
-            if (std.mem.eql(u8, s, "fi")) return .{ .n = 1, .font = 0, .glyphs = .{ 99, 0 }, .width = 10 };
-            if (std.mem.indexOf(u8, s, "\xc3\xa9") != null) return .{ .n = 1, .font = 1, .glyphs = .{ 1, 0 }, .width = 10 };
+            if (std.mem.eql(u8, s, "fi")) return .{ .n = 1, .font = 0, .glyphs = .{ 99, 0, 0 }, .width = 10 };
+            if (std.mem.indexOf(u8, s, "\xc3\xa9") != null) return .{ .n = 1, .font = 1, .glyphs = .{ 1, 0, 0 }, .width = 10 };
             var out: Short = .{ .n = s.len, .font = 0 };
             for (s, 0..) |c, k| {
                 out.glyphs[k] = c;
@@ -158,4 +183,28 @@ test "the fast path from a fake engine: kerning, ligatures, fallbacks" {
     const again = t.layout(gpa, &fake, "VAV").?;
     gpa.free(again.glyphs);
     try std.testing.expectEqual(calls, fake.calls);
+}
+
+test "the fast path: a symbol a font draws otherwise near capitals goes to the engine" {
+    const gpa = std.testing.allocator;
+    // "-" a space after a capital is glyph 200 (as Inter raises dashes);
+    // "," is the same everywhere.
+    const Fake = struct {
+        fn short(_: *@This(), s: []const u8) Short {
+            var out: Short = .{ .n = s.len, .font = 0 };
+            for (s, 0..) |c, k| {
+                out.glyphs[k] = c;
+                out.x[k] = @floatFromInt(10 * k);
+            }
+            if (std.mem.eql(u8, s, "H -")) out.glyphs[2] = 200;
+            out.width = @floatFromInt(10 * s.len);
+            return out;
+        }
+    };
+    var fake: Fake = .{};
+    var t: Table = .{ .font = 0 };
+    defer t.deinit(gpa);
+    try std.testing.expect(t.layout(gpa, &fake, "a - b") == null);
+    const l = t.layout(gpa, &fake, "A, b").?;
+    gpa.free(l.glyphs);
 }

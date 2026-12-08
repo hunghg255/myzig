@@ -270,6 +270,7 @@ Canvas (`ui.canvas`) và ảnh SVG được rasterize trên CPU vào image atlas
   - `tt/font.zig` đọc file font.
   - `tt/raster.zig` biến outline thành coverage.
   - `atlas_tt.zig` giữ glyph trong một ảnh mỗi texel một byte trong bộ nhớ. Renderer CPU lấy mẫu từ nó, renderer GPU upload nó.
+  - Nơi có engine shape chữ (DirectWrite, HarfBuzz), chữ đơn giản không cần qua engine (`text_simple.zig`). Glyph, advance và kerning của từng cặp được học từ engine một lần. Ký hiệu có glyph phụ thuộc vào thứ cách nó một dấu cách được học cùng hai ký tự mỗi bên.
   - Icon là icon nét do myzig vẽ (`icons.zig`) thay cho SF Symbols.
   - Trên trình duyệt, font đi kèm trang web ([browsers](browsers.md)).
 
@@ -279,7 +280,12 @@ Cả hai có cùng giao diện: font, layout đã shape và xuống dòng đư�
 - Chúng được xếp theo kiểu shelf packing.
 - Atlas đầy thì lớn lên, rồi reset, và frame được paint lại.
 
-Ảnh (`ui.image`) được giải mã một lần: ImageIO trên macOS, Windows Imaging Component rồi tới `png_decode.zig` trên Windows, `png_decode.zig` ở nơi khác. Ảnh từ 512×512 pixel trở lên được giải mã ở một luồng riêng, trên bản sao của dữ liệu; các frame tiếp tục được yêu cầu cho tới khi giải mã xong. Mỗi ảnh được thu nhỏ theo cạnh nó được hiển thị (`fitSide`: 128 tới 1024 pixel), giữ dưới một key riêng cho cạnh đó (`sideKey`), và xếp vào một atlas BGRA (`images.zig`). Atlas đầy thì được làm rỗng và xếp lại.
+Ảnh (`ui.image`) được giải mã một lần:
+
+- ImageIO trên macOS; Windows Imaging Component rồi tới `png_decode.zig` trên Windows; `png_decode.zig` ở nơi khác.
+- Ảnh từ 512×512 pixel trở lên được giải mã ở một luồng riêng, trên bản sao của dữ liệu. Các frame tiếp tục được yêu cầu cho tới khi giải mã xong.
+- Mỗi ảnh được thu nhỏ theo cạnh nó được hiển thị (`fitSide`: 128 tới 1024 pixel) và giữ dưới một key riêng cho cạnh đó (`sideKey`).
+- Ảnh được xếp vào một atlas BGRA (`images.zig`). Atlas đầy thì được làm rỗng và xếp lại.
 
 <a id="surfaces"></a>
 

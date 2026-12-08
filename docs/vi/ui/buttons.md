@@ -103,8 +103,23 @@ ui.icon(c, "doc.text", .{ .size = 13, .frame = 18, .color = c.theme.muted });
 | `frame` | | một box vuông mà symbol được canh giữa trong đó, để các symbol rộng hẹp khác nhau thẳng hàng trong một cột |
 
 - Trên macOS, mọi SF Symbol đều có sẵn.
-- Trên Linux, Windows và trong trình duyệt, myzig tự vẽ icon dạng nét, theo phong cách Lucide (`src/ui/icons.zig`). Nó có các symbol mà widget và app của nó dùng. Tên nào không có thì ở đó không vẽ gì.
-- Dùng các tên này trong app muốn chạy trên mọi nền tảng. Với hình riêng của bạn, hãy dùng ảnh hoặc [SVG](drawing.md).
+- Trên Linux và Windows, myzig vẽ icon của [Lucide](https://lucide.dev) cho mỗi tên bên dưới (`src/ui/lucide.zig`; `ui.lucide_symbols.* = false` quay về icon dạng nét của chính nó, `src/ui/icons.zig`). Tên nào không có thì ở đó không vẽ gì.
+- Dùng các tên này trong app muốn chạy trên mọi nền tảng.
+- Mọi icon được vẽ theo lưới pixel: một nét rộng một pixel (nét của Lucide ở 1x) phủ đúng một pixel, không phải nửa của hai pixel.
+
+Icon riêng của app đi qua cùng con đường đó, kể cả icon của menu và control: hãy đưa cho myzig một hàm tra theo tên, trước frame đầu tiên. Bất kỳ icon nào trong 1.539 icon của Lucide đều là `ui.lucide.svg("name")`, và app chỉ mang theo những icon nó gọi tên.
+
+```zig
+fn icon(name: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, name, "branch")) return ui.lucide.svg("git-branch");
+    if (std.mem.eql(u8, name, "logo")) return @embedFile("logo.svg");
+    return null; // myzig's own (Lucide's for SF Symbols' names)
+}
+
+ui.app_icons.* = icon;
+```
+
+SVG vẽ bằng chính `ui.svg` nhận `.crisp = true` để được vẽ theo lưới pixel theo cùng cách.
 
 <details>
 <summary>Các tên myzig vẽ được ngoài macOS</summary>

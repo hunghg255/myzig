@@ -162,6 +162,7 @@ Việc shape là của hệ thống:
 - Chữ Ả Rập được nối, và các ligature mà font có đều được dùng.
 - Ký tự font thiếu (CJK, emoji) lấy từ font dự phòng.
 - Chữ đơn giản có các ký tự đã gặp trước đó đi đường nhanh, cho ra cùng layout.
+- Ký hiệu mà font vẽ khác đi khi gần chữ hoa hay chữ số, như dấu gạch được nâng lên của Inter trong "42 — a", vẫn đi đường nhanh. Glyph của nó được học theo các ký tự xung quanh.
 
 <a id="zoom"></a>
 

@@ -38,6 +38,11 @@ const columns = [_]ui.TableColumn{
 const Files = struct {
     isl: ui.Island,
     retain: bool,
+    /// Rows chosen as a set: the island `multiple` and `drag_select`,
+    /// the immediate table with a selection and the items' keys.
+    multi: bool = false,
+    /// The immediate table's selection.
+    sel: ?*ui.Selection = null,
     /// The island's state, and the immediate table's.
     kept: ui.island.TableState = .{},
     built: ui.TableState = .{},
@@ -64,13 +69,21 @@ const Files = struct {
         ui.column(c, .{ .width = .fill, .height = .fill });
         defer ui.end(c);
         const list = s.sort(s.built.sort);
-        var t = ui.table(c, &s.built, &columns, list.len, .{});
+        if (s.multi) {
+            s.built.selection = s.sel;
+            s.built.key = ui.SelectionKey.of(@as(*const Files, s), struct {
+                fn f(x: *const Files, row: usize) u64 {
+                    return x.buf[row].id;
+                }
+            }.f);
+        }
+        var t = ui.table(c, &s.built, &columns, list.len, .{ .drag_select = s.multi });
         while (t.next()) |i| while (t.cell()) |col| content(c, list[i], col);
         _ = t.end();
     }
 
     fn island(s: *Files, c: *Context, isl: *ui.Island) void {
-        _ = ui.island.table(c, isl, File, &s.kept, &columns, .{}, s, items, key, cell);
+        _ = ui.island.table(c, isl, File, &s.kept, &columns, .{ .multiple = s.multi, .drag_select = s.multi }, s, items, key, cell);
     }
 
     fn items(s: *Files) []const File {
@@ -102,13 +115,19 @@ const Pair = struct {
     /// The choice sorted since: the island's follows its key, the
     /// immediate table's stays at its place.
     sorted_since: bool = false,
+    sel: ui.Selection = undefined,
 
     fn init(p: *Pair) !void {
+        return p.initWith(false);
+    }
+
+    fn initWith(p: *Pair, multi: bool) !void {
         const gpa = std.testing.allocator;
         fill();
         p.sorted_since = false;
-        p.kept = .{ .isl = .init(gpa), .retain = true };
-        p.built = .{ .isl = .init(gpa), .retain = false };
+        p.sel = .init(gpa);
+        p.kept = .{ .isl = .init(gpa), .retain = true, .multi = multi };
+        p.built = .{ .isl = .init(gpa), .retain = false, .multi = multi, .sel = &p.sel };
         try p.a.init(gpa, .init(&p.kept, Files.view), .{ .width = 400, .height = 300 });
         try p.b.init(gpa, .init(&p.built, Files.view), .{ .width = 400, .height = 300 });
     }
@@ -119,6 +138,7 @@ const Pair = struct {
         p.kept.isl.deinit();
         p.built.isl.deinit();
         p.kept.kept.deinit();
+        p.sel.deinit();
     }
 
     /// The same instances, and the same row chosen.
@@ -126,6 +146,13 @@ const Pair = struct {
         try std.testing.expectEqual(p.b.instances.items.len, p.a.instances.items.len);
         try std.testing.expect(std.mem.eql(u8, std.mem.sliceAsBytes(p.a.instances.items), std.mem.sliceAsBytes(p.b.instances.items)));
         if (p.sorted_since) return;
+        if (p.built.multi) {
+            // The same rows chosen, by their keys.
+            const rows = &p.kept.kept.rows;
+            try std.testing.expectEqual(p.sel.count(), rows.count());
+            var it = p.sel.iterator();
+            while (it.next()) |k| try std.testing.expect(rows.has(k.*));
+        }
         const list = p.built.sort(p.built.built.sort);
         const want: ?u64 = if (p.built.built.selected) |i| list[i].id else null;
         try std.testing.expectEqual(want, p.kept.kept.selected.peek());
@@ -340,4 +367,107 @@ test "an island's table makes rows only for those in view, as ui.table builds th
     try p.click(p.at("Size"));
     for (0..4) |_| try p.frame();
     try std.testing.expectEqual(chosen, p.kept.kept.selected.peek());
+}
+
+/// A click with Shift or Cmd (Ctrl off macOS) held.
+fn clickWith(p: *Pair, to: [2]f32, shift: bool, adding: bool) !void {
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| {
+        t.ctx.input.shift = shift;
+        t.ctx.input.cmd = adding;
+        t.ctx.input.ctrl = adding;
+        t.click(to[0], to[1]);
+        t.ctx.input.shift = false;
+        t.ctx.input.cmd = false;
+        t.ctx.input.ctrl = false;
+    }
+    try p.same();
+}
+
+fn keyWith(p: *Pair, k: @import("context.zig").Key, shift: bool) !void {
+    p.a.ctx.input.shift = shift;
+    p.b.ctx.input.shift = shift;
+    try p.key(k);
+    p.a.ctx.input.shift = false;
+    p.b.ctx.input.shift = false;
+}
+
+test "an island's table chooses several rows as ui.table: Cmd-clicks, Shift, Cmd+A" {
+    var p: Pair = undefined;
+    try p.initWith(true);
+    defer p.deinit();
+    try p.frame();
+    try clickWith(&p, p.at("photo.png"), false, false);
+    try clickWith(&p, p.at("album.zip"), false, true);
+    try clickWith(&p, p.at("cat.gif"), false, true);
+    try std.testing.expectEqual(@as(usize, 3), p.kept.kept.rows.count());
+    // Cmd-clicked again, a row goes; Shift extends from it.
+    try clickWith(&p, p.at("album.zip"), false, true);
+    try std.testing.expectEqual(@as(usize, 2), p.kept.kept.rows.count());
+    try clickWith(&p, p.at("notes.txt"), true, false);
+    try std.testing.expectEqual(@as(usize, 4), p.kept.kept.rows.count());
+    for (0..6) |_| try p.frame();
+    // The keys: Shift extends, a plain key chooses one.
+    try keyWith(&p, .down, true);
+    try keyWith(&p, .down, true);
+    try keyWith(&p, .down, false);
+    try std.testing.expectEqual(@as(usize, 1), p.kept.kept.rows.count());
+    try keyWith(&p, .up, true);
+    try std.testing.expectEqual(@as(usize, 2), p.kept.kept.rows.count());
+    // A plain click inside the choice chooses that row alone, at the release.
+    try clickWith(&p, p.at("cat.gif"), false, false);
+    try std.testing.expectEqual(@as(usize, 1), p.kept.kept.rows.count());
+    // Cmd+A, over every item (rows made or not).
+    p.kept.shown.set(all.len);
+    p.built.shown.set(all.len);
+    try p.frame();
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| _ = t.shortcut(.{ .key = 'a', .cmd = true });
+    try p.frame();
+    try std.testing.expectEqual(@as(usize, all.len), p.kept.kept.rows.count());
+    try std.testing.expectEqual(@as(usize, all.len), p.sel.count());
+    // Far down, Shift+End extends to the last item.
+    try clickWith(&p, p.at("readme.md"), false, false);
+    try keyWith(&p, .end, true);
+    for (0..3) |_| try p.frame();
+    try std.testing.expectEqual(@as(usize, all.len - 4), p.kept.kept.rows.count());
+}
+
+test "an island's table chooses rows by a drag, as ui.table" {
+    var p: Pair = undefined;
+    try p.initWith(true);
+    defer p.deinit();
+    p.kept.shown.set(all.len);
+    p.built.shown.set(all.len);
+    try p.frame();
+    try p.frame();
+    const from = p.at("photo.png");
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| {
+        t.moveTo(from[0], from[1]);
+        t.ctx.pointerDown();
+        t.frame();
+    }
+    try p.same();
+    // Down over the rows: those passed are chosen.
+    var y = from[1];
+    while (y < 200) : (y += 14) {
+        p.a.ctx.input.mouse = .{ .x = from[0], .y = y };
+        p.b.ctx.input.mouse = .{ .x = from[0], .y = y };
+        try p.frame();
+    }
+    try std.testing.expect(p.kept.kept.rows.count() >= 5);
+    // Past the bottom edge the rows scroll by, chosen as they come.
+    p.a.ctx.input.mouse = .{ .x = from[0], .y = 340 };
+    p.b.ctx.input.mouse = .{ .x = from[0], .y = 340 };
+    for (0..60) |_| try p.frame();
+    try std.testing.expect(p.kept.kept.rows.count() > 12);
+    // Released, the drag's choice stays (its click does not choose one).
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| {
+        t.ctx.pointerUp();
+        t.frame();
+    }
+    try p.same();
+    try std.testing.expect(p.kept.kept.rows.count() >= 5);
+    // A row's look follows the set: a change paints the rows it changed.
+    p.kept.kept.rows.clear();
+    p.sel.clear();
+    try p.frame();
 }

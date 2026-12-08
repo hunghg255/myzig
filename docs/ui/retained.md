@@ -400,12 +400,19 @@ const Files = struct {
 
 | `TableState` field | |
 |---|---|
-| `selected` | `Signal(?u64)`: the chosen row's key |
+| `selected` | `Signal(?u64)`: the chosen row's key; with `multiple`, the cursor's row |
 | `sort` | `Signal(?Sort)`: set by a sortable column's header; `items` reads it |
 | `submitted` | `Signal(u32)`: counts Enter and double clicks on a row |
+| `rows` | `KeySet`: with `multiple`, the keys of the rows chosen |
+| `anchor` | `?u64`: the row Shift extends from |
 
 `TableOptions` has `row_height`, `header_height`, `width`, `height` and
-`striped`, as `ui.table`'s options.
+`striped`, as `ui.table`'s options, and:
+
+| Option | |
+|---|---|
+| `multiple` | rows chosen as a set, as `ui.table`'s with a selection |
+| `drag_select` | a drag over the rows chooses them; it makes the table `multiple` |
 
 - It looks as `ui.table` does, frame for frame: hover, the chosen row, stripes and the header's arrows.
 - A click chooses a row and focuses the table. The arrows, Page Up and Down, Home and End move the choice; the row is scrolled into view.
@@ -416,8 +423,30 @@ const Files = struct {
 - The keys and the count reach every item, made or not.
 - `columns` lives as long as the island. Call `state.deinit()` after the island's.
 
-Not yet in an island: choosing several rows or cells, dragging, column
-widths, frozen columns, sideways scrolling, menus and header tooltips.
+### Several rows
+
+With `multiple`, the rows chosen are a set of keys, `state.rows`:
+
+| Action | |
+|---|---|
+| a click | chooses the row alone; a click inside the choice does it at the release |
+| Cmd-click (Ctrl off macOS) | adds the row, or takes it out |
+| Shift-click | chooses the rows from the anchor to the row |
+| Shift and a key | extends from the anchor; a key alone chooses one row |
+| Cmd+A | chooses every item, rows made or not |
+| a drag (`drag_select`) | chooses the rows it passes over, and scrolls at the edges |
+
+| `KeySet` | |
+|---|---|
+| `has(key)`, `count()`, `iterator()` | what is chosen |
+| `add(key)`, `remove(key)`, `clear()` | changes it from the app |
+| `changes` | `Signal(u32)`: counts the changes, for what follows the set |
+
+- Each row asks the set about its own key: a change paints the rows it changed.
+- The set holds keys, so it follows its rows through sorts and filters. A key whose item went stays in the set until the app takes it out.
+
+Not yet in an island: choosing cells, column widths, frozen columns,
+sideways scrolling, menus and header tooltips.
 
 A frame, in milliseconds (`ui.table` / island, CPU renderer, ReleaseFast):
 

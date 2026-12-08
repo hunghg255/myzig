@@ -168,3 +168,4 @@ pub const table = table_mod.table;
 pub const TableState = table_mod.TableState;
 pub const TableOptions = table_mod.TableOptions;
 pub const Sort = table_mod.Sort;
+pub const KeySet = table_mod.KeySet;

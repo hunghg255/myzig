@@ -60,8 +60,10 @@ pub fn colAt(c: *Context, id: u64, widths: anytype, frozen: usize, scrolled: f32
 }
 
 /// Scrolls list `id` while a drag goes near or past its top or bottom,
-/// faster the further it goes; true while it does.
+/// faster the further it goes; true while it does. Once a frame, however
+/// many times the frame is built.
 pub fn autoScroll(c: *Context, id: u64) bool {
+    if (!firstInFrame(c, id, "autoscroll")) return false;
     const r = c.rects.get(id) orelse return false;
     const edge: f32 = 16;
     const y = c.input.mouse.y;
@@ -77,11 +79,23 @@ pub fn autoScroll(c: *Context, id: u64) bool {
     return true;
 }
 
+/// Whether this is the first time this frame asks, for box `id` and
+/// `tag`: what moves with the clock (a scroll by a drag) moves once in a
+/// frame built again. Kept in `Context.anims`, forgotten once unasked.
+fn firstInFrame(c: *Context, id: u64, tag: []const u8) bool {
+    var h = std.hash.Wyhash.init(id);
+    h.update(tag);
+    const gop = c.anims.getOrPut(c.gpa, h.final()) catch return true;
+    if (gop.found_existing and gop.value_ptr.frame == c.frame) return false;
+    gop.value_ptr.* = .{ .value = 0, .frame = c.frame };
+    return true;
+}
+
 /// Scrolls a table's sideways box while a drag that chooses cells goes near
 /// or past its ends. One that began `from_frozen` columns is not scrolled
 /// back as it moves over them.
 pub fn autoScrollSideways(c: *Context, side: anytype, from_frozen: bool) void {
-    if (!side.on) return;
+    if (!side.on or !firstInFrame(c, side.id, "autoscroll sideways")) return;
     const r = c.rects.get(side.id) orelse return;
     const rtl = @import("direction.zig").current(c) == .rtl;
     const pointer = if (rtl) r.x + r.w - c.input.mouse.x else c.input.mouse.x - r.x;

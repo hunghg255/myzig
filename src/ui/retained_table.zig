@@ -19,15 +19,22 @@ const Signal = signals.Signal;
 const Island = retained.Island;
 const Interaction = retained.Interaction;
 const Node = @import("node.zig").Node;
+const choice = @import("retained_table_choice.zig");
 
 pub const Column = column_mod.Column;
 pub const Sort = @import("table.zig").Sort;
+pub const KeySet = choice.KeySet;
 
 /// What a retained table and its app share: signals the app reads (in its
 /// items, to sort them) and sets.
 pub const TableState = struct {
-    /// The chosen row's key.
+    /// The chosen row's key: with `multiple`, the cursor's row, which
+    /// the keys move and Enter submits.
     selected: Signal(?u64) = .init(null),
+    /// With `multiple` (or `drag_select`): the rows chosen, by their keys.
+    rows: KeySet = .{},
+    /// The row Shift extends from.
+    anchor: ?u64 = null,
     /// The column the rows are sorted by: a sortable column's header sets
     /// it; the app's items read it and sort themselves.
     sort: Signal(?Sort) = .init(null),
@@ -41,6 +48,7 @@ pub const TableState = struct {
     pub fn deinit(s: *TableState) void {
         if (s.ready) s.chosen.deinit();
         s.ready = false;
+        s.rows.deinit();
     }
 };
 
@@ -53,6 +61,16 @@ pub const TableOptions = struct {
     width: types.Length = .fill,
     height: types.Length = .fill,
     striped: bool = true,
+    /// Rows chosen as a set (`TableState.rows`), as `ui.table`'s with a
+    /// selection: Cmd-clicks add and take out, Shift extends, Cmd+A
+    /// chooses all.
+    multiple: bool = false,
+    /// A drag over the rows chooses them (and makes the table `multiple`).
+    drag_select: bool = false,
+
+    fn picks(o: TableOptions) bool {
+        return o.multiple or o.drag_select;
+    }
 };
 
 /// `ui.table` in an island: a header for `columns` (which live as long as
@@ -122,6 +140,8 @@ const Table = struct {
     /// The scrolling box of rows, and the list in it.
     list: u32 = 0,
     each: *each_mod.Each = undefined,
+    /// A press dragging over the rows (`drag_select`).
+    drag: ?choice.Drag = null,
 
     /// A row's box, made with the hover and the choice it shows.
     fn row(tb: *Table, c: *Context, isl: *Island, k: u64) void {
@@ -200,7 +220,13 @@ const Table = struct {
         c.describe(it.id, .{ .role = .table, .set_size = @intCast(count) });
         const chosen = tb.rowOf(s.selected.peek());
         if (chosen) |r| c.describe(it.id, .{ .active_descendant = tb.isl.node(r.box).id });
+        const picks = tb.opts.picks();
+        if (tb.opts.drag_select) choice.dragging(tb, c, it.id);
         if (!it.focused) return false;
+        if (picks and count > 0 and c.shortcut(.{ .key = 'a', .cmd = true })) {
+            choice.all(tb);
+            c.changed = true;
+        }
         const k = c.input.key orelse return true;
         const view_h = if (c.rects.get(it.id)) |rect| rect.h else c.size.h;
         const page: usize = @intFromFloat(@max(1, @floor(view_h / tb.opts.row_height) - 1));
@@ -211,7 +237,7 @@ const Table = struct {
         } else if (structure.step(k, tb.indexOf(s.selected.peek()), count, .up, .down, page)) |to| {
             _ = structure.takeKey(c);
             c.changed = true;
-            s.selected.set(e.key_at(e, to));
+            if (picks) choice.step(tb, c, to) else s.selected.set(e.key_at(e, to));
             const top = tb.opts.row_height * @as(f32, @floatFromInt(to));
             const id = c.node(index).id;
             if (structure.reveal(top, tb.opts.row_height, c.scroll.get(id) orelse 0, view_h)) |y| {
@@ -224,7 +250,7 @@ const Table = struct {
 
     /// The place of the item of key `k` among all the items: its row's,
     /// else found among those without rows.
-    fn indexOf(tb: *Table, k: ?u64) ?usize {
+    pub fn indexOf(tb: *Table, k: ?u64) ?usize {
         const want = k orelse return null;
         if (tb.rowOf(want)) |r| return r.index;
         const e = tb.each;
@@ -241,15 +267,21 @@ const Row = struct {
     index: u32 = std.math.maxInt(u32),
     hover: f32 = 0,
 
+    /// The signal of whether it is chosen: the cursor's, or in the set.
+    fn chosenSignal(r: *Row) *Signal(bool) {
+        const s = r.tb.state;
+        return if (r.tb.opts.picks()) s.rows.of(r.key) else s.chosen.of(r.key);
+    }
+
     fn bound(r: *Row, n: *Node) void {
-        // What the binding reads: whether it is the chosen row.
-        _ = r.tb.state.chosen.of(r.key).get();
+        // What the binding reads: whether it is chosen.
+        _ = r.chosenSignal().get();
         r.paint(n);
     }
 
     fn paint(r: *Row, n: *Node) void {
         const c = r.tb.isl.c.?;
-        const chosen = r.tb.state.chosen.of(r.key).peek();
+        const chosen = r.chosenSignal().peek();
         var bg = structure.rowBackground(c, chosen, r.hover);
         if (bg == null and r.tb.opts.striped and r.index != std.math.maxInt(u32) and r.index % 2 == 1) bg = c.theme.text.alpha(0.03);
         n.style.background = bg;
@@ -260,18 +292,22 @@ const Row = struct {
         const tb = r.tb;
         const s = tb.state;
         const list_id = tb.isl.node(tb.list).id;
-        if (it.pressed and c.input.pressed and c.focus != list_id) {
-            c.focus = list_id;
-            c.changed = true;
+        const picks = tb.opts.picks();
+        if (it.pressed and c.input.pressed) {
+            if (c.focus != list_id) {
+                c.focus = list_id;
+                c.changed = true;
+            }
+            if (picks) choice.press(tb, c, r.index);
         }
         if (it.clicked) {
-            s.selected.set(r.key);
+            if (picks) choice.click(tb, c, r.index) else s.selected.set(r.key);
             if (it.double_clicked) s.submitted.set(s.submitted.peek() +% 1);
             c.changed = true;
         }
         ev.rest(c, it.id, 0, 0);
         r.hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
-        const chosen = s.chosen.of(r.key).peek();
+        const chosen = r.chosenSignal().peek();
         c.describe(it.id, .{ .role = .row, .selected = chosen, .pos_in_set = r.index +% 1, .set_size = @intCast(tb.each.count) });
         r.paint(c.node(index));
         return it.hovered or it.pressed or r.hover != 0;

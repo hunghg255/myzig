@@ -416,12 +416,19 @@ const Files = struct {
 
 | Field của `TableState` | |
 |---|---|
-| `selected` | `Signal(?u64)`: key của dòng được chọn |
+| `selected` | `Signal(?u64)`: key của dòng được chọn; với `multiple`, đó là dòng con trỏ |
 | `sort` | `Signal(?Sort)`: header của cột sắp xếp được sẽ đặt nó; `items` đọc nó |
 | `submitted` | `Signal(u32)`: đếm số lần Enter và double click vào một dòng |
+| `rows` | `KeySet`: với `multiple`, key của các dòng được chọn |
+| `anchor` | `?u64`: dòng mà Shift mở rộng từ đó |
 
 `TableOptions` có `row_height`, `header_height`, `width`, `height` và
-`striped`, như option của `ui.table`.
+`striped`, như option của `ui.table`, và:
+
+| Option | |
+|---|---|
+| `multiple` | chọn các dòng thành một tập, như `ui.table` khi có selection |
+| `drag_select` | kéo qua các dòng để chọn chúng; option này bật cả `multiple` |
 
 - Bảng trông giống `ui.table` từng frame: hover, dòng được chọn, sọc và mũi tên ở header.
 - Click chọn một dòng và focus vào bảng. Phím mũi tên, Page Up và Page Down, Home và End dời lựa chọn; dòng đó được cuộn vào vùng nhìn.
@@ -432,8 +439,32 @@ const Files = struct {
 - Phím và số dòng tính trên mọi item, dù đã tạo dòng hay chưa.
 - `columns` phải sống lâu bằng island. Gọi `state.deinit()` sau khi island deinit.
 
-Chưa có trong island: chọn nhiều dòng hoặc nhiều ô, kéo chọn, độ rộng
-cột, cột cố định, cuộn ngang, menu và tooltip ở header.
+<a id="several-rows"></a>
+
+### Nhiều dòng
+
+Với `multiple`, các dòng được chọn là một tập key, `state.rows`:
+
+| Thao tác | |
+|---|---|
+| click | chỉ chọn dòng đó; click vào trong lựa chọn thì chọn lúc nhả chuột |
+| Cmd-click (Ctrl ngoài macOS) | thêm dòng, hoặc bỏ dòng ra |
+| Shift-click | chọn các dòng từ anchor tới dòng đó |
+| Shift và một phím | mở rộng từ anchor; phím không kèm Shift chỉ chọn một dòng |
+| Cmd+A | chọn mọi item, dù đã tạo dòng hay chưa |
+| kéo (`drag_select`) | chọn các dòng kéo qua, và cuộn khi tới mép |
+
+| `KeySet` | |
+|---|---|
+| `has(key)`, `count()`, `iterator()` | đọc những gì đang được chọn |
+| `add(key)`, `remove(key)`, `clear()` | app đổi lựa chọn |
+| `changes` | `Signal(u32)`: đếm số lần đổi, cho những gì cần theo dõi tập |
+
+- Mỗi dòng chỉ hỏi tập về key của nó: lựa chọn đổi thì chỉ các dòng bị đổi được vẽ lại.
+- Tập giữ key, nên nó đi theo dòng khi sắp xếp hay lọc. Key của item đã mất vẫn ở trong tập cho tới khi app bỏ nó ra.
+
+Chưa có trong island: chọn ô, độ rộng cột, cột cố định, cuộn ngang,
+menu và tooltip ở header.
 
 Thời gian một frame, tính bằng mili giây (`ui.table` / island, renderer CPU, ReleaseFast):
 

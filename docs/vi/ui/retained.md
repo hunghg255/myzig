@@ -422,6 +422,9 @@ const Files = struct {
 | `rows` | `KeySet`: với `multiple`, key của các dòng được chọn |
 | `anchor` | `?u64`: dòng mà Shift mở rộng từ đó |
 | `resized` | `Signal(u32)`: đếm số lần grip đổi độ rộng |
+| `cols` | `Signal(?[2]usize)`: với `cells`, dải cột được chọn |
+| `cell_menu`, `menu_cell` | menu của ô, và ô mà menu dành cho (`MenuCell`: `key`, `col`) |
+| `menu_keeps_selection` | right-click ngoài lựa chọn vẫn giữ lựa chọn, thay vì chọn dòng đó |
 
 `TableOptions` có `row_height`, `header_height`, `width`, `height` và
 `striped`, như option của `ui.table`, và:
@@ -431,6 +434,10 @@ const Files = struct {
 | `multiple` | chọn các dòng thành một tập, như `ui.table` khi có selection |
 | `drag_select` | kéo qua các dòng để chọn chúng; option này bật cả `multiple` |
 | `column_widths` | `?[]f32`: độ rộng các cột, của app, như của `ui.table`; 0 là chia phần chỗ còn lại |
+| `sideways` | các cột rộng hơn bảng thì cuộn ngang trong bảng |
+| `frozen` | `frozen` cột đầu (tính cả cột ẩn) đứng yên khi các cột khác cuộn; option này bật cả `sideways` |
+| `cell_menu` | `?TableCellMenu`: menu chuột phải trên mỗi ô |
+| `cells` | chọn khối ô như bảng tính; option này bật cả `multiple` và `drag_select` |
 
 - Bảng trông giống `ui.table` từng frame: hover, dòng được chọn, sọc và mũi tên ở header.
 - Click chọn một dòng và focus vào bảng. Phím mũi tên, Page Up và Page Down, Home và End dời lựa chọn; dòng đó được cuộn vào vùng nhìn.
@@ -439,6 +446,7 @@ const Files = struct {
 - Khi sắp xếp, các dòng dời chỗ; không dòng nào được tạo lại. Sọc đi theo vị trí của dòng.
 - Chỉ các dòng trong vùng nhìn được tạo, thêm 4 dòng ở mỗi phía, như `ui.table` dựng. Khi cuộn, dòng lọt vào vùng nhìn được tạo, dòng rời đi được bỏ; các dòng khác giữ nguyên.
 - Phím và số dòng tính trên mọi item, dù đã tạo dòng hay chưa.
+- `tooltip` của cột sắp xếp được hiện trên header, như của `ui.table`.
 - `columns` phải sống lâu bằng island. Gọi `state.deinit()` sau khi island deinit.
 
 <a id="several-rows"></a>
@@ -488,8 +496,59 @@ _ = ui.island.table(c, isl, File, &s.table, &columns, .{ .column_widths = &s.wid
 - Độ rộng mới được ghi vào header và vào ô của cột đó ở mỗi dòng đã tạo; chúng được đo lại, không có gì phải dựng lại. Các dòng tạo sau đọc slice.
 - Bảng đọc slice khi được dựng: muốn tự đặt độ rộng, app dựng lại island (`isl.drop()`).
 
-Chưa có trong island: chọn ô, cột cố định, cuộn ngang, menu và
-tooltip ở header.
+<a id="sideways-and-frozen-columns"></a>
+
+### Cuộn ngang và cột cố định
+
+Với `sideways`, các cột giữ độ rộng của mình và bảng cuộn ngang; cột
+dùng chung chỗ còn lại thì rộng ít nhất bằng `min_width`. Với `frozen`,
+các cột đầu luôn nằm trong vùng nhìn, như bảng tính.
+
+- Các cột cuộn qua cột cố định nằm trong một box riêng ở mỗi dòng, chỉ tạo một lần.
+- Khi độ rộng của bảng hay độ dời ngang thay đổi, độ rộng và độ dời được ghi vào header và các dòng đã tạo. Không có gì phải dựng lại.
+- Bảng hẹp tới mức không còn chỗ cho cột nào khác thì cột cố định cuộn cùng các cột khác, như `ui.table`.
+- Khi viết từ phải sang trái, cột cố định nằm bên phải.
+
+<a id="cell-menus"></a>
+
+### Menu của ô
+
+`cell_menu` dựng menu cho ô được right-click:
+
+```zig
+fn menu(ctx: *anyopaque, m: *ui.MenuPanel, key: u64, col: usize) void {
+    const s: *Files = @ptrCast(@alignCast(ctx));
+    if (m.item("Copy", .{})) s.copy(key, col);
+}
+
+_ = ui.island.table(c, isl, File, &s.table, &columns, .{ .cell_menu = .{ .ctx = s, .build = menu } }, s, items, key, cell);
+```
+
+- Menu của `ui.table` nhận vị trí dòng; menu của island nhận key của item.
+- Right-click trên một ô mở menu tại con trỏ, trừ khi nội dung của ô đã nhận click đó. Ô cố định thắng ô bị cuộn nằm dưới nó.
+- Menu dựng mà không có item nào thì không mở.
+- Với `multiple`, right-click ngoài lựa chọn sẽ chọn dòng (hoặc ô) đó trước, trừ khi bật `menu_keeps_selection`.
+
+<a id="choosing-cells"></a>
+
+### Chọn ô
+
+Với `cells`, lựa chọn là các dòng trong `state.rows` nhân với dải cột
+trong `state.cols`:
+
+| Thao tác | |
+|---|---|
+| click | chọn ô đó |
+| Shift-click | mở rộng dòng và cột từ anchor |
+| Cmd-click (Ctrl ngoài macOS) | thêm dòng, hoặc bỏ dòng ra; cột giữ nguyên |
+| Left và Right | dời cột, bỏ qua cột ẩn; Shift mở rộng dải cột |
+| Up, Down và các phím khác | dời dòng; không kèm Shift thì chỉ một dòng và một cột |
+| kéo | chọn các ô kéo qua, và cuộn khi tới mép, cả theo chiều ngang |
+| Cmd+A | chọn mọi dòng và mọi cột |
+
+- Cột có `row_header` chọn nguyên dòng. Click vào header của nó chọn mọi ô.
+- Cột được phím đưa tới sẽ ló ra khỏi phần bị cột cố định che.
+- Ô được chọn hiện bằng `theme.surface_hover`, không phải cả dòng. Khi lựa chọn đổi, mỗi dòng tự vẽ lại các ô của nó.
 
 Thời gian một frame, tính bằng mili giây (`ui.table` / island, renderer CPU, ReleaseFast):
 

@@ -10,6 +10,7 @@ const signals = @import("signals");
 const Signal = signals.Signal;
 const Context = @import("context.zig").Context;
 const cells_mod = @import("table_cells.zig");
+const cells = @import("retained_table_cells.zig");
 
 /// Keys chosen, and a signal per key a row asks about.
 pub const KeySet = struct {
@@ -84,8 +85,9 @@ pub const KeySet = struct {
     }
 };
 
-/// A drag over the rows: the row it began on, and whether it moved.
-pub const Drag = struct { row: usize, moved: bool = false };
+/// A drag over the rows: the row (and column, choosing cells) it began
+/// on, and whether it moved.
+pub const Drag = struct { row: usize, col: ?usize = null, moved: bool = false };
 
 /// Row `i` alone, the cursor and the anchor on it.
 pub fn only(tb: anytype, i: usize) void {
@@ -137,15 +139,20 @@ pub fn all(tb: anytype) void {
 pub fn press(tb: anytype, c: *Context, i: usize) void {
     const s = tb.state;
     const adding = c.input.adding();
-    if (c.input.shift) extend(tb, i, adding) else if (adding) toggle(tb, i) else if (!s.rows.has(tb.each.key_at(tb.each, i))) only(tb, i);
-    const from = if (c.input.shift) tb.indexOf(s.anchor) orelse i else i;
-    tb.drag = .{ .row = from };
+    const col = cells.colAt(tb, c);
+    const key = tb.each.key_at(tb.each, i);
+    const inside = if (col) |k| cells.chosen(tb, key, k) else s.rows.has(key);
+    if (c.input.shift) cells.extend(tb, i, col, adding) else if (adding) toggle(tb, i) else if (!inside) cells.choose(tb, i, col);
+    tb.drag = if (c.input.shift)
+        .{ .row = tb.indexOf(s.anchor) orelse i, .col = if (s.cols.peek()) |cs| cs[0] else col }
+    else
+        .{ .row = i, .col = col };
 }
 
 /// Row `i` clicked: a plain click that did not drag chooses it alone.
 pub fn click(tb: anytype, c: *Context, i: usize) void {
     const moved = if (tb.drag) |d| d.moved else false;
-    if (!c.input.shift and !c.input.adding() and !moved) only(tb, i);
+    if (!c.input.shift and !c.input.adding() and !moved) cells.choose(tb, i, cells.colAt(tb, c));
 }
 
 /// The keys moved the cursor to row `to`: Shift extends from the anchor.
@@ -154,7 +161,11 @@ pub fn step(tb: anytype, c: *Context, to: usize) void {
     if (c.input.shift) {
         if (s.anchor == null) s.anchor = tb.each.key_at(tb.each, to);
         extend(tb, to, false);
-    } else only(tb, to);
+    } else {
+        only(tb, to);
+        // One row, and one column.
+        if (s.cols.peek()) |cs| s.cols.set(.{ cs[1], cs[1] });
+    }
 }
 
 /// While a press drags over the rows of list `id`: the rows from where
@@ -163,13 +174,16 @@ pub fn dragging(tb: anytype, c: *Context, id: u64) void {
     const d = if (tb.drag) |*x| x else return;
     if (!c.input.down or c.input.pressed) return;
     _ = cells_mod.autoScroll(c, id);
+    const col_now = cells.dragCol(tb, c, d);
     const row = cells_mod.rowAt(c, id, tb.opts.row_height, tb.each.count) orelse return;
-    if (row != d.row) d.moved = true;
+    if (row != d.row or !std.meta.eql(col_now, d.col)) d.moved = true;
     if (!d.moved) return;
     const s = tb.state;
     const e = tb.each;
-    if (s.selected.peek() == e.key_at(e, row) and s.anchor == e.key_at(e, d.row)) return;
+    const cols = cells.dragCols(tb, d.*, col_now);
+    if (s.selected.peek() == e.key_at(e, row) and s.anchor == e.key_at(e, d.row) and std.meta.eql(s.cols.peek(), cols)) return;
     s.anchor = e.key_at(e, d.row);
     extend(tb, row, false);
+    if (tb.opts.cells) s.cols.set(cols);
     c.changed = true;
 }

@@ -11,6 +11,7 @@ const direction = @import("direction.zig");
 const base = @import("overlay_base.zig");
 const retained = @import("retained.zig");
 const table_mod = @import("retained_table.zig");
+const side = @import("retained_table_side.zig");
 const Island = retained.Island;
 const Node = @import("node.zig").Node;
 const Interaction = retained.Interaction;
@@ -34,6 +35,10 @@ fn clamp(col: table_mod.Column, w: f32) f32 {
 pub fn set(tb: *table_mod.Table, k: usize, w: f32) void {
     const isl = tb.isl;
     tb.opts.column_widths.?[k] = w;
+    const s = tb.state;
+    s.resized.set(s.resized.peek() +% 1);
+    // Sideways, the room the others share changes too.
+    if (tb.opts.sideways or tb.opts.frozen > 0) return side.resize(tb, k, w);
     tb.columns[k].width = w;
     if (tb.heads[k]) |h| {
         h.base.width = .{ .px = w };
@@ -47,8 +52,6 @@ pub fn set(tb: *table_mod.Table, k: usize, w: f32) void {
         isl.node(cell).style.width = .{ .px = w };
         isl.resized(cell);
     }
-    const s = tb.state;
-    s.resized.set(s.resized.peek() +% 1);
 }
 
 /// A column with no cell box (hidden).

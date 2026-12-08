@@ -33,6 +33,9 @@ pub const EventOptions = ev.Options;
 /// shown (`island`) is painted and placed from what it kept; the others
 /// (`more`) are only not built again.
 pub const Slot = struct {
+    /// What a frame does for islands, set by the first `retained` or
+    /// `ui.memo`: an app with neither links none of it.
+    fns: ?*const Fns = null,
     island: ?*Island = null,
     /// The island's boxes, kept after the root: indices `lo` to
     /// `lo + kept - 1`.
@@ -326,6 +329,7 @@ pub fn retained(c: *Context, isl: *Island, style: types.Style, state: anytype, c
     const box = c.open(style, null);
     defer c.end();
     // The first island shown is the one placed and painted from what it kept.
+    c.island.fns = &fns;
     if (c.island.island == null and !isl.built and !isl.memo) c.island.island = isl;
     if (c.island.island == isl) c.island.box = box else if (isl.at == null) {
         isl.at = @intCast(c.island.more.items.len);
@@ -401,6 +405,23 @@ fn build(c: *Context, isl: *Island, box: u32, state: anytype, comptime view: fn 
 }
 
 pub const restart = @import("retained_prefix.zig").restart;
+
+/// The parts of a frame islands change (`Slot.fns`).
+pub const Fns = struct {
+    restart: *const fn (*Context, Node) void,
+    rects: *const fn (*Context) void,
+    deinit: *const fn (*Context) void,
+};
+
+pub const fns: Fns = .{ .restart = restart, .rects = rects, .deinit = deinitAll };
+
+/// Lets go of every island and kept part (the context's end).
+fn deinitAll(c: *Context) void {
+    if (c.island.island) |isl| isl.c = null;
+    @import("memo.zig").deinit(c);
+    for (c.island.more.items) |isl| isl.c = null;
+    c.island.more.deinit(c.gpa);
+}
 
 /// The island's size, as last measured, when nothing changed it.
 pub fn keptSize(c: *Context, index: u32, avail_w: f32) ?types.Size {

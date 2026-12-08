@@ -10,6 +10,7 @@ const paint = @import("paint.zig");
 const selection = @import("selection.zig");
 const Theme = @import("theme.zig").Theme;
 const Context = @import("context.zig").Context;
+const none = @import("node.zig").none;
 const View = @import("ui.zig").View;
 const now = @import("clock.zig").now;
 
@@ -72,7 +73,7 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     layout.arrange(c, 0, .{ .w = size.w, .h = size.h });
     c.layout_pass = 0;
     // Boxes inside one out of view have no place (`layout_cull.zig`).
-    @import("retained.zig").rects(c);
+    if (c.island.fns) |f| f.rects(c) else rects(c);
 
     const t2 = now();
     ts.images.reset_during_frame = false;
@@ -101,4 +102,19 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     if (c.web) |l| l.place(c, instances.items);
     c.finish();
     return .{ .hot_changed = c.hot != hot_before };
+}
+
+/// Each laid out box's place in `Context.rects`, in a tree with no
+/// islands: boxes inside one out of view have none.
+fn rects(c: *Context) void {
+    c.rects.clearRetainingCapacity();
+    const nodes = c.nodes.items;
+    var i: usize = 0;
+    while (i < nodes.len) : (i += 1) {
+        c.rects.put(c.gpa, nodes[i].id, nodes[i].rect) catch {};
+        if (nodes[i].culled) while (nodes[i].last_child != none) {
+            i = nodes[i].last_child;
+        };
+    }
+    c.rects.dropIsland();
 }

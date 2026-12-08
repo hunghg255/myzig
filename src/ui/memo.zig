@@ -82,6 +82,7 @@ const Wants = packed struct { moves: bool = false, wheel: bool = false, keys: bo
 /// are as they were (see above).
 pub fn memo(c: *Context, style: types.Style, deps: anytype, ctx: anytype, comptime view: fn (@TypeOf(ctx), *Context) void) void {
     const id = c.peekId(null);
+    c.island.fns = &retained.fns;
     const h = hashOf(deps);
     const gpa = c.gpa;
     const gop = c.island.memos.getOrPut(gpa, id) catch @panic("OOM");

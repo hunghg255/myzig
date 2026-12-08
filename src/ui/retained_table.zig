@@ -20,6 +20,7 @@ const Island = retained.Island;
 const Interaction = retained.Interaction;
 const Node = @import("node.zig").Node;
 const choice = @import("retained_table_choice.zig");
+const widths_mod = @import("retained_table_widths.zig");
 
 pub const Column = column_mod.Column;
 pub const Sort = @import("table.zig").Sort;
@@ -41,6 +42,8 @@ pub const TableState = struct {
     /// Counts the rows submitted (Enter on the chosen row, a double
     /// click): `selected` is the row.
     submitted: Signal(u32) = .init(0),
+    /// Counts the widths a grip changed (`TableOptions.column_widths`).
+    resized: Signal(u32) = .init(0),
     chosen: signals.Selector(?u64) = undefined,
     ready: bool = false,
 
@@ -67,6 +70,10 @@ pub const TableOptions = struct {
     multiple: bool = false,
     /// A drag over the rows chooses them (and makes the table `multiple`).
     drag_select: bool = false,
+    /// Widths parallel to the columns, the app's, as `ui.table`'s: 0
+    /// shares the room. Given, each header has a grip that changes them
+    /// (the pointer, Left and Right, Home and End).
+    column_widths: ?[]f32 = null,
 
     fn picks(o: TableOptions) bool {
         return o.multiple or o.drag_select;
@@ -97,17 +104,21 @@ pub fn table(
     const outer = c.open(.{ .direction = .column, .width = opts.width, .height = opts.height }, null);
     defer c.end();
     const tb = c.alloc().create(Table) catch @panic("OOM");
-    tb.* = .{ .isl = isl, .state = state, .opts = opts, .columns = c.alloc().dupe(Column, columns) catch @panic("OOM") };
+    tb.* = .{ .isl = isl, .state = state, .opts = opts, .columns = widths_mod.given(c, columns, opts.column_widths) };
+    tb.heads = c.alloc().alloc(?*Head, columns.len) catch @panic("OOM");
+    @memset(tb.heads, null);
     header(c, isl, tb);
     const L = struct {
         const X = struct { ctx: @TypeOf(ctx), tb: *Table };
         fn row(x: X, cx: *Context, il: *Island, item: T) void {
-            x.tb.row(cx, il, key(x.ctx, item));
+            const r = x.tb.row(cx, il, key(x.ctx, item));
             defer cx.end();
             for (x.tb.columns, 0..) |col, k| {
                 if (col.hidden) continue;
                 cx.next_key_int = k;
-                _ = cx.open(column_mod.cellStyle(col), null);
+                const box = cx.open(column_mod.cellStyle(col), null);
+                r.cells[k] = box - il.base;
+                il.track(&r.cells[k]);
                 defer cx.end();
                 cell(x.ctx, cx, il, item, k);
             }
@@ -132,11 +143,13 @@ pub fn table(
     return outer;
 }
 
-const Table = struct {
+pub const Table = struct {
     isl: *Island,
     state: *TableState,
     opts: TableOptions,
-    columns: []const Column = &.{},
+    columns: []Column = &.{},
+    /// Each column's header; none for one hidden.
+    heads: []?*Head = &.{},
     /// The scrolling box of rows, and the list in it.
     list: u32 = 0,
     each: *each_mod.Each = undefined,
@@ -144,14 +157,17 @@ const Table = struct {
     drag: ?choice.Drag = null,
 
     /// A row's box, made with the hover and the choice it shows.
-    fn row(tb: *Table, c: *Context, isl: *Island, k: u64) void {
+    fn row(tb: *Table, c: *Context, isl: *Island, k: u64) *Row {
         const box = c.open(.{ .direction = .row, .width = .fill, .height = .{ .px = tb.opts.row_height }, .align_items = .stretch, .control = true }, null);
         const r = c.alloc().create(Row) catch @panic("OOM");
-        r.* = .{ .tb = tb, .key = k, .box = box - isl.base };
+        const cells = c.alloc().alloc(u32, tb.columns.len) catch @panic("OOM");
+        @memset(cells, widths_mod.none);
+        r.* = .{ .tb = tb, .key = k, .box = box - isl.base, .cells = cells };
         isl.cur_row.?.data = r;
         isl.track(&r.box);
         isl.bind(box, .paint, r, Row.bound);
         isl.handle(box, .{}, r, Row.answer);
+        return r;
     }
 
     /// The rows were placed in the items' order: those whose stripe
@@ -259,10 +275,12 @@ const Table = struct {
     }
 };
 
-const Row = struct {
+pub const Row = struct {
     tb: *Table,
     key: u64,
     box: u32,
+    /// Each column's cell box; `widths_mod.none` for one hidden.
+    cells: []u32,
     /// Its place among the rows; none before they are placed.
     index: u32 = std.math.maxInt(u32),
     hover: f32 = 0,
@@ -315,9 +333,10 @@ const Row = struct {
 };
 
 /// A column's header: its title, and the arrow of the sort.
-const Head = struct {
+pub const Head = struct {
     tb: *Table,
     col: usize,
+    box: u32,
     base: types.Style,
     title: u32,
     arrow: u32,
@@ -377,9 +396,12 @@ fn header(c: *Context, isl: *Island, tb: *Table) void {
         widgets.text(c, col.title, .{ .size = 12, .weight = .semibold, .color = th.muted });
         const title = c.nodes.items.len - 1;
         const arrow = c.leaf(controls.hidden, .none, null);
-        c.end();
         const h = c.alloc().create(Head) catch @panic("OOM");
-        h.* = .{ .tb = tb, .col = i, .base = st, .title = @as(u32, @intCast(title)) - isl.base, .arrow = arrow - isl.base };
+        h.* = .{ .tb = tb, .col = i, .box = box - isl.base, .base = st, .title = @as(u32, @intCast(title)) - isl.base, .arrow = arrow - isl.base };
+        tb.heads[i] = h;
+        if (tb.opts.column_widths != null and !col.row_header) widths_mod.grip(c, isl, h);
+        c.end();
+        isl.track(&h.box);
         isl.track(&h.title);
         isl.track(&h.arrow);
         isl.bind(box, .paint, h, Head.bound);

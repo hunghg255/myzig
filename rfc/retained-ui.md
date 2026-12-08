@@ -216,8 +216,11 @@ the same (`--hash`), and `zig build test` as before.
    (`retained_table_choice.zig`, `KeySet`), a signal per key a row asks
    about, as `ui.table` chooses with a selection: Cmd-clicks, Shift,
    Cmd+A and drags. A drag scrolls a list once a frame however many
-   times the frame is built (`table_cells.firstInFrame`). Next: column
-   widths and frozen columns in islands.
+   times the frame is built (`table_cells.firstInFrame`). Column widths have
+   `ui.table`'s grips (`retained_table_widths.zig`): a width is written
+   to the header and to each row's cell, which are measured again, and a
+   grip placed by the last frame's layout follows its header through
+   `watch`. Next: frozen columns in islands.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

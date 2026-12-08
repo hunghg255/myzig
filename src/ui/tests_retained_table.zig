@@ -43,6 +43,9 @@ const Files = struct {
     multi: bool = false,
     /// The immediate table's selection.
     sel: ?*ui.Selection = null,
+    /// Columns with grips: Name shares the room until it is resized.
+    wide: bool = false,
+    widths: [3]f32 = .{ 0, 90, 100 },
     /// The island's state, and the immediate table's.
     kept: ui.island.TableState = .{},
     built: ui.TableState = .{},
@@ -77,13 +80,13 @@ const Files = struct {
                 }
             }.f);
         }
-        var t = ui.table(c, &s.built, &columns, list.len, .{ .drag_select = s.multi });
+        var t = ui.table(c, &s.built, &columns, list.len, .{ .drag_select = s.multi, .column_widths = if (s.wide) &s.widths else null });
         while (t.next()) |i| while (t.cell()) |col| content(c, list[i], col);
         _ = t.end();
     }
 
     fn island(s: *Files, c: *Context, isl: *ui.Island) void {
-        _ = ui.island.table(c, isl, File, &s.kept, &columns, .{ .multiple = s.multi, .drag_select = s.multi }, s, items, key, cell);
+        _ = ui.island.table(c, isl, File, &s.kept, &columns, .{ .multiple = s.multi, .drag_select = s.multi, .column_widths = if (s.wide) &s.widths else null }, s, items, key, cell);
     }
 
     fn items(s: *Files) []const File {
@@ -469,5 +472,77 @@ test "an island's table chooses rows by a drag, as ui.table" {
     // A row's look follows the set: a change paints the rows it changed.
     p.kept.kept.rows.clear();
     p.sel.clear();
+    try p.frame();
+}
+
+/// The grip named `name`, in `t`'s tree for assistive technology, which
+/// is on for a frame: with it on, every box of an island is answered.
+fn grip(t: *ui.Tester, name: []const u8) ![2]f32 {
+    t.ctx.access.enabled = true;
+    defer t.ctx.access.enabled = false;
+    t.frame();
+    const Tree = @import("access_tree.zig").Tree;
+    var tree: Tree = .init(std.testing.allocator);
+    defer tree.deinit();
+    tree.build(&t.ctx);
+    const node = tree.byName(.splitter, name) orelse return error.NoGrip;
+    const r = t.ctx.rects.get(node.id).?;
+    return .{ r.x + r.w / 2, r.y + r.h / 2 };
+}
+
+test "an island's table resizes its columns as ui.table: the keys, a drag" {
+    var p: Pair = undefined;
+    try p.init();
+    defer p.deinit();
+    p.kept.wide = true;
+    p.built.wide = true;
+    p.kept.isl.drop();
+    p.kept.shown.set(all.len);
+    p.built.shown.set(all.len);
+    try p.frame();
+    try p.frame();
+    // The keys on Size's grip: wider, the least, the most. Name shares
+    // the room the others leave, and its grip follows.
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| {
+        const g = try grip(t, "Resize Size");
+        t.click(g[0], g[1]);
+    }
+    try p.frame();
+    for ([_]@import("context.zig").Key{ .right, .right, .home, .end, .left }) |k| try p.key(k);
+    try std.testing.expectEqual(p.built.widths[1], p.kept.widths[1]);
+    try std.testing.expectEqual(@as(f32, 1990), p.kept.widths[1]);
+    for ([_]@import("context.zig").Key{ .home, .right, .right }) |k| try p.key(k);
+    try std.testing.expectEqual(@as(f32, 60), p.kept.widths[1]);
+    try std.testing.expect(p.kept.kept.resized.peek() > 0);
+    try std.testing.expect(p.kept.kept.sort.peek() == null);
+    // A drag on Name's grip gives it a width of its own.
+    const at = try grip(&p.b, "Resize Name");
+    try std.testing.expectEqual(at, try grip(&p.a, "Resize Name"));
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| {
+        t.moveTo(at[0], at[1]);
+        t.ctx.pointerDown();
+        t.frame();
+    }
+    try p.same();
+    for (0..4) |i| {
+        const x = at[0] - 10 * @as(f32, @floatFromInt(i + 1));
+        p.a.ctx.input.mouse = .{ .x = x, .y = at[1] };
+        p.b.ctx.input.mouse = .{ .x = x, .y = at[1] };
+        try p.frame();
+    }
+    for ([_]*ui.Tester{ &p.a, &p.b }) |t| {
+        t.ctx.pointerUp();
+        t.frame();
+    }
+    try p.frame();
+    try std.testing.expect(p.kept.widths[0] > 0);
+    try std.testing.expectEqual(p.built.widths[0], p.kept.widths[0]);
+    try std.testing.expect(p.kept.kept.sort.peek() == null);
+    // Rows made later, scrolled to, have the widths too.
+    try p.moveTo(.{ 200, 5 });
+    for (0..6) |_| {
+        for ([_]*ui.Tester{ &p.a, &p.b }) |t| t.wheel(200, 150, -120);
+        try p.frame();
+    }
     try p.frame();
 }

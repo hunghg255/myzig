@@ -190,7 +190,7 @@ test "color emoji are drawn in color" {
 test "the fast path lays simple text out as the engine does" {
     var ts = nativeSystem() orelse return error.SkipZigTest;
     defer ts.deinit();
-    const samples = [_][]const u8{ "1234", "Hello, World!", "AVATAR To Ty", "Row 42 \xe2\x80\x94 a line", "(x) = [y]", "WAVE", "Typography", "caf\xc3\xa9 na\xc3\xafve" };
+    const samples = [_][]const u8{ "1234", "Hello, World!", "AVATAR To Ty", "Row 42 \xe2\x80\x94 a line", "(x) = [y]", "WAVE", "Typography", "caf\xc3\xa9 na\xc3\xafve", "A \xe2\x80\x94 B", "\xe2\x80\x94 start", "end 9 \xe2\x80\x94", "1 \xe2\x80\x93 2", "x \xe2\x80\x94 y", "Row 7 \xe2\x80\x94 8 \xe2\x80\x94 9", "(A) - [B]", "Q \xc2\xb7 R", "V - 4 + 5 = 9" };
     for ([_]types.TextStyle{ style, .{ .size = 13, .weight = .bold }, .{ .size = 12, .mono = true } }) |st| for (samples) |s| {
         const fast = ts.layout(s, st);
         const pieces = [_]text.Styled{.{ .start = 0, .end = @intCast(s.len), .style = st }};
@@ -211,14 +211,14 @@ test "simple text takes the fast path once its characters are learned" {
     var ts = nativeSystem() orelse return error.SkipZigTest;
     defer ts.deinit();
     var buf: [48]u8 = undefined;
-    // Learned: every digit after a space and before a comma, every pair of
-    // digits. (A dash beside figures may be another glyph: Inter raises it.)
+    // Learned: every digit after a space and before one, every pair of
+    // digits, and the dash a space from each digit (Inter raises it).
     for (0..10) |i| for (0..10) |j| {
-        _ = ts.layout(std.fmt.bufPrint(&buf, "Row {d}{d}, a line", .{ i, j }) catch unreachable, style);
+        _ = ts.layout(std.fmt.bufPrint(&buf, "Row {d}{d} \xe2\x80\x94 a line", .{ i, j }) catch unreachable, style);
     };
     const before = ts.engine_lines;
     for (0..50) |i| {
-        const l = ts.layout(std.fmt.bufPrint(&buf, "Row {d}, a line", .{100 + i * 7919}) catch unreachable, style);
+        const l = ts.layout(std.fmt.bufPrint(&buf, "Row {d} \xe2\x80\x94 a line", .{100 + i * 7919}) catch unreachable, style);
         try t.expect(l.glyphs.len > 10);
     }
     try t.expectEqual(before, ts.engine_lines);

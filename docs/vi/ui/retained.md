@@ -421,6 +421,7 @@ const Files = struct {
 | `submitted` | `Signal(u32)`: đếm số lần Enter và double click vào một dòng |
 | `rows` | `KeySet`: với `multiple`, key của các dòng được chọn |
 | `anchor` | `?u64`: dòng mà Shift mở rộng từ đó |
+| `resized` | `Signal(u32)`: đếm số lần grip đổi độ rộng |
 
 `TableOptions` có `row_height`, `header_height`, `width`, `height` và
 `striped`, như option của `ui.table`, và:
@@ -429,6 +430,7 @@ const Files = struct {
 |---|---|
 | `multiple` | chọn các dòng thành một tập, như `ui.table` khi có selection |
 | `drag_select` | kéo qua các dòng để chọn chúng; option này bật cả `multiple` |
+| `column_widths` | `?[]f32`: độ rộng các cột, của app, như của `ui.table`; 0 là chia phần chỗ còn lại |
 
 - Bảng trông giống `ui.table` từng frame: hover, dòng được chọn, sọc và mũi tên ở header.
 - Click chọn một dòng và focus vào bảng. Phím mũi tên, Page Up và Page Down, Home và End dời lựa chọn; dòng đó được cuộn vào vùng nhìn.
@@ -463,8 +465,31 @@ Với `multiple`, các dòng được chọn là một tập key, `state.rows`:
 - Mỗi dòng chỉ hỏi tập về key của nó: lựa chọn đổi thì chỉ các dòng bị đổi được vẽ lại.
 - Tập giữ key, nên nó đi theo dòng khi sắp xếp hay lọc. Key của item đã mất vẫn ở trong tập cho tới khi app bỏ nó ra.
 
-Chưa có trong island: chọn ô, độ rộng cột, cột cố định, cuộn ngang,
-menu và tooltip ở header.
+<a id="column-widths"></a>
+
+### Độ rộng cột
+
+Với `column_widths`, mỗi header có một grip ở mép cuối, như của
+`ui.table`:
+
+| Thao tác | |
+|---|---|
+| kéo grip | cột rộng theo chỗ con trỏ dừng |
+| Left và Right khi grip có focus | hẹp hoặc rộng thêm 10 point (đảo chiều khi viết từ phải sang trái) |
+| Home và End | `min_width` và `max_width` của cột |
+
+```zig
+widths: [3]f32 = .{ 0, 90, 100 }, // trong state của app
+
+_ = ui.island.table(c, isl, File, &s.table, &columns, .{ .column_widths = &s.widths }, s, items, key, cell);
+```
+
+- Grip ghi vào slice của app, và `state.resized` đếm số lần đổi.
+- Độ rộng mới được ghi vào header và vào ô của cột đó ở mỗi dòng đã tạo; chúng được đo lại, không có gì phải dựng lại. Các dòng tạo sau đọc slice.
+- Bảng đọc slice khi được dựng: muốn tự đặt độ rộng, app dựng lại island (`isl.drop()`).
+
+Chưa có trong island: chọn ô, cột cố định, cuộn ngang, menu và
+tooltip ở header.
 
 Thời gian một frame, tính bằng mili giây (`ui.table` / island, renderer CPU, ReleaseFast):
 

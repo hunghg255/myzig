@@ -405,6 +405,7 @@ const Files = struct {
 | `submitted` | `Signal(u32)`: counts Enter and double clicks on a row |
 | `rows` | `KeySet`: with `multiple`, the keys of the rows chosen |
 | `anchor` | `?u64`: the row Shift extends from |
+| `resized` | `Signal(u32)`: counts the widths a grip changed |
 
 `TableOptions` has `row_height`, `header_height`, `width`, `height` and
 `striped`, as `ui.table`'s options, and:
@@ -413,6 +414,7 @@ const Files = struct {
 |---|---|
 | `multiple` | rows chosen as a set, as `ui.table`'s with a selection |
 | `drag_select` | a drag over the rows chooses them; it makes the table `multiple` |
+| `column_widths` | `?[]f32`: the columns' widths, the app's, as `ui.table`'s; 0 shares the room |
 
 - It looks as `ui.table` does, frame for frame: hover, the chosen row, stripes and the header's arrows.
 - A click chooses a row and focuses the table. The arrows, Page Up and Down, Home and End move the choice; the row is scrolled into view.
@@ -445,8 +447,29 @@ With `multiple`, the rows chosen are a set of keys, `state.rows`:
 - Each row asks the set about its own key: a change paints the rows it changed.
 - The set holds keys, so it follows its rows through sorts and filters. A key whose item went stays in the set until the app takes it out.
 
-Not yet in an island: choosing cells, column widths, frozen columns,
-sideways scrolling, menus and header tooltips.
+### Column widths
+
+With `column_widths`, each header has a grip at its trailing edge, as
+`ui.table`'s:
+
+| Action | |
+|---|---|
+| a drag on the grip | gives the column the width the pointer leaves it |
+| Left and Right, grip focused | 10 points narrower or wider (mirrored right to left) |
+| Home and End | the column's `min_width` and `max_width` |
+
+```zig
+widths: [3]f32 = .{ 0, 90, 100 }, // in the app's state
+
+_ = ui.island.table(c, isl, File, &s.table, &columns, .{ .column_widths = &s.widths }, s, items, key, cell);
+```
+
+- A grip writes the app's slice, and `state.resized` counts it.
+- The new width goes to the header and to that column's cell in each row made; they are measured again, and nothing is built again. Rows made later read the slice.
+- The table reads the slice when it is built: to set widths itself, the app builds the island again (`isl.drop()`).
+
+Not yet in an island: choosing cells, frozen columns, sideways
+scrolling, menus and header tooltips.
 
 A frame, in milliseconds (`ui.table` / island, CPU renderer, ReleaseFast):
 

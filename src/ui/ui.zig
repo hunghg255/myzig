@@ -407,6 +407,8 @@ pub const reactive = @import("reactive.zig");
 /// through bindings (`retained.zig`).
 pub const retained = @import("retained.zig").retained;
 pub const Island = @import("retained.zig").Island;
+/// A part of an immediate view kept while what it depends on is the same.
+pub const memo = @import("memo.zig").memo;
 pub const IslandChange = @import("retained.zig").Change;
 /// Widgets for retained islands: `ui.island.button`.
 pub const island = @import("retained_widgets.zig");

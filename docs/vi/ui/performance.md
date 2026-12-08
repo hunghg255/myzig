@@ -56,6 +56,7 @@ View chạy theo kiểu immediate mode: view chạy lại mỗi frame và dựng
 
 - Hãy bắt đầu bằng view immediate. Nó đơn giản nhất, và đủ nhanh cho phần lớn cửa sổ.
 - Dùng `ui.list` khi list dài. Nó chỉ dựng các dòng đang thấy.
+- Dùng [`ui.memo`](memo.md) khi các dòng hay card đổi từng cái một. Nó giữ một phần view khi deps không đổi, không cần viết code mới.
 - Dùng island khi mọi dòng phải cùng tồn tại và mỗi frame chỉ đổi vài dòng. Hover trên 3.000 dòng là ví dụ.
 - Hai kiểu có thể chung một cửa sổ: thanh công cụ immediate đặt signal mà island đọc. [Ví dụ hóa đơn](../../../examples/retained/main.zig) làm đúng như vậy.
 
@@ -151,6 +152,7 @@ Các cảnh:
 - **layout**: hàng và cột lồng nhau có xuống dòng, đổi kích thước mỗi frame.
 - **rows_…** (`rows_*`): 3.000 dòng dựng lại mỗi frame: hover di chuyển, các dòng được lọc, sắp xếp, tìm kiếm hoặc lật trang.
 - **kept_…** (`kept_*`): cũng các dòng đó trong một retained island, như mygo giữ chúng. **kept_scroll** là cột của scroll trong một island.
+- **memo_…** (`memo_*`): các dòng dựng lại mỗi frame, mỗi dòng trong một [`ui.memo`](memo.md). [Chi phí](memo.md#cost) của nó nằm ở trang đó.
 
 <a id="results"></a>
 

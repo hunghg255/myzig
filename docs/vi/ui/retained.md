@@ -336,6 +336,53 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - Box của các dòng đã mất được dọn đi khi chúng nhiều hơn các box còn lại.
 - Dòng đã mất giữ lại bộ nhớ cho những dòng sắp tới.
 
+<a id="selected-rows"></a>
+
+## Dòng được chọn
+
+Selector chỉ đánh thức những dòng có câu trả lời thay đổi. Khi hover dời từ dòng 4 sang dòng 5, hai binding chạy, không phải 3.000.
+
+```zig
+const Table = struct {
+    isl: ui.Island,
+    hovered: ui.reactive.Signal(u32) = .init(0),
+    sel: ui.reactive.Selector(u32) = undefined,
+
+    fn init(t: *Table, gpa: std.mem.Allocator) void {
+        t.* = .{ .isl = .init(gpa) };
+        t.sel = .init(&t.hovered);
+    }
+
+    fn rows(t: *Table, c: *ui.Context, isl: *ui.Island) void {
+        for (0..3000) |i| {
+            const row = c.open(.{ .direction = .row, .height = .{ .px = 28 } }, null);
+            isl.bind(row, .paint, t.sel.of(@intCast(i)), paintHover);
+            c.end();
+        }
+    }
+};
+```
+
+| Hàm | |
+|---|---|
+| `Selector(K).init(source)` | selector của một `*Signal(K)` hoặc `*Computed(K)`, nguồn phải sống lâu hơn nó |
+| `sel.is(key)` | nguồn có bằng `key` không; thứ đọc nó chỉ phụ thuộc vào câu trả lời đó |
+| `sel.of(key)` | `*Signal(bool)` đứng sau `is(key)`, dùng cho binding |
+| `sel.deinit()` | ngừng theo dõi nguồn và giải phóng signal của các key |
+
+Đây là `Selector` của [plugin signals](../plugins/signals.md), theo `createSelector` của Solid và `Selector` của mygo.
+
+<a id="several-islands"></a>
+
+## Nhiều island
+
+Một cửa sổ có thể có nhiều island, ví dụ một danh sách và một panel bên.
+
+- Mỗi island được dựng một lần rồi giữ lại, như khi chỉ có một.
+- Island hiện đầu tiên có mọi đường đi nhanh trong [Hành vi](#behavior): giữ vị trí, giữ dòng chữ và giữ ink.
+- Các island khác giữ box của chúng. Chúng được layout và vẽ mỗi frame, như view immediate.
+- Island không hiện trong một frame thì bị bỏ. Chỗ của nó được lấy lại.
+
 <a id="behavior"></a>
 
 ## Hành vi
@@ -362,12 +409,14 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 
 Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
 
-- Một island mỗi cửa sổ.
-- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider, select, menu button và popover: chưa có widget khác, không chữ xuống dòng, không grid.
+- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider, select, menu button và popover: chưa có widget khác.
+- Chữ xuống dòng và grid được giữ. Grid trong dòng của danh sách thì không.
 - Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
 - Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
 - Box của island được ghi bởi binding, handler hoặc `isl.node` của nó. Ghi từ chỗ khác (`c.node` trong view bên ngoài) có thể không được vẽ.
 - Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.
+
+Với một phần của view immediate ít khi đổi, [`ui.memo`](memo.md) giữ nó mà không cần binding.
 
 <a id="cost"></a>
 

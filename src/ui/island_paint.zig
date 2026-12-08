@@ -113,7 +113,7 @@ fn children(p: *Painter, box: u32, clip: types.Rect, opacity: f32, selectable: b
     };
     // What paints otherwise than the tree says: moved, transformed,
     // gone boxes, web views, canvases, painting all of it.
-    const can = c.island.placed and isl.base == 1 and p.sp.mode == .plain and !selectable and
+    const can = c.island.placed and c.island.kept > 0 and p.sp.mode == .plain and !selectable and
         c.web == null and c.canvas_record == null and c.motion.boxes.count() == 0 and c.motion.moving_boxes == 0 and p.going.n == 0;
     if (can and s.ok and std.meta.eql(s.env, env)) {
         if (patch(p, isl.base, s)) {
@@ -211,7 +211,7 @@ fn patch(p: *Painter, base: u32, s: *State) bool {
 fn again(p: *Painter, s: *State, index: u32, seg0: usize) bool {
     const c = p.c;
     const out = p.out;
-    if (index > c.island.kept) return false;
+    if (!c.island.inKept(index)) return false;
     const n = c.node(index);
     const rec = s.recs.get(index) orelse return unseen(s, c.nodes.items, index);
     if (n.id != rec.id or n.interactive != rec.interactive or odd(n)) return false;

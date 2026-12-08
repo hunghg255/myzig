@@ -92,6 +92,8 @@ pub const Spec = struct {
     gap_y: f32 = 0,
     cells_lo: u32 = 0,
     cells_hi: u32 = 0,
+    /// Its cells, when a retained island keeps it rather than the frame.
+    kept: []const Placed = &.{},
 
     pub fn column(s: *const Spec, i: usize) Track {
         return if (i < s.n_cols) s.columns[i] else .fit;
@@ -102,6 +104,7 @@ pub const Spec = struct {
     }
 
     pub fn cells(s: *const Spec) []const Placed {
+        if (s.kept.len > 0) return s.kept;
         return registry.cells[s.cells_lo..s.cells_hi];
     }
 };
@@ -128,6 +131,7 @@ fn sameFrame(c: *Context) bool {
 
 /// The grid box `index` is, in this frame, if it is one.
 pub fn lookup(c: *Context, index: u32) ?*const Spec {
+    if (c.island.grids > 0 and c.island.inAny(index)) if (@import("retained.zig").keptGrid(c, index)) |spec| return spec;
     if (!sameFrame(c) or registry.n_grids == 0) return null;
     const id = c.nodes.items[index].id;
     for (registry.grids[0..registry.n_grids]) |*g| if (g.index == index and g.id == id) {
@@ -194,6 +198,11 @@ pub const Grid = struct {
         registry.n_cells += n.child_count;
         spec.cells_hi = registry.n_cells;
         registry.grids[slot.?] = .{ .index = g.index, .id = n.id, .spec = spec };
+        // Made in a retained island, it is kept with it: the frame's are not.
+        if (c.island.building) |isl| if (isl.building(g.index)) {
+            spec.kept = try c.alloc().dupe(Placed, spec.cells());
+            try isl.keepGrid(c.alloc(), n.id, spec);
+        };
     }
 
     /// Places the children as CSS does: those given both a column and a

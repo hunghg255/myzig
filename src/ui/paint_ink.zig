@@ -36,6 +36,8 @@ pub const Held = struct {
     seq: u32 = 0,
     /// A binding or handler wrote a box since (`island_paint.State.touch`).
     stale: bool = true,
+    /// The island's first box, whose ink is held first.
+    lo: u32 = 1,
 
     pub fn deinit(h: *Held, gpa: std.mem.Allocator) void {
         h.ink.deinit(gpa);
@@ -45,16 +47,22 @@ pub const Held = struct {
     /// Forgets the ink of box `i`, those inside it and those it is in:
     /// laid out or left out anew (`layout_shift.zig`).
     pub fn forget(h: *Held, nodes: []const Node, i: u32) void {
-        if (i >= h.done.items.len) return;
+        if (h.atOf(i) == null) return;
         down(h, nodes, i);
         var a = nodes[i].parent;
-        while (a != none and a < h.done.items.len) : (a = nodes[a].parent) h.done.items[a] = false;
+        while (a != none) : (a = nodes[a].parent) h.done.items[h.atOf(a) orelse break] = false;
     }
 
     fn down(h: *Held, nodes: []const Node, i: u32) void {
-        h.done.items[i] = false;
+        h.done.items[h.atOf(i).?] = false;
         var ch = nodes[i].first_child;
-        while (ch != none and ch < h.done.items.len) : (ch = nodes[ch].next) down(h, nodes, ch);
+        while (ch != none and h.atOf(ch) != null) : (ch = nodes[ch].next) down(h, nodes, ch);
+    }
+
+    /// Where box `i`'s ink is held, if it is one of the island's.
+    fn atOf(h: *const Held, i: u32) ?usize {
+        if (h.done.items.len == 0 or i -% h.lo >= h.done.items.len - 1) return null;
+        return i - h.lo + 1;
     }
 };
 
@@ -62,19 +70,27 @@ pub const Inks = struct {
     nodes: []const Node,
     ink: []Ink,
     done: []bool,
-    /// The boxes a retained island keeps first (`retained.zig`).
+    /// The boxes the first retained island keeps (`retained.zig`): `lo`
+    /// to `lo + kept - 1`.
     kept: usize,
+    lo: u32 = 1,
     /// The island's inks (boxes 1 to `kept`), and how far its box moved
     /// since they were found.
     held: ?*Held = null,
     dx: f32 = 0,
     dy: f32 = 0,
 
+    fn inKept(s: *const Inks, i: u32) bool {
+        return i -% s.lo < s.kept;
+    }
+
     /// Box `i`'s ink kept from an earlier frame, moved with the island.
     fn heldOf(s: *const Inks, i: u32) ?Ink {
         const h = s.held orelse return null;
-        if (i == 0 or i > s.kept or !h.done.items[i]) return null;
-        const k = h.ink.items[i];
+        if (i -% s.lo >= s.kept) return null;
+        const at = i - s.lo + 1;
+        if (!h.done.items[at]) return null;
+        const k = h.ink.items[at];
         return .{ .b = .{ k.b[0] + s.dx, k.b[1] + s.dy, k.b[2] + s.dx, k.b[3] + s.dy }, .keep = k.keep };
     }
 
@@ -87,7 +103,7 @@ pub const Inks = struct {
         const n = &s.nodes[i];
         const st = &n.style;
         const sel = (up or st.selectable) and !st.control;
-        return s.with(i, sel, own(n, i, sel, s.kept));
+        return s.with(i, sel, own(n, i, sel, s.inKept(i)));
     }
 
     /// Box `i`'s ink from its own, `own_ink`, and those inside it.
@@ -103,9 +119,10 @@ pub const Inks = struct {
         }
         s.ink[i] = k;
         s.done[i] = true;
-        if (s.held) |h| if (i > 0 and i <= s.kept) {
-            h.ink.items[i] = .{ .b = .{ k.b[0] - s.dx, k.b[1] - s.dy, k.b[2] - s.dx, k.b[3] - s.dy }, .keep = k.keep };
-            h.done.items[i] = true;
+        if (s.held) |h| if (s.inKept(i)) {
+            const at = i - s.lo + 1;
+            h.ink.items[at] = .{ .b = .{ k.b[0] - s.dx, k.b[1] - s.dy, k.b[2] - s.dx, k.b[3] - s.dy }, .keep = k.keep };
+            h.done.items[at] = true;
         };
         return k;
     }
@@ -116,7 +133,7 @@ pub const Inks = struct {
         const k = if (s.done[i]) s.ink[i] else if (s.heldOf(i)) |h| h else full: {
             const n = &s.nodes[i];
             const sel = (up or n.style.selectable) and !n.style.control;
-            const o = own(n, i, sel, s.kept);
+            const o = own(n, i, sel, s.inKept(i));
             if (meets(o.b, clip)) return true;
             break :full s.with(i, sel, o);
         };
@@ -126,7 +143,7 @@ pub const Inks = struct {
 
 /// Kept wherever they are: transformed boxes, which paint elsewhere, and
 /// selectable text, whose place counts for selecting out of view.
-fn own(n: *const Node, i: u32, sel: bool, kept: usize) Ink {
+fn own(n: *const Node, i: u32, sel: bool, kept: bool) Ink {
     const st = &n.style;
     const r = n.rect;
     var m: f32 = 4 + st.blur * 3;
@@ -144,7 +161,7 @@ fn own(n: *const Node, i: u32, sel: bool, kept: usize) Ink {
     const turned = if (st.transform) |t| !t.isIdentity() else false;
     return .{
         .b = .{ r.x - m - ox, r.y - m, r.x + r.w + m + ox, r.y + r.h + m + oy },
-        .keep = turned or (sel and n.content == .text) or n.parent >= i and n.parent != none and i > kept,
+        .keep = turned or (sel and n.content == .text) or n.parent >= i and n.parent != none and !kept,
     };
 }
 
@@ -157,7 +174,7 @@ pub fn begin(c: *Context) ?Inks {
     const ink = c.alloc().alloc(Ink, nodes.len) catch return null;
     const done = c.alloc().alloc(bool, nodes.len) catch return null;
     @memset(done, false);
-    var inks: Inks = .{ .nodes = nodes, .ink = ink, .done = done, .kept = c.island.kept };
+    var inks: Inks = .{ .nodes = nodes, .ink = ink, .done = done, .kept = c.island.kept, .lo = c.island.lo };
     hold(c, &inks);
     return inks;
 }
@@ -169,19 +186,20 @@ fn hold(c: *Context, s: *Inks) void {
     const h = &isl.paint.inks;
     const box = c.island.box;
     const kept = c.island.kept;
-    const ok = box != none and box < s.nodes.len and isl.base == 1 and kept > 0 and (c.island.placed or c.island.shifted);
+    const ok = box != none and box < s.nodes.len and kept > 0 and (c.island.placed or c.island.shifted);
     defer h.seq = c.layout_seq;
     if (!ok) {
         h.stale = true;
         return;
     }
     const r = s.nodes[box].rect;
-    if (h.stale or h.seq +% 1 != c.layout_seq or h.done.items.len != kept + 1) {
+    if (h.stale or h.seq +% 1 != c.layout_seq or h.done.items.len != kept + 1 or h.lo != c.island.lo) {
         const gpa = c.gpa;
         h.ink.resize(gpa, kept + 1) catch return;
         h.done.resize(gpa, kept + 1) catch return;
         @memset(h.done.items, false);
         h.at = .{ r.x, r.y };
+        h.lo = c.island.lo;
         h.stale = false;
     }
     s.held = h;

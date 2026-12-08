@@ -14,14 +14,19 @@ pub fn childId(c: *Context, key: ?[]const u8) u64 {
         // than a hash's whole run, for thousands a frame.
         return mixId(parent.id, parent.child_count);
     }
+    const v = k orelse return intId(parent.id, c.next_key_int.?);
     var h = std.hash.Wyhash.init(parent.id);
-    if (k) |v| {
-        h.update(v);
-    } else {
-        h.update("#");
-        h.update(std.mem.asBytes(&c.next_key_int.?));
-    }
+    h.update(v);
     return h.final();
+}
+
+/// The id of a child of `parent` keyed by number `key` (rows by their
+/// items' ids): mixed as `mixId` mixes, from a constant of its own.
+pub fn intId(parent: u64, key: u64) u64 {
+    var x = (parent ^ 0x6b65796564696473) +% key *% 0xd6e8feb86659fd93;
+    x = (x ^ (x >> 32)) *% 0xd6e8feb86659fd93;
+    x = (x ^ (x >> 32)) *% 0xd6e8feb86659fd93;
+    return x ^ (x >> 32);
 }
 
 /// The id of child `place` of box `parent`: splitmix64's finalizer of
@@ -43,4 +48,18 @@ test "ids by place differ between places and parents, and keep" {
     }
     try std.testing.expectEqual(@as(u32, 200 * 200), seen.count());
     try std.testing.expectEqual(mixId(7, 3), mixId(7, 3));
+}
+
+test "ids by number keys differ between keys and parents, and from places" {
+    var seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
+    defer seen.deinit(std.testing.allocator);
+    var parent: u64 = 0x1234;
+    for (0..200) |p| {
+        for (0..200) |i| {
+            try seen.put(std.testing.allocator, intId(parent, i), {});
+            try seen.put(std.testing.allocator, mixId(parent, @intCast(i)), {});
+        }
+        parent = mixId(parent, @intCast(p));
+    }
+    try std.testing.expectEqual(@as(u32, 2 * 200 * 200), seen.count());
 }

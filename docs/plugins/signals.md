@@ -100,6 +100,27 @@ var label = signals.Computed([]const u8).init(struct {
 - A view can show it as it is: native UI copies a text into the frame's
   memory.
 
+## Selectors
+
+```zig
+var hovered = signals.Signal(u32).init(4);
+var sel = signals.Selector(u32).init(&hovered);
+defer sel.deinit();
+
+_ = sel.is(5); // false; what reads it runs again only when row 5's answer changes
+hovered.set(5); // wakes the readers of 4 and 5, not the others
+```
+
+- `Selector(K).init(source)` takes a `*Signal(K)` or `*Computed(K)`.
+  The source must outlive it.
+- `is(key)` tells whether the source equals `key`. What reads it
+  depends on that answer only.
+- `of(key)` returns the `*Signal(bool)` behind `is(key)`, for a
+  binding that takes a signal. It lives as long as the selector.
+- `deinit()` stops following the source and frees the keys' signals.
+- It is Solid's `createSelector` and mygo's `Selector`. A list's
+  selection moving from row 4 to row 5 runs two rows, not all.
+
 ## Effects and scopes
 
 - `effect(f)` (`fn () void`) or `effectWith(ctx, f)` (`fn (@TypeOf(ctx))

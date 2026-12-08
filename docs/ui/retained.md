@@ -322,6 +322,53 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 - The boxes of rows that went are taken out once they outnumber the others.
 - Rows that went keep their memory for the rows to come.
 
+## Selected rows
+
+A selector wakes only the rows whose answer changed. When the hover moves
+from row 4 to row 5, two bindings run, not 3,000.
+
+```zig
+const Table = struct {
+    isl: ui.Island,
+    hovered: ui.reactive.Signal(u32) = .init(0),
+    sel: ui.reactive.Selector(u32) = undefined,
+
+    fn init(t: *Table, gpa: std.mem.Allocator) void {
+        t.* = .{ .isl = .init(gpa) };
+        t.sel = .init(&t.hovered);
+    }
+
+    fn rows(t: *Table, c: *ui.Context, isl: *ui.Island) void {
+        for (0..3000) |i| {
+            const row = c.open(.{ .direction = .row, .height = .{ .px = 28 } }, null);
+            isl.bind(row, .paint, t.sel.of(@intCast(i)), paintHover);
+            c.end();
+        }
+    }
+};
+```
+
+| Function | |
+|---|---|
+| `Selector(K).init(source)` | a selector of a `*Signal(K)` or `*Computed(K)`, which must outlive it |
+| `sel.is(key)` | whether the source equals `key`; what reads it depends on that answer only |
+| `sel.of(key)` | the `*Signal(bool)` behind `is(key)`, for a binding |
+| `sel.deinit()` | stops following the source and frees the keys' signals |
+
+It is the [signals plugin](../plugins/signals.md)'s `Selector`, after
+Solid's `createSelector` and mygo's `Selector`.
+
+## Several islands
+
+A window may hold several islands, such as a list and a side panel.
+
+- Each is built once and kept, as one alone is.
+- The first shown keeps every fast path in [Behavior](#behavior): kept
+  places, kept lines and kept ink.
+- The others keep their boxes. They are laid out and painted each frame,
+  as an immediate view is.
+- An island not shown for a frame is let go of. Its room is taken back.
+
 ## Behavior
 
 - The view runs once, the first frame that shows the island.
@@ -344,12 +391,15 @@ fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
 
 This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
-- One island per window.
-- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders, selects, menu buttons and popovers: no other widgets, no wrapping text, no grids.
+- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders, selects, menu buttons and popovers: no other widgets.
+- Wrapping text and grids are kept. A grid inside a list's row is not.
 - A list's row is one box, and a list is not inside another list's row.
 - The items `items` returns must live until the list changes again.
 - An island's boxes are written by its bindings, its handlers or `isl.node`. A write from elsewhere (`c.node` in the outer view) may not be painted.
 - A frame after a signal changes comes as it does today: from input, or a request to redraw.
+
+For a part of an immediate view that changes rarely, [`ui.memo`](memo.md)
+keeps it with no bindings.
 
 ## Cost
 

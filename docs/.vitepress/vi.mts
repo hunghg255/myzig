@@ -77,6 +77,7 @@ const labels: Record<string, string> = {
   Inspector: 'Công cụ kiểm tra giao diện',
   Performance: 'Hiệu năng',
   'Retained islands': 'Retained island',
+  'Kept parts': 'Giữ một phần view',
   Plugins: 'Plugin',
   'Using and writing plugins': 'Sử dụng và viết plugin',
   'How myzig works': 'Cách myzig hoạt động',

@@ -3,7 +3,7 @@
 Status: phases 1 to 4 done, phase 5 begun (2026-12-07): `ui.reactive`,
 `ui.retained`, `ui.island.button`, keyed lists (`Island.each`),
 `ui.island.textField`, checkboxes, switches, radio buttons, sliders,
-selects, menu buttons, popovers.
+selects, menu buttons, popovers, selectors, several islands, `ui.memo`.
 Follows mygo 1.0 (`egoist/mygo`, `docs/rfc/retained-ui.md`, released as
 1.0.0-beta on 2026-12-07).
 
@@ -193,7 +193,15 @@ the same (`--hash`), and `zig build test` as before.
    its widgets: one answer may move the focus another sees. Menu
    buttons and popovers (`retained_overlays.zig`) the same way, a
    popover by a passive handler beside its anchor's own; a handler that
-   asks for another build is answered again in it. Next: tables.
+   asks for another build is answered again in it. Selectors
+   (`signals.Selector`, `ui.reactive.Selector`) wake only the rows whose
+   answer changed. A window holds several islands (`retained_prefix.zig`):
+   the first shown keeps every fast path, the others keep their boxes
+   and are laid out and painted as views are. Islands keep their grids
+   (`Island.keepGrid`) and wrapping text. `ui.memo` (`memo.zig`) keeps a
+   part of an immediate view on such an island while its deps stay:
+   hillclimb's memo_hover runs at 0.79 ms a frame against rows_hover's
+   2.02. Next: tables.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

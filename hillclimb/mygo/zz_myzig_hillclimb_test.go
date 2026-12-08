@@ -57,6 +57,8 @@ func hcView(name string) func() {
 	case "kept_hover", "kept_filter", "kept_sort", "kept_search", "kept_page":
 		// mygo's views are all retained: the same rows.
 		return hcRowsView(strings.TrimPrefix(name, "kept_"))
+	case "memo_hover", "memo_filter", "memo_sort", "memo_search", "memo_page":
+		return hcRowsView(strings.TrimPrefix(name, "memo_"))
 	default:
 		return hcDashboard
 	}

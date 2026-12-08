@@ -103,7 +103,7 @@ pub fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, 
     if (layer) fx.beginLayer(p, st.blur, rect4, clip4);
 
     paintOwn(p, index, n, clip, opacity, selectable);
-    if (p.rec) |rec| if (index >= 1 and index <= c.island.kept) rec.node(rec.ctx, p, index, clip, opacity, selectable, first_own, layer or local != null);
+    if (p.rec) |rec| if (c.island.inKept(index)) rec.node(rec.ctx, p, index, clip, opacity, selectable, first_own, layer or local != null);
     if (n.interactive and visible.w > 0 and visible.h > 0) c.next_hits.append(c.gpa, xf.hit(&p.sp, n.id, index, visible, false)) catch {};
 
     var child_clip = clip;
@@ -238,7 +238,7 @@ fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.
     } else {
         // A retained island's line, as it was: what it painted then
         // (while its boxes stay where they were, or moved with its box).
-        if ((c.island.placed or c.island.shifted) and index >= 1 and index <= c.island.kept and keep_mod.keeps(t, sel != null)) if (c.island.island) |isl| if (isl.lines) |fns| {
+        if ((c.island.placed or c.island.shifted) and c.island.inKept(index) and keep_mod.keeps(t, sel != null)) if (c.island.island) |isl| if (isl.lines) |fns| {
             const D = struct {
                 c: *Context,
                 out: *std.ArrayList(metal.Instance),

@@ -118,8 +118,13 @@ pub const Island = struct {
     /// A binding changed its size or place since it was measured.
     dirty: bool = true,
     size: ?Size = null,
-    /// Holds a scrolling box, whose offset arranging reads each frame.
+    /// Holds a scrolling box, whose offset arranging reads.
     scrolls: bool = false,
+    /// Its scrolling boxes as last arranged: while their offsets stay,
+    /// its places are kept (`keptPlaces`) and their limits put again.
+    /// `follows`: one follows its end, and is arranged each frame.
+    marks: std.ArrayList(Mark) = .empty,
+    follows: bool = false,
     /// A binding changed a size or a place since it was arranged.
     moved: bool = true,
     places: ?Places = null,
@@ -146,6 +151,7 @@ pub const Island = struct {
     grids: std.ArrayList(KeptGrid) = .empty,
 
     const KeptGrid = struct { id: u64, spec: @import("grid.zig").Spec };
+    const Mark = struct { id: u64, offset: f32, limit: ?f32 };
 
     const Size = struct { avail: f32, scale: f32, measured: types.Size, base: types.Size, flexible: bool };
     /// Where its box was arranged, in what view, culling or not.
@@ -293,6 +299,8 @@ pub const Island = struct {
         isl.paint.deinit(isl.events.gpa);
         isl.refs.deinit(isl.events.gpa);
         isl.refs = .empty;
+        isl.marks.deinit(isl.events.gpa);
+        isl.marks = .empty;
         isl.dead = 0;
         if (isl.c) |c| c.island.grids -= @intCast(isl.grids.items.len);
         isl.grids = .empty;
@@ -459,7 +467,7 @@ pub fn keptPlaces(c: *Context, rect: types.Rect) Kept {
     const isl = c.island.island orelse return .again;
     const now: Island.Places = .{ .rect = rect, .view = c.layout_view, .culling = cull.on(c) };
     const last = isl.places;
-    const still = !isl.moved and !isl.scrolls and !@import("direction.zig").mirrors(c);
+    const still = !isl.moved and (!isl.scrolls or scrolled(c, isl)) and !@import("direction.zig").mirrors(c);
     isl.places = now;
     isl.moved = false;
     const p = last orelse return .again;
@@ -474,6 +482,31 @@ pub fn keptPlaces(c: *Context, rect: types.Rect) Kept {
     if (p.rect.w != rect.w or p.rect.h != rect.h or !(if (isl.shifter) |f| f.can(isl.reach, dx, dy) else false)) return .again;
     c.island.shifted = true;
     return .{ .moved = .{ dx, dy } };
+}
+
+/// Whether its scrolling boxes are where it was last arranged with.
+fn scrolled(c: *Context, isl: *const Island) bool {
+    if (isl.follows or isl.marks.items.len == 0) return false;
+    for (isl.marks.items) |m| if ((c.scroll.get(m.id) orelse 0) != m.offset) return false;
+    return true;
+}
+
+/// Its scrolling boxes' offsets and limits, as arranged this frame; or,
+/// kept, their limits again (the frame's, cleared before layout).
+fn mark(c: *Context, isl: *Island, kept: bool) void {
+    if (kept) {
+        for (isl.marks.items) |m| if (m.limit) |l| c.scroll_limit.put(c.gpa, m.id, l) catch {};
+        return;
+    }
+    isl.marks.clearRetainingCapacity();
+    isl.follows = false;
+    for (c.nodes.items[isl.base..][0..isl.len]) |n| if (n.style.scroll and n.id != 0) {
+        if (n.style.follow_end) isl.follows = true;
+        isl.marks.append(isl.events.gpa, .{ .id = n.id, .offset = c.scroll.get(n.id) orelse 0, .limit = c.scroll_limit.get(n.id) }) catch {
+            isl.follows = true;
+            return;
+        };
+    };
 }
 
 /// What becomes of the island's places (`keptPlaces`): kept where they
@@ -514,6 +547,7 @@ pub fn rects(c: *Context) void {
         }
     };
     if (!shown) return c.rects.dropIsland();
+    if (slot.island.?.scrolls) mark(c, slot.island.?, slot.placed or slot.shifted);
     // Where the last frame put them: their places are kept.
     if ((slot.placed or slot.shifted) and c.rects.island_kept) return;
     // Shown, the island was built, with its code.

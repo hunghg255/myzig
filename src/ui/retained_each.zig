@@ -26,6 +26,8 @@ pub const Row = struct {
     start: u32 = 0,
     len: u32 = 0,
     gen: u32 = 0,
+    /// What its row function keeps of it (`retained_table.zig`'s row).
+    data: ?*anyopaque = null,
     scope: ?*signals.Effect = null,
     arena: std.heap.ArenaAllocator,
     /// Its bindings' boxes, and its handlers (`retained_events.zig`).
@@ -56,6 +58,8 @@ pub const Each = struct {
     /// The items changed since the rows were made.
     pending: bool = false,
     ready: bool = false,
+    /// Told when its rows were made, kept, moved or let go of.
+    after: ?After = null,
     sync: *const fn (e: *Each, c: *Context) void,
     destroy: *const fn (e: *Each, gpa: std.mem.Allocator) void,
 
@@ -67,6 +71,11 @@ pub const Each = struct {
         e.spare.deinit(gpa);
         e.destroy(e, gpa);
     }
+};
+
+pub const After = struct {
+    ctx: *anyopaque,
+    f: *const fn (ctx: *anyopaque, e: *Each) void,
 };
 
 /// `Island.each`: a box of `style` with a row per item of `items(ctx)`.
@@ -168,6 +177,7 @@ fn mount(c: *Context, e: *Each, k: u64, arg: *const anyopaque, build: *const fn 
         break :made m;
     };
     row.key = k;
+    row.data = null;
     const box = isl.base + e.rel;
     const tops = c.nodes.items[box].child_count;
     const start: u32 = @intCast(c.nodes.items.len);
@@ -238,6 +248,7 @@ pub fn flush(c: *Context, isl: *Island) void {
         e.sync(e, c);
         _ = c.stack.pop();
         relink(c, isl, e);
+        if (e.after) |a| a.f(a.ctx, e);
         isl.resized(e.rel);
         // Something in the new rows is laid out wherever it is.
         if (c.nodes.items[box].pinned) {

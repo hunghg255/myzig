@@ -202,7 +202,14 @@ the same (`--hash`), and `zig build test` as before.
    part of an immediate view on such an island while its deps stay:
    hillclimb's memo_hover runs at 0.88 ms a frame against rows_hover's
    2.13, and memo_search, whose rows a query hides and shows, at 0.98
-   against 2.08. Next: tables.
+   against 2.08. Tables (`retained_table.zig`): `ui.table`'s header and
+   rows made once, the rows a keyed list whose places stripe them
+   (`Each.after`), the choice a key behind a selector, the sort a signal
+   the items read. An island holding a scrolling box keeps its places
+   while the offset stays, its limits put again (`Island.marks`); a
+   write forgets the ink of its boxes only (`Held.touched`); a handler
+   that writes none of its boxes is painted for nothing (`paints`). Next:
+   several rows chosen, column widths and frozen columns in islands.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

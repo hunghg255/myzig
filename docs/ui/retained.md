@@ -358,6 +358,78 @@ const Table = struct {
 It is the [signals plugin](../plugins/signals.md)'s `Selector`, after
 Solid's `createSelector` and mygo's `Selector`.
 
+## Tables
+
+`ui.island.table` is [`ui.table`](lists.md#tables) in an island. Its header and
+rows are made once. Its rows are a keyed list over the app's items.
+
+```zig
+const Files = struct {
+    isl: ui.Island,
+    table: ui.island.TableState = .{},
+    files: []const File,
+    sorted: []File,
+
+    fn island(s: *Files, c: *ui.Context, isl: *ui.Island) void {
+        _ = ui.island.table(c, isl, File, &s.table, &columns, .{}, s, items, key, cell);
+    }
+
+    fn items(s: *Files) []const File {
+        // Reads the sort: a header click sorts the rows again.
+        @memcpy(s.sorted, s.files);
+        if (s.table.sort.get()) |by| sortFiles(s.sorted, by);
+        return s.sorted;
+    }
+
+    fn key(_: *Files, f: File) u64 {
+        return f.id;
+    }
+
+    fn cell(_: *Files, c: *ui.Context, _: *ui.Island, f: File, col: usize) void {
+        switch (col) {
+            0 => ui.text(c, f.name, .{}),
+            else => ui.textf(c, .{}, "{d} KB", .{f.size}),
+        }
+    }
+};
+```
+
+| Function | |
+|---|---|
+| `ui.island.table(c, isl, T, state, columns, opts, ctx, items, key, cell)` | a header for `columns` and a row per item; returns the table's box |
+
+| `TableState` field | |
+|---|---|
+| `selected` | `Signal(?u64)`: the chosen row's key |
+| `sort` | `Signal(?Sort)`: set by a sortable column's header; `items` reads it |
+| `submitted` | `Signal(u32)`: counts Enter and double clicks on a row |
+
+`TableOptions` has `row_height`, `header_height`, `width`, `height` and
+`striped`, as `ui.table`'s options.
+
+- It looks as `ui.table` does, frame for frame: hover, the chosen row, stripes and the header's arrows.
+- A click chooses a row and focuses the table. The arrows, Page Up and Down, Home and End move the choice; the row is scrolled into view.
+- The choice is a key, so it follows its row when the rows are sorted or filtered.
+- A selector tells each row whether it is chosen: a new choice paints two rows.
+- Sorted, the rows move; none is made again. Stripes follow the rows' places.
+- Every row is kept. Rows out of view are not laid out or painted.
+- `columns` lives as long as the island. Call `state.deinit()` after the island's.
+
+Not yet in an island: choosing several rows or cells, dragging, column
+widths, frozen columns, sideways scrolling, menus and header tooltips.
+
+A frame, in milliseconds (`ui.table` / island, CPU renderer, ReleaseFast):
+
+| rows | hover | a key | sorted | the wheel |
+|---:|---:|---:|---:|---:|
+| 200 | 0.10 / 0.04 | 0.11 / 0.03 | 0.25 / 0.15 | 0.10 / 0.10 |
+| 2,000 | 0.11 / 0.07 | 0.08 / 0.05 | 0.53 / 1.24 | 0.08 / 0.36 |
+| 20,000 | 0.11 / 2.5 | 0.12 / 1.5 | 4.8 / 32 | 0.10 / 10 |
+
+`ui.table` builds only the rows in view. An island keeps every row, so a
+scroll or a sort reaches all of them. Up to a few thousand rows an island
+table costs less; for tens of thousands, use `ui.table`.
+
 ## Several islands
 
 A window may hold several islands, such as a list and a side panel.
@@ -381,7 +453,8 @@ A window may hold several islands, such as a list and a side panel.
 - While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
 - While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.
 - When the island moved only up or down, a line that moved with it takes its glyphs from last frame. They are placed again as painting would place them, to the bit.
-- While its boxes stay or move with its box, what each box may paint (its ink) is kept, not found again each frame. A binding or handler that writes a box starts it anew.
+- A scrolling box inside it keeps the island's places while its offset stays. When it scrolls, the island is arranged again.
+- While its boxes stay or move with its box, what each box may paint (its ink) is kept, not found again each frame. A binding or handler that writes a box finds its ink again, and that of the boxes it is in.
 - While its boxes stay where they were, the island takes what it painted last frame. Only the boxes its bindings and handlers reached are painted again, in place. A box that paints more or fewer instances, or that was not painted, has the island painted whole.
 - An island not shown for a frame is let go of, with its bindings. It is built again when shown.
 - Text a binding returns must live while it shows: state's, or static.
@@ -391,7 +464,7 @@ A window may hold several islands, such as a list and a side panel.
 
 This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
 
-- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders, selects, menu buttons and popovers: no other widgets.
+- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders, selects, menu buttons, popovers and tables: no other widgets.
 - Wrapping text and grids are kept. A grid inside a list's row is not.
 - A list's row is one box, and a list is not inside another list's row.
 - The items `items` returns must live until the list changes again.

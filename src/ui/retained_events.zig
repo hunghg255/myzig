@@ -27,6 +27,10 @@ pub const Options = struct {
     /// its box is, not how the pointer relates to it: for what a box
     /// with a handler of its own also opens (a popover beside a button).
     passive: bool = false,
+    /// Its answer may write its boxes (and those inside it), which are
+    /// then painted again; false for one that writes none (a table's
+    /// keys, which move its choice through its rows' own handlers).
+    paints: bool = true,
 };
 
 /// Answers box `index` with `it`; true while it needs answering again
@@ -135,7 +139,7 @@ pub const Events = struct {
         const index = base + h.rel;
         // What it answers may write its boxes: they may paint otherwise.
         const isl: *@import("retained.zig").Island = @alignCast(@fieldParentPtr("events", e));
-        isl.paint.touch(e.gpa, h.rel, @intCast(@import("layout_cull.zig").lastOf(c.nodes.items, index) - base));
+        if (h.opts.paints) isl.paint.touch(e.gpa, h.rel, @intCast(@import("layout_cull.zig").lastOf(c.nodes.items, index) - base));
         // The island's focusable boxes are in the order already.
         const order = c.focus_order.items.len;
         const id = c.nodes.items[index].id;

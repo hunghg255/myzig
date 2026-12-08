@@ -34,14 +34,48 @@ pub const Held = struct {
     at: [2]f32 = .{ 0, 0 },
     /// The layout (`Context.layout_seq`) they were last read in.
     seq: u32 = 0,
-    /// A binding or handler wrote a box since (`island_paint.State.touch`).
+    /// Found anew next frame: the island's boxes moved or went.
     stale: bool = true,
+    /// The boxes a binding or handler wrote since (`island_paint.State.touch`),
+    /// from the island's first: their inks are found again.
+    touched: std.ArrayList([2]u32) = .empty,
     /// The island's first box, whose ink is held first.
     lo: u32 = 1,
 
     pub fn deinit(h: *Held, gpa: std.mem.Allocator) void {
         h.ink.deinit(gpa);
         h.done.deinit(gpa);
+        h.touched.deinit(gpa);
+    }
+
+    /// Boxes `first` to `last` (from the island's first) may ink otherwise.
+    pub fn touch(h: *Held, gpa: std.mem.Allocator, first: u32, last: u32) void {
+        if (h.stale) return;
+        if (h.touched.items.len >= 256) {
+            h.stale = true;
+            return;
+        }
+        h.touched.append(gpa, .{ first, last }) catch {
+            h.stale = true;
+        };
+    }
+
+    /// Forgets the inks of the boxes touched, and of those they are in.
+    fn forgetTouched(h: *Held, nodes: []const Node, base: u32) void {
+        for (h.touched.items) |t| {
+            var i = base + t[0];
+            while (i <= base + t[1]) : (i += 1) {
+                const at = h.atOf(i) orelse continue;
+                h.done.items[at] = false;
+                // The boxes it is in, out of the range (in the tree's
+                // order, those of a box in it are in it or the first's).
+                const p = nodes[i].parent;
+                if (i != base + t[0] and p >= base + t[0] and p <= base + t[1]) continue;
+                var a = p;
+                while (a != none) : (a = nodes[a].parent) h.done.items[h.atOf(a) orelse break] = false;
+            }
+        }
+        h.touched.clearRetainingCapacity();
     }
 
     /// Forgets the ink of box `i`, those inside it and those it is in:
@@ -190,6 +224,7 @@ fn hold(c: *Context, s: *Inks) void {
     defer h.seq = c.layout_seq;
     if (!ok) {
         h.stale = true;
+        h.touched.clearRetainingCapacity();
         return;
     }
     const r = s.nodes[box].rect;
@@ -201,7 +236,8 @@ fn hold(c: *Context, s: *Inks) void {
         h.at = .{ r.x, r.y };
         h.lo = c.island.lo;
         h.stale = false;
-    }
+        h.touched.clearRetainingCapacity();
+    } else h.forgetTouched(s.nodes, isl.base);
     s.held = h;
     s.dx = r.x - h.at[0];
     s.dy = r.y - h.at[1];

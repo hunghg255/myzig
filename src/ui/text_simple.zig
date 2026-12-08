@@ -12,15 +12,15 @@ const std = @import("std");
 const runs = @import("text_runs.zig");
 const utf8 = @import("utf8.zig");
 
-/// What the engine makes of one to three characters.
+/// What the engine makes of one to five characters.
 pub const Short = struct {
     n: usize = 0,
     /// The run font of the first glyph, as text systems number them.
     font: u16 = 0xffff,
     /// Every glyph is in that font.
     one_font: bool = true,
-    glyphs: [3]u16 = .{ 0, 0, 0 },
-    x: [3]f32 = .{ 0, 0, 0 },
+    glyphs: [5]u16 = @splat(0),
+    x: [5]f32 = @splat(0),
     width: f32 = 0,
 };
 
@@ -45,7 +45,8 @@ fn symbol(cp: u21) bool {
 
 /// Whether `ch`, the bytes of one character, keeps `glyph` a space away
 /// from a capital and from a figure, before and after: the contexts the
-/// pairs a line is checked by do not reach.
+/// pairs a line is checked by do not reach. One that does not is placed
+/// from its own surroundings, learned (`Table.variant`).
 fn alike(shaper: anytype, ch: []const u8, glyph: u16) bool {
     for ([_][]const u8{ "H", "0" }) |other| for ([_]bool{ false, true }) |after| {
         var buf: [8]u8 = undefined;
@@ -60,7 +61,24 @@ fn alike(shaper: anytype, ch: []const u8, glyph: u16) bool {
     return true;
 }
 
-const Char = struct { glyph: u16 = 0, advance: f32 = 0, ok: bool = false };
+/// `ctx`: a symbol whose glyph follows what is a space away (`alike`).
+const Char = struct { glyph: u16 = 0, advance: f32 = 0, ok: bool = false, ctx: bool = false };
+
+/// A context symbol as the engine shapes it among its surroundings: its
+/// glyph, its offset from the space before it (past the space's advance),
+/// and the distance from it to what follows (or to the line's end).
+const Variant = struct { glyph: u16 = 0, before: f32 = 0, step: f32 = 0, ok: bool = false };
+
+/// What lies two characters to a side of a context symbol: the line's
+/// edge, a space then the edge, or a character.
+fn side(cps: []const u21, k: usize, comptime dir: enum { left, right }) u32 {
+    const n = cps.len;
+    const d: usize = switch (dir) {
+        .left => if (k >= 2) return @as(u32, cps[k - 2]) + 2 else k,
+        .right => if (k + 2 < n) return @as(u32, cps[k + 2]) + 2 else n - 1 - k,
+    };
+    return @intCast(d);
+}
 const Pair = struct { kern: f32, complex: bool };
 
 const max_chars = 512;
@@ -72,10 +90,13 @@ pub const Table = struct {
     ascii: [95]?Char = @splat(null),
     others: std.AutoHashMapUnmanaged(u21, Char) = .empty,
     pairs: std.AutoHashMapUnmanaged(u64, Pair) = .empty,
+    /// Context symbols by (what is two to the left, the symbol, two to the right).
+    variants: std.AutoHashMapUnmanaged([3]u32, Variant) = .empty,
 
     pub fn deinit(t: *Table, gpa: std.mem.Allocator) void {
         t.others.deinit(gpa);
         t.pairs.deinit(gpa);
+        t.variants.deinit(gpa);
     }
 
     fn learn(t: *Table, shaper: anytype, cp: u21) Char {
@@ -84,7 +105,8 @@ pub const Table = struct {
         const s = shaper.short(buf[0..n]);
         if (s.n != 1 or s.font != t.font or !s.one_font) return .{};
         const c: Char = .{ .glyph = s.glyphs[0], .advance = s.width, .ok = true };
-        return if (symbol(cp) and !alike(shaper, buf[0..n], c.glyph)) .{} else c;
+        if (symbol(cp) and !alike(shaper, buf[0..n], c.glyph)) return .{ .glyph = c.glyph, .advance = c.advance, .ok = true, .ctx = true };
+        return c;
     }
 
     fn char(t: *Table, gpa: std.mem.Allocator, shaper: anytype, cp: u21) ?Char {
@@ -114,6 +136,41 @@ pub const Table = struct {
         return p;
     }
 
+    /// Context symbol `k` of a line, learned from the engine shaping the
+    /// characters two to each side; the next to it must be spaces.
+    fn variant(t: *Table, gpa: std.mem.Allocator, shaper: anytype, cps: []const u21, info: []const Char, k: usize) ?Variant {
+        const n = cps.len;
+        if (k > 0 and cps[k - 1] != ' ') return null;
+        if (k + 1 < n and cps[k + 1] != ' ') return null;
+        const key: [3]u32 = .{ side(cps, k, .left), cps[k], side(cps, k, .right) };
+        if (t.variants.get(key)) |v| return if (v.ok) v else null;
+        const lo = k -| 2;
+        const hi = @min(n, k + 3);
+        var v: Variant = .{};
+        learn: {
+            var buf: [20]u8 = undefined;
+            var len: usize = 0;
+            for (cps[lo..hi], lo..) |cp, j| {
+                // Another context symbol beside it: the engine places both.
+                if (j != k and info[j].ctx) break :learn;
+                len += std.unicode.utf8Encode(cp, buf[len..]) catch break :learn;
+            }
+            const s = shaper.short(buf[0..len]);
+            const m = hi - lo;
+            if (s.n != m or !s.one_font or s.font != t.font) break :learn;
+            const p = k - lo;
+            for (0..m) |j| if (j != p and s.glyphs[j] != info[lo + j].glyph) break :learn;
+            v = .{
+                .glyph = s.glyphs[p],
+                .before = if (p > 0) s.x[p] - s.x[p - 1] - info[k - 1].advance else 0,
+                .step = if (p + 1 < m) s.x[p + 1] - s.x[p] else s.width - s.x[p],
+                .ok = true,
+            };
+        }
+        t.variants.put(gpa, key, v) catch {};
+        return if (v.ok) v else null;
+    }
+
     /// `s` laid out as the engine would, its glyphs in `gpa`; null when it
     /// needs the engine itself.
     pub fn layout(t: *Table, gpa: std.mem.Allocator, shaper: anytype, s: []const u8) ?runs.Layout {
@@ -132,17 +189,30 @@ pub const Table = struct {
             info[n] = t.char(gpa, shaper, cp) orelse return null;
             i += len;
         }
+        // Context symbols take their glyphs and places from their own
+        // surroundings, learned once.
+        var vars: [max_chars]Variant = undefined;
+        for (0..n) |k| if (info[k].ctx) {
+            vars[k] = t.variant(gpa, shaper, cps[0..n], info[0..n], k) orelse return null;
+        };
         var x: f32 = 0;
         var xs: [max_chars]f32 = undefined;
         for (0..n) |k| {
             if (k > 0) {
-                const p = t.pair(gpa, shaper, cps[k - 1], info[k - 1], cps[k], info[k]);
-                if (p.complex) return null;
-                x += p.kern;
+                if (info[k].ctx) {
+                    x += vars[k].before;
+                } else if (!info[k - 1].ctx) {
+                    const p = t.pair(gpa, shaper, cps[k - 1], info[k - 1], cps[k], info[k]);
+                    if (p.complex) return null;
+                    x += p.kern;
+                }
             }
             xs[k] = x;
-            x += info[k].advance;
+            x += if (info[k].ctx) vars[k].step else info[k].advance;
         }
+        for (0..n) |k| if (info[k].ctx) {
+            info[k].glyph = vars[k].glyph;
+        };
         const glyphs = gpa.alloc(runs.Glyph, n) catch return null;
         for (glyphs, 0..) |*g, k| g.* = .{ .font = t.font, .glyph = info[k].glyph, .x = xs[k], .y = 0, .index = at[k] };
         return .{ .width = x, .glyphs = glyphs };
@@ -157,8 +227,8 @@ test "the fast path from a fake engine: kerning, ligatures, fallbacks" {
         calls: usize = 0,
         fn short(f: *@This(), s: []const u8) Short {
             f.calls += 1;
-            if (std.mem.eql(u8, s, "fi")) return .{ .n = 1, .font = 0, .glyphs = .{ 99, 0, 0 }, .width = 10 };
-            if (std.mem.indexOf(u8, s, "\xc3\xa9") != null) return .{ .n = 1, .font = 1, .glyphs = .{ 1, 0, 0 }, .width = 10 };
+            if (std.mem.eql(u8, s, "fi")) return .{ .n = 1, .font = 0, .glyphs = .{ 99, 0, 0, 0, 0 }, .width = 10 };
+            if (std.mem.indexOf(u8, s, "\xc3\xa9") != null) return .{ .n = 1, .font = 1, .glyphs = .{ 1, 0, 0, 0, 0 }, .width = 10 };
             var out: Short = .{ .n = s.len, .font = 0 };
             for (s, 0..) |c, k| {
                 out.glyphs[k] = c;
@@ -185,26 +255,47 @@ test "the fast path from a fake engine: kerning, ligatures, fallbacks" {
     try std.testing.expectEqual(calls, fake.calls);
 }
 
-test "the fast path: a symbol a font draws otherwise near capitals goes to the engine" {
+test "the fast path: a symbol a font draws otherwise near capitals takes that glyph" {
     const gpa = std.testing.allocator;
-    // "-" a space after a capital is glyph 200 (as Inter raises dashes);
-    // "," is the same everywhere.
+    // "-" a space after a capital is glyph 200 (as Inter raises dashes),
+    // drawn 1 nearer the space; "," is the same everywhere.
     const Fake = struct {
-        fn short(_: *@This(), s: []const u8) Short {
+        calls: usize = 0,
+        fn short(f: *@This(), s: []const u8) Short {
+            f.calls += 1;
             var out: Short = .{ .n = s.len, .font = 0 };
             for (s, 0..) |c, k| {
                 out.glyphs[k] = c;
                 out.x[k] = @floatFromInt(10 * k);
             }
-            if (std.mem.eql(u8, s, "H -")) out.glyphs[2] = 200;
-            out.width = @floatFromInt(10 * s.len);
+            if (std.mem.indexOf(u8, s, "H -")) |at| {
+                out.glyphs[at + 2] = 200;
+                for (out.x[at + 2 .. s.len]) |*x| x.* -= 1;
+            }
+            out.width = @as(f32, @floatFromInt(10 * s.len)) - @as(f32, if (std.mem.indexOf(u8, s, "H -") != null) 1 else 0);
             return out;
         }
     };
     var fake: Fake = .{};
     var t: Table = .{ .font = 0 };
     defer t.deinit(gpa);
-    try std.testing.expect(t.layout(gpa, &fake, "a - b") == null);
-    const l = t.layout(gpa, &fake, "A, b").?;
-    gpa.free(l.glyphs);
+    const raised = t.layout(gpa, &fake, "AH - b").?;
+    defer gpa.free(raised.glyphs);
+    try std.testing.expectEqual(@as(u16, 200), raised.glyphs[3].glyph);
+    try std.testing.expectEqual(@as(f32, 29), raised.glyphs[3].x);
+    try std.testing.expectEqual(@as(f32, 49), raised.glyphs[5].x);
+    try std.testing.expectEqual(@as(f32, 59), raised.width);
+    const plain = t.layout(gpa, &fake, "a - b").?;
+    defer gpa.free(plain.glyphs);
+    try std.testing.expectEqual(@as(u16, '-'), plain.glyphs[2].glyph);
+    try std.testing.expectEqual(@as(f32, 20), plain.glyphs[2].x);
+    // Beside a letter, not a space: the engine places it.
+    try std.testing.expect(t.layout(gpa, &fake, "H-b") == null);
+    // Learned once: the same surroundings again ask nothing.
+    const calls = fake.calls;
+    const again = t.layout(gpa, &fake, "AH - b").?;
+    gpa.free(again.glyphs);
+    try std.testing.expectEqual(calls, fake.calls);
+    const comma = t.layout(gpa, &fake, "A, b").?;
+    gpa.free(comma.glyphs);
 }

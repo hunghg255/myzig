@@ -320,3 +320,26 @@ screenful, yet measuring asked every row's texts for their widths.
   is measured (assistive technology on): instances, hits and rects.
 
 Pixels are unchanged in all 18 scenes, with and without `--whole`.
+
+## Building the tree: bytes, nodes and styles
+
+With rows measured once arranged, rows_hover spends about 80% of a frame
+building its 33,000 nodes. Instructions over the same 90-frame run:
+
+| change | rows_hover | scroll (50 frames) |
+|---|---:|---:|
+| before | 1860 M | 227 M |
+| texts bumped into frame blocks (`frame_bytes.zig`), `print` straight into them | 1643 M | 213 M |
+| a node added without a call while there is room; short texts copied in two halves | 1483 M | 203 M |
+| a style copied 16 bytes at a time, not by compiler_rt's `memcpy` (80 instructions a call) | 1404 M | 194 M |
+
+- A text was copied through the arena's interface (40 instructions) and
+  `memcpy`. `print` grew a buffer, then copied it again.
+- A retained island or row copies its texts into blocks of its own
+  arena: its view runs with a fresh `Bytes`, the frame's put back after.
+- Blocks start at 256 bytes and double to 16 KB, so a row with a few
+  texts keeps a small block.
+- Calling `childId` inline saved 0.5%: not kept.
+- kept_filter: 1576 M to 1481 M.
+
+Pixels are unchanged in all 18 scenes, with and without `--whole`.

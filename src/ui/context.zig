@@ -67,6 +67,7 @@ const Anim = struct { value: f32, frame: u64 };
 pub const Context = struct {
     gpa: std.mem.Allocator,
     arena: std.heap.ArenaAllocator,
+    bytes: @import("frame_bytes.zig").Bytes = .{},
     text: *text.TextSystem,
     theme: Theme = .light,
     size: types.Size = .{},
@@ -257,12 +258,13 @@ pub const Context = struct {
     }
 
     pub fn print(c: *Context, comptime fmt: []const u8, args: anytype) []const u8 {
-        return std.fmt.allocPrint(c.alloc(), fmt, args) catch "…";
+        return c.bytes.print(c.alloc(), fmt, args);
     }
 
     /// Starts building a frame: the root fills the window.
     pub fn begin(c: *Context) void {
         _ = c.arena.reset(.retain_capacity);
+        c.bytes.reset();
         c.stack.clearRetainingCapacity();
         c.overlays.clearRetainingCapacity();
         c.focus_order.clearRetainingCapacity();
@@ -339,7 +341,7 @@ pub const Context = struct {
     /// A leaf of text (`ui.text`), made in place; `in_frame` as `leafInFrame`.
     pub fn textLeaf(c: *Context, width: types.Length, str: []const u8, style: *const types.TextStyle, color: types.Color, spans: []const types.Span, in_frame: bool) u32 {
         const a = c.alloc();
-        const s = if (in_frame) str else a.dupe(u8, str) catch @panic("OOM");
+        const s = if (in_frame) str else c.bytes.dupe(a, str);
         const sp = if (in_frame or spans.len == 0) spans else a.dupe(types.Span, spans) catch @panic("OOM");
         return @import("context_add.zig").text(c, c.childId(null), width, s, style, color, sp);
     }

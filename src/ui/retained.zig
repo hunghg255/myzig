@@ -290,9 +290,13 @@ fn build(c: *Context, isl: *Island, box: u32, state: anytype, comptime view: fn 
     const r = isl.arena.allocator().create(Run) catch @panic("OOM");
     r.* = .{ .s = state, .c = c, .isl = isl };
     // What the view copies into the frame's memory goes in the island's.
+    // Its texts too, in blocks of its own.
+    const frame_bytes = c.bytes;
+    c.bytes = .{};
     std.mem.swap(std.heap.ArenaAllocator, &c.arena, &isl.arena);
     isl.scope = signals.effectScopeWith(r, Run.run);
     std.mem.swap(std.heap.ArenaAllocator, &c.arena, &isl.arena);
+    c.bytes = frame_bytes;
     if (c.overlays.items.len != overlays) @panic("myzig: a retained island holds no overlays for now");
     isl.len = @intCast(c.nodes.items.len - isl.base);
     const n = &c.nodes.items[box];

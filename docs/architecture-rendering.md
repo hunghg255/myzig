@@ -46,6 +46,16 @@ shaping happens during layout; glyph atlases are read during paint.
      (`layout_flex.zig`). It lines up baselines (`layout_baseline.zig`).
    - Absolute boxes, scroll views, grids (`grid_layout.zig`) and right to
      left (`direction.zig`) are handled here.
+   - A box far out of a clipping or scrolling box's view keeps its
+     place. The boxes inside it are not placed or painted, as boxes not
+     yet laid out (`layout_cull.zig`).
+   - A row of a fixed height that fills its parent's width is measured
+     without its boxes. They are measured when the row is arranged, so
+     rows out of view are never measured (`layout_lazy.zig`). Rows with
+     wrapping text, grids and scroll views are measured whole.
+   - Absolute or moved boxes, selectable text, scroll views, the focus,
+     overlays and input handlers pin the boxes around them. With
+     assistive technology on, every box is laid out.
    - Each node's rectangle is recorded by id for the next frame's
      interactions.
 3. **Paint** (`ui/paint.zig`). The laid out tree becomes the renderer's

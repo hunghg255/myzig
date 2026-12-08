@@ -32,6 +32,8 @@ Cách dùng native UI có trong [hướng dẫn native UI](ui/README.md). Render
    - Chiều rộng và các chỗ xuống dòng của mỗi box chữ được giữ theo id qua các frame và so sánh, trong `layout_cache.zig`. Một box được đo lại ở cùng chiều rộng trong một frame thì giữ nguyên kết quả.
    - `arrange` đặt chúng từ trên xuống. Nó chia khoảng trống thừa cho các box grow và lấy bớt từ các box shrink, như CSS flexbox (`layout_flex.zig`). Nó căn baseline (`layout_baseline.zig`).
    - Box absolute, scroll view, grid (`grid_layout.zig`) và phải sang trái (`direction.zig`) được xử lý ở đây.
+   - Một box bị box clip hoặc box cuộn để ngoài vùng nhìn, xa hơn một chiều dài vùng nhìn, vẫn giữ vị trí của nó, còn các box bên trong không được đặt chỗ và không được vẽ (`layout_cull.zig`). Chúng xử sự như box chưa layout. Box absolute hoặc bị dời chỗ, chữ selectable, scroll view, focus, overlay và box có input handler riêng sẽ ghim các box bao quanh. Khi bật công nghệ hỗ trợ, mọi box đều được layout.
+   - Một hàng có chiều cao cố định và lấp đầy chiều rộng của cha được đo mà không cần các box bên trong. Các box đó được đo khi hàng được đặt chỗ, nên hàng ngoài vùng nhìn không bao giờ được đo (`layout_lazy.zig`). Hàng có chữ xuống dòng, grid và scroll view vẫn được đo cả.
    - Hình chữ nhật của mỗi node được ghi theo id cho tương tác ở frame sau.
 3. **Paint** (`ui/paint.zig`). Cây đã layout trở thành các **instance** của renderer, theo thứ tự vẽ.
    - Instance là nền, viền, bóng, dãy glyph, icon, ảnh, gradient, hiệu ứng và mốc layer.

@@ -162,8 +162,9 @@ test "layout cache: scrolling evicts every expired text and keeps live wraps" {
     }
 }
 
-// Even without scratch memory, a sweep makes progress without discarding
-// the text still in view or leaking the entries it removes.
+// Even without scratch memory (a sweep needs none), it makes progress
+// without discarding the text still in view or leaking the entries it
+// removes.
 test "layout cache: scratch allocation failure still evicts old texts" {
     var failing: testing.FailingAllocator = .init(testing.allocator, .{ .fail_index = 0 });
     var s: Scrolling = .{};
@@ -181,7 +182,39 @@ test "layout cache: scratch allocation failure still evicts old texts" {
     t.ctx.arena.deinit();
     t.ctx.arena = .init(failing.allocator());
     @import("layout_cache.zig").beginFrame(&t.ctx);
-    try testing.expect(failing.has_induced_failure);
     try testing.expect(t.ctx.layout_cache.held.count() < before);
     try testing.expectEqual(kept.ptr, t.ctx.layout_cache.held.get(id).?.str.items.ptr);
+}
+
+const Rows = struct {
+    reversed: bool = false,
+
+    fn view(s: *Rows, c: *ui.Context) void {
+        _ = c.open(.{ .width = .fill, .height = .fill, .clip = true }, null);
+        defer c.end();
+        for (0..400) |k| {
+            const i = if (s.reversed) 399 - k else k;
+            ui.textf(c, .{ .size = 13 }, "row {d}@example.com", .{i});
+        }
+    }
+};
+
+test "texts measured from layout's cache stay shaped, so rows reordered after a while are not shaped again" {
+    var s: Rows = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&s, Rows.view), .{ .width = 300, .height = 200 });
+    defer t.deinit();
+    // Many frames in which layout's own cache answers for every text, and
+    // only the first rows show.
+    for (0..200) |_| t.frame();
+    // Every row's line is still kept by the text system: reversing the rows
+    // asks layout's cache about other texts, which the text system has.
+    for (0..400) |i| {
+        var buf: [32]u8 = undefined;
+        const str = try std.fmt.bufPrint(&buf, "row {d}@example.com", .{i});
+        const TS = @TypeOf(t.text);
+        try testing.expect(t.text.cached(TS.key(str, .{ .size = 13 }, 1)) != null);
+    }
+    s.reversed = true;
+    t.frame();
 }

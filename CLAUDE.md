@@ -62,11 +62,12 @@ cd docs && npm run prose      # the docs' style rules (docs/WRITING.md): short p
 
 `zig build test` has no filter option. To run one test, compile the module
 directly with `--test-filter` (a `build_options` module must be supplied;
-write one with `pub const portable: bool = false; pub const inspector: bool = false;`):
+write one with `pub const portable: bool = false; pub const inspector: bool = false;`,
+and the `signals` module, which `ui.reactive` imports):
 
 ```sh
-zig test -lc --dep build_options -Mroot=src/myzig.zig -Mbuild_options=/path/to/bo.zig \
-  --test-filter "part of the test name"
+zig test -lc --dep build_options --dep signals -Mroot=src/myzig.zig -Mbuild_options=/path/to/bo.zig \
+  -Msignals=plugins/signals/src/signals.zig --test-filter "part of the test name"
 ```
 
 On macOS also pass `-lobjc` and `-framework <name>` for each entry of

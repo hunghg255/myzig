@@ -156,6 +156,13 @@ methods and the Edit menu. [Source](../examples/text-input/main.zig)
 Pan and pinch, handled before the scrolling box around them.
 [Source](../examples/gestures/main.zig)
 
+### Invoices
+
+![A table of 2,000 invoices sorted by amount, unpaid only.](images/showcase/retained.jpg)
+
+2,000 rows in a retained island, made once and changed by signals.
+[Source](../examples/retained/main.zig)
+
 ### Counter
 
 ![A large 0 above Increment and Reset buttons.](images/showcase/counter.jpg)

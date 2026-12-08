@@ -1,0 +1,371 @@
+# Retained islands
+
+A retained island is a box whose children a view makes once and keeps.
+Signals change them through bindings; the view never runs again. Use one
+for a large part of a window that changes little, such as a table of
+thousands of rows.
+
+```zig
+const Table = struct {
+    isl: ui.Island,
+    hovered: [3000]ui.reactive.Signal(bool) = @splat(.init(false)),
+
+    fn view(s: *Table, c: *ui.Context) void {
+        ui.column(c, .{ .width = .fill, .height = .fill, .clip = true });
+        defer ui.end(c);
+        ui.retained(c, &s.isl, .{ .width = .fill }, s, rows);
+    }
+
+    fn rows(s: *Table, c: *ui.Context, isl: *ui.Island) void {
+        for (0..3000) |i| {
+            const row = c.open(.{ .direction = .row, .height = .{ .px = 28 } }, null);
+            isl.bind(row, .paint, &s.hovered[i], struct {
+                fn f(h: *ui.reactive.Signal(bool), n: *ui.Node) void {
+                    n.style.background = if (h.get()) ui.Color.hex(0xe8f0fe) else ui.Color.white;
+                }
+            }.f);
+            ui.textf(c, .{ .size = 12 }, "Row {d}", .{i});
+            c.end();
+        }
+    }
+};
+```
+
+Make the island with `ui.Island.init(gpa)` and free it with `deinit`.
+
+Use an island only where an immediate view is too slow. See
+[Immediate or retained](performance.md#immediate-or-retained).
+
+| Function | |
+|---|---|
+| `ui.retained(c, &isl, style, state, view)` | a box of `style` holding the island |
+| `isl.bind(index, change, ctx, f)` | runs `f` on box `index` now and when a signal it read changes |
+| `isl.bindText(index, ctx, f)` | binds a text box's text to what `f` returns |
+
+`change` is `.paint` for how a box looks, `.layout` for its size or place.
+
+## A complete app
+
+![A table of 2,000 invoices kept in an island, sorted by amount, unpaid only.](../images/ui/retained-invoices.png)
+
+2,000 invoices in an island, with an immediate toolbar above it:
+
+- the search field, the switch and the checkbox are `ui.*` widgets. They set signals.
+- `items` reads those signals. When one changes, the rows follow.
+- Each row is made once. Its "Paid" button sets the row's own signal, and a binding paints the row.
+
+The source is [examples/retained/main.zig](../../examples/retained/main.zig). Build it with `zig build` and run `zig-out/bin/retained`.
+
+```zig
+const std = @import("std");
+const myzig = @import("myzig");
+const ui = myzig.ui;
+const Signal = ui.reactive.Signal;
+
+const count = 2000;
+const names = [_][]const u8{ "Ada", "Grace", "Linus", "Margaret", "Alan", "Barbara", "Ken", "Edsger" };
+
+const Invoices = struct {
+    isl: ?ui.Island = null,
+    search: ui.TextBuffer = .{},
+    only_open: bool = false,
+    by_amount: bool = false,
+    // What the island reads. When one changes, its rows follow.
+    query: Signal(u64) = .init(0),
+    open_only: Signal(bool) = .init(false),
+    sorted: Signal(bool) = .init(false),
+    paid: [count]Signal(bool) = @splat(.init(false)),
+    shown: [count]u32 = undefined,
+    shown_len: usize = count,
+
+    fn name(i: u32) []const u8 {
+        return names[i % names.len];
+    }
+
+    fn amount(i: u32) u32 {
+        return (i * 7919) % 10_000;
+    }
+
+    pub fn view(s: *Invoices, c: *ui.Context) void {
+        ui.column(c, .{ .width = .fill, .height = .fill, .padding = .all(16), .gap = 12 });
+        defer ui.end(c);
+        // The toolbar runs every frame, as any view does.
+        ui.row(c, .{ .width = .fill, .gap = 12, .align_items = .center });
+        if (ui.textField(c, &s.search, .{ .placeholder = "Name starts with", .label = "Search", .width = .{ .px = 180 } }).changed)
+            s.query.set(s.search.gen);
+        if (ui.toggle(c, "Unpaid only", &s.only_open)) s.open_only.set(s.only_open);
+        if (ui.checkbox(c, "Largest first", &s.by_amount)) s.sorted.set(s.by_amount);
+        ui.spacer(c);
+        ui.textf(c, .{ .color = c.theme.muted }, "{d} invoices", .{s.shown_len});
+        ui.end(c);
+        // The rows are made once, in the island.
+        ui.scroll(c, .{ .width = .fill, .height = .fill });
+        defer ui.end(c);
+        if (s.isl == null) s.isl = .init(c.gpa);
+        ui.retained(c, &s.isl.?, .{ .width = .fill, .direction = .column }, s, island);
+    }
+
+    fn island(s: *Invoices, c: *ui.Context, isl: *ui.Island) void {
+        _ = isl.each(c, u32, .{ .width = .fill, .direction = .column }, s, items, key, row);
+    }
+
+    /// The invoices shown. It reads signals, so the list follows them.
+    fn items(s: *Invoices) []const u32 {
+        _ = s.query.get();
+        const only = s.open_only.get();
+        const q = s.search.text();
+        var n: usize = 0;
+        for (0..count) |k| {
+            const i: u32 = @intCast(k);
+            if (only and s.paid[i].get()) continue;
+            if (q.len > 0 and !std.ascii.startsWithIgnoreCase(name(i), q)) continue;
+            s.shown[n] = i;
+            n += 1;
+        }
+        const list = s.shown[0..n];
+        if (s.sorted.get()) std.mem.sort(u32, list, {}, struct {
+            fn more(_: void, a: u32, b: u32) bool {
+                return amount(a) > amount(b) or (amount(a) == amount(b) and a < b);
+            }
+        }.more);
+        s.shown_len = n;
+        return list;
+    }
+
+    fn key(_: *Invoices, i: u32) u64 {
+        return i;
+    }
+
+    /// One row, made once for its invoice.
+    fn row(s: *Invoices, c: *ui.Context, isl: *ui.Island, i: u32) void {
+        const box = c.open(.{ .direction = .row, .width = .fill, .height = .{ .px = 32 }, .gap = 12, .align_items = .center, .padding = .xy(8, 0) }, null);
+        defer c.end();
+        // Paid, the row is green: only this box is written again.
+        isl.bind(box, .paint, &s.paid[i], struct {
+            fn f(p: *Signal(bool), n: *ui.Node) void {
+                n.style.background = if (p.get()) ui.Color.hex(0xe6f4ea) else null;
+            }
+        }.f);
+        _ = c.open(.{ .width = .{ .px = 48 } }, null);
+        ui.textf(c, .{ .size = 13, .color = c.theme.muted }, "#{d:0>4}", .{i});
+        c.end();
+        ui.text(c, name(i), .{ .size = 13 });
+        ui.spacer(c);
+        ui.textf(c, .{ .size = 13 }, "${d}.{d:0>2}", .{ amount(i) / 100, amount(i) % 100 });
+        _ = ui.island.button(c, isl, "Paid", .{ .size = 12 }, &s.paid[i], struct {
+            fn f(p: *Signal(bool)) void {
+                p.set(!p.peek());
+            }
+        }.f);
+    }
+};
+
+pub fn main(init: std.process.Init) !void {
+    const app = try myzig.App.create(init, .{ .name = "Invoices" });
+    defer app.destroy();
+    var state: Invoices = .{};
+    defer if (state.isl) |*isl| isl.deinit();
+    _ = try app.newWindow(.{
+        .title = "Invoices",
+        .width = 600,
+        .height = 480,
+        .content = .{ .view = .init(&state, Invoices.view) },
+    });
+    try app.run();
+}
+```
+
+## Buttons and events
+
+```zig
+_ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
+    fn f(x: *Table) void {
+        x.saved.set(x.saved.peek() + 1);
+    }
+}.f);
+```
+
+| Function | |
+|---|---|
+| `ui.island.button(c, isl, title, opts, ctx, on_click)` | `ui.button` in an island; returns its box |
+| `isl.on(index, opts, ctx, f)` | `f` gets the box's `Interaction` when it may have changed |
+
+- An island's button looks as `ui.button` looks, frame for frame: hover, press, focus ring.
+- Enter and Space click a focused button. A disabled one takes no click.
+- Tab reaches an island's buttons in their place in the tree.
+- A frame answers only the boxes under the pointer, pressed or focused, those that were last frame, and those whose signals changed.
+- It answers them in their order in the tree, as an immediate view runs its widgets.
+- With assistive technology on, every box is answered and described.
+
+## Text fields
+
+```zig
+_ = ui.island.textField(c, isl, &s.query, .{ .placeholder = "Search" }, s, struct {
+    fn f(x: *Table, r: ui.island.FieldResult) void {
+        // The list reads `query.text()` and this signal.
+        if (r.changed) x.typed.set(x.query.gen);
+    }
+}.f);
+```
+
+| Function | |
+|---|---|
+| `ui.island.textField(c, isl, buffer, opts, ctx, on_edit)` | `ui.textField` in an island; returns its box |
+
+- It looks and edits as `ui.textField` does, frame for frame: typing, selection, input methods, the suggestion, passwords, scrolling to the caret.
+- `on_edit` runs when the text changed, Return was pressed or the suggestion was taken.
+- It shows what `buffer`'s functions do (`set`, `select`, `clear`, `replace`) in the next frame. Bytes written to the buffer directly are not seen.
+- A frame answers it while it is under the pointer or focused, or when its buffer changed.
+
+## Form controls
+
+```zig
+_ = ui.island.checkbox(c, isl, "Agree", &s.agree);
+_ = ui.island.toggle(c, isl, "Dark", &s.dark);
+_ = ui.island.radio(c, isl, Size, &s.size, .small, "Small");
+_ = ui.island.slider(c, isl, &s.volume, .{ .label = "Volume" });
+```
+
+| Function | Signal |
+|---|---|
+| `ui.island.checkbox(c, isl, title, value)` | `bool` |
+| `ui.island.toggle(c, isl, title, value)` | `bool` |
+| `ui.island.radio(c, isl, T, selected, value, title)` | `T` |
+| `ui.island.slider(c, isl, value, opts)` | `f32` |
+
+- Each looks and answers as its immediate twin does, frame for frame: hover, clicks, Tab, Enter and Space, the arrows, a drag.
+- A click or a drag sets the signal. Setting it from elsewhere changes the control in the next frame, easing as the twin does.
+- Each returns its box.
+
+## Selects
+
+```zig
+_ = ui.island.select(c, isl, &s.plan, &plans, &s.plan_state, .{ .label = "Plan" });
+```
+
+| Function | |
+|---|---|
+| `ui.island.select(c, isl, selected, options, state, opts)` | `ui.select` in an island over a `usize` signal; returns its box |
+
+- Its box is made once. Its popup is an overlay, built each frame it shows by `ui.select`'s own code, while the select is answered.
+- It opens, chooses and closes as `ui.select` does: a click, the arrows, Enter, Escape, a press outside.
+- `options` and `state` live as long as the island.
+
+## Menus and popovers
+
+```zig
+_ = ui.island.menuButton(c, isl, "File", &s.file, .{}, s, struct {
+    fn f(x: *State, m: *ui.MenuPanel) void {
+        if (m.item("New", .{})) x.made.set(x.made.peek() + 1);
+    }
+}.f);
+const more = ui.island.button(c, isl, "More", .{}, s, struct {
+    fn f(x: *State) void {
+        x.more.toggle();
+    }
+}.f);
+ui.island.popover(isl, more, &s.more, .{}, s, struct {
+    fn f(x: *State, cx: *ui.Context) void {
+        if (ui.button(cx, "Rename", .{}).clicked) x.more.close();
+    }
+}.f);
+```
+
+| Function | |
+|---|---|
+| `ui.island.menuButton(c, isl, title, menu, opts, ctx, items)` | `ui.menuButton` in an island; `items` builds the open menu |
+| `ui.island.popover(isl, anchor, state, opts, ctx, content)` | a popover beside box `anchor` while `state` is open |
+
+- The button is made once. The menu or the popover is built each frame it shows by the immediate code, and its items or content are an immediate view.
+- They open, choose and close as their immediate twins do: the pointer, the arrows, Enter, Escape, a press outside.
+- A box that asks for another build while answered is answered again in it.
+
+## Keyed lists
+
+```zig
+fn island(s: *Table, c: *ui.Context, isl: *ui.Island) void {
+    _ = isl.each(c, u32, .{ .width = .fill }, s, items, key, row);
+}
+
+fn items(s: *Table) []const u32 {
+    // Reads signals: when they change, the list changes.
+    const only = s.only_active.get();
+    var n: usize = 0;
+    for (s.all) |id| if (!only or s.active(id)) {
+        s.shown[n] = id;
+        n += 1;
+    };
+    return s.shown[0..n];
+}
+
+fn key(_: *Table, id: u32) u64 {
+    return id;
+}
+
+fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
+    ui.row(c, .{ .height = .{ .px = 28 } });
+    defer ui.end(c);
+    ui.textf(c, .{ .size = 12 }, "Row {d}", .{id});
+    _ = ui.island.button(c, isl, "Open", .{}, &s.opened[id], open);
+}
+```
+
+| Function | |
+|---|---|
+| `isl.each(c, T, style, ctx, items, key, row)` | a box of `style` with a row per item; returns the box |
+
+- `items` reads signals. When one changes, the list follows `items` again.
+- A row is made once for its key. Rows that stay move; none is made again.
+- A key that goes takes its row with it: its boxes, bindings and buttons.
+- Rows' ids are `c.keyed(key)`'s, so the focus and animations follow a row.
+- Changed while the view builds, the list shows the change in that frame: the frame is built again.
+- The boxes of rows that went are taken out once they outnumber the others.
+- Rows that went keep their memory for the rows to come.
+
+## Behavior
+
+- The view runs once, the first frame that shows the island.
+- A binding writes only its own box. Nothing is diffed.
+- The island's style comes from the frame, so the outer view may move it each frame.
+- A `.layout` binding marks its box and the boxes it is in. Only those are measured again.
+- Its boxes keep their places while its box, its view and their sizes stay the same.
+- When only its box moves (a page scrolled by an offset), its boxes move with it. They are not arranged again. Boxes that come into view are arranged. Moves on a grid of 1/16 point land where arranging would put them; other moves arrange the island again.
+- Rows out of view are not laid out or painted, as in an immediate view.
+- While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
+- While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.
+- When the island moved only up or down, a line that moved with it takes its glyphs from last frame. They are placed again as painting would place them, to the bit.
+- While its boxes stay or move with its box, what each box may paint (its ink) is kept, not found again each frame. A binding or handler that writes a box starts it anew.
+- While its boxes stay where they were, the island takes what it painted last frame. Only the boxes its bindings and handlers reached are painted again, in place. A box that paints more or fewer instances, or that was not painted, has the island painted whole.
+- An island not shown for a frame is let go of, with its bindings. It is built again when shown.
+- Text a binding returns must live while it shows: state's, or static.
+- What an island shows is what the same view built each frame shows. Tests compare them instance for instance.
+
+## Limits
+
+This is phase 5 of [the retained UI RFC](../../rfc/retained-ui.md):
+
+- One island per window.
+- Boxes, text, buttons, text fields, checkboxes, switches, radio buttons, sliders, selects, menu buttons and popovers: no other widgets, no wrapping text, no grids.
+- A list's row is one box, and a list is not inside another list's row.
+- The items `items` returns must live until the list changes again.
+- An island's boxes are written by its bindings, its handlers or `isl.node`. A write from elsewhere (`c.node` in the outer view) may not be painted.
+- A frame after a signal changes comes as it does today: from input, or a request to redraw.
+
+## Cost
+
+hillclimb's 3,000 rows (`kept_*` against `rows_*`), the work of a frame
+counted by callgrind:
+
+| scene | immediate | island |
+|---|---:|---:|
+| one row's look | 32.9 M instructions | 1.6 M |
+| the rows move a page | 33.0 M | 2.4 M |
+| sorted, every row moves | 40.0 M | 2.8 M |
+| filtered, 2,000 rows go or come | 24.5 M | 16.7 M |
+| searched, letter by letter | 19.9 M | 19.0 M |
+
+A row made costs about what a row built each frame costs. A list gains
+most when its rows stay.
+
+The pixels are the same frame for frame (`--hash`). Painting asks for
+the ink of the boxes it reaches only, in islands and immediate views.

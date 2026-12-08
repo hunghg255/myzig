@@ -3,11 +3,11 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const mod = b.addModule("signals", .{
-        .root_source_file = b.path("src/signals.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
+    // myzig's own module of these sources: native UI's retained views
+    // (`ui.reactive`) and an app's signals are one graph.
+    const myzig = b.dependency("myzig", .{ .target = target, .optimize = optimize });
+    const mod = myzig.module("signals");
+    b.modules.put(b.graph.arena, b.dupe("signals"), mod) catch @panic("OOM");
 
     const filters = b.option([]const []const u8, "test-filter", "Run only the tests whose names contain this") orelse &.{};
     const tests = b.addTest(.{ .filters = filters, .root_module = mod });
@@ -18,7 +18,6 @@ pub fn build(b: *std.Build) void {
     check.dependOn(&tests.step);
 
     // The example needs myzig; the module itself doesn't.
-    const myzig = b.dependency("myzig", .{ .target = target, .optimize = optimize });
     const example = b.addExecutable(.{
         .name = "signals-example",
         .root_module = b.createModule(.{

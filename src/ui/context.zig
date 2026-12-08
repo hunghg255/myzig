@@ -10,6 +10,8 @@ const types = @import("types.zig");
 const Theme = @import("theme.zig").Theme;
 const text = @import("text.zig");
 
+const ids = @import("context_ids.zig");
+const cull = @import("layout_cull.zig");
 const node_mod = @import("node.zig");
 pub const none = node_mod.none;
 pub const Content = node_mod.Content;
@@ -65,6 +67,7 @@ const Anim = struct { value: f32, frame: u64 };
 pub const Context = struct {
     gpa: std.mem.Allocator,
     arena: std.heap.ArenaAllocator,
+    bytes: @import("frame_bytes.zig").Bytes = .{},
     text: *text.TextSystem,
     theme: Theme = .light,
     size: types.Size = .{},
@@ -81,13 +84,15 @@ pub const Context = struct {
     caret_at: f64 = 0,
 
     nodes: std.ArrayList(Node) = .empty,
+    /// The retained island whose boxes the tree keeps (`retained.zig`).
+    island: @import("retained.zig").Slot = .{},
     stack: std.ArrayList(u32) = .empty,
     /// Boxes over everything else (`openOverlay`), in the order opened:
     /// the root's last children once the view is built.
     overlays: std.ArrayList(u32) = .empty,
 
     // Kept across frames.
-    rects: std.AutoHashMapUnmanaged(u64, types.Rect) = .empty,
+    rects: @import("rects.zig").Rects = .{},
     hits: std.ArrayList(Hit) = .empty,
     next_hits: std.ArrayList(Hit) = .empty,
     anims: std.AutoHashMapUnmanaged(u64, Anim) = .empty,
@@ -128,6 +133,8 @@ pub const Context = struct {
     /// they were (`Node.measured_at`); and what layout keeps across
     /// frames (`layout_cache.zig`).
     layout_pass: u32 = 0,
+    /// What the boxes being arranged may show in (`layout_cull.zig`).
+    layout_view: types.Rect = .{},
     layout_seq: u32 = 0,
     layout_cache: @import("layout_cache.zig").Cache = .{},
     /// Text selected in `selectable` boxes, and this frame's Copy: asked
@@ -208,6 +215,7 @@ pub const Context = struct {
     }
 
     pub fn deinit(c: *Context) void {
+        if (c.island.island) |isl| isl.c = null;
         c.arena.deinit();
         c.nodes.deinit(c.gpa);
         c.stack.deinit(c.gpa);
@@ -250,13 +258,13 @@ pub const Context = struct {
     }
 
     pub fn print(c: *Context, comptime fmt: []const u8, args: anytype) []const u8 {
-        return std.fmt.allocPrint(c.alloc(), fmt, args) catch "…";
+        return c.bytes.print(c.alloc(), fmt, args);
     }
 
     /// Starts building a frame: the root fills the window.
     pub fn begin(c: *Context) void {
         _ = c.arena.reset(.retain_capacity);
-        c.nodes.clearRetainingCapacity();
+        c.bytes.reset();
         c.stack.clearRetainingCapacity();
         c.overlays.clearRetainingCapacity();
         c.focus_order.clearRetainingCapacity();
@@ -274,10 +282,10 @@ pub const Context = struct {
         press_check.begin(c);
         scroll_check.begin(c);
         if (c.web) |l| l.built.clearRetainingCapacity();
-        c.nodes.append(c.gpa, .{
+        @import("retained.zig").restart(c, .{
             .id = 0x9e3779b97f4a7c15,
             .style = .{ .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h }, .background = c.theme.background },
-        }) catch @panic("OOM");
+        });
         c.stack.append(c.gpa, 0) catch @panic("OOM");
     }
 
@@ -323,37 +331,25 @@ pub const Context = struct {
     }
 
     fn childId(c: *Context, key: ?[]const u8) u64 {
-        const parent = &c.nodes.items[c.stack.items[c.stack.items.len - 1]];
-        var h = std.hash.Wyhash.init(parent.id);
-        const k = key orelse c.next_key;
-        c.next_key = null;
-        if (k) |v| {
-            h.update(v);
-        } else if (c.next_key_int) |n| {
-            h.update("#");
-            h.update(std.mem.asBytes(&n));
-        } else h.update(std.mem.asBytes(&parent.child_count));
-        c.next_key_int = null;
-        return h.final();
+        return ids.childId(c, key);
     }
 
-    fn add(c: *Context, new_node: Node) u32 {
-        const parent_index = c.stack.items[c.stack.items.len - 1];
-        const index: u32 = @intCast(c.nodes.items.len);
-        var n = new_node;
-        n.parent = parent_index;
-        c.nodes.append(c.gpa, n) catch @panic("OOM");
-        const parent = &c.nodes.items[parent_index];
-        if (parent.last_child == none) parent.first_child = index else c.nodes.items[parent.last_child].next = index;
-        parent.last_child = index;
-        parent.child_count += 1;
-        return index;
+    fn add(c: *Context, id: u64, noalias style: *const types.Style, content: Content) u32 {
+        return @import("context_add.zig").add(c, id, style, content);
+    }
+
+    /// A leaf of text (`ui.text`), made in place; `in_frame` as `leafInFrame`.
+    pub fn textLeaf(c: *Context, width: types.Length, str: []const u8, style: *const types.TextStyle, color: types.Color, spans: []const types.Span, in_frame: bool) u32 {
+        const a = c.alloc();
+        const s = if (in_frame) str else c.bytes.dupe(a, str);
+        const sp = if (in_frame or spans.len == 0) spans else a.dupe(types.Span, spans) catch @panic("OOM");
+        return @import("context_add.zig").text(c, c.childId(null), width, s, style, color, sp);
     }
 
     /// Opens a box; its children follow until `end`.
     pub fn open(c: *Context, style: types.Style, key: ?[]const u8) u32 {
-        const index = c.add(.{ .id = c.childId(key), .style = style });
-        c.stack.append(c.gpa, index) catch @panic("OOM");
+        const index = c.add(c.childId(key), &style, .none);
+        c.stack.appendBounded(index) catch c.stack.append(c.gpa, index) catch @panic("OOM");
         return index;
     }
 
@@ -364,6 +360,8 @@ pub const Context = struct {
     /// make it fill the window.
     pub fn openOverlay(c: *Context, style: types.Style, key: ?[]const u8) u32 {
         const index: u32 = @intCast(c.nodes.items.len);
+        // Its boxes lie among those of where it is opened.
+        cull.pinOpen(c);
         // Its id comes from where it is opened and its key (or its place
         // among the frame's overlays), not from its siblings: the boxes
         // after it keep their ids whether it shows or not.
@@ -411,13 +409,27 @@ pub const Context = struct {
     /// the frame's memory: layout and paint read them after the view has
     /// returned, so a view may free or change them at once.
     pub fn leaf(c: *Context, style: types.Style, content: Content, key: ?[]const u8) u32 {
-        var kept = content;
-        if (kept == .text) {
-            const a = c.alloc();
-            kept.text.str = a.dupe(u8, kept.text.str) catch @panic("OOM");
-            if (kept.text.spans.len > 0) kept.text.spans = a.dupe(types.Span, kept.text.spans) catch @panic("OOM");
-        }
-        return c.add(.{ .id = c.childId(key), .style = style, .content = kept });
+        return c.leafIn(style, content, key, false);
+    }
+
+    /// `leaf` for content whose text is already in the frame's memory
+    /// (`print`): kept as it is, not copied again.
+    pub fn leafInFrame(c: *Context, style: types.Style, content: Content, key: ?[]const u8) u32 {
+        return c.leafIn(style, content, key, true);
+    }
+
+    fn leafIn(c: *Context, style: types.Style, content: Content, key: ?[]const u8, in_frame: bool) u32 {
+        const index = c.add(c.childId(key), &style, content);
+        // The text, copied in the node itself rather than in a copy of it.
+        if (!in_frame) switch (c.nodes.items[index].content) {
+            .text => |*t| {
+                const a = c.alloc();
+                t.str = a.dupe(u8, t.str) catch @panic("OOM");
+                if (t.spans.len > 0) t.spans = a.dupe(types.Span, t.spans) catch @panic("OOM");
+            },
+            else => {},
+        };
+        return index;
     }
 
     pub fn node(c: *Context, index: u32) *Node {
@@ -496,28 +508,8 @@ pub const Context = struct {
 
     /// Whether this event is the key combination `want`, which the view then
     /// takes: `if (c.shortcut(.{ .key = 'k', .cmd = true })) clear();`
-    pub fn shortcut(c: *Context, want_in: Shortcut) bool {
-        // Command shortcuts are Control ones where there is no Command key.
-        const want = want_in.native();
-        const s = (c.input.shortcut orelse return c.plainKey(want)).native();
-        if (s.key != want.key or s.cmd != want.cmd or s.ctrl != want.ctrl or s.alt != want.alt or s.shift != want.shift) return false;
-        c.shortcut_taken = true;
-        c.changed = true;
-        c.input.shortcut = null;
-        return true;
-    }
-
-    /// Delete and the like without a modifier come as keys on every
-    /// backend: `shortcut` takes them as such, unless a text field had the
-    /// keyboard (they edit its text).
-    fn plainKey(c: *Context, want: Shortcut) bool {
-        const k = want.plainKey() orelse return false;
-        const held = c.input.shift or c.input.cmd or c.input.ctrl;
-        if (c.text_had_keys or held or c.input.key != k) return false;
-        c.shortcut_taken = true;
-        c.changed = true;
-        c.input.key = null;
-        return true;
+    pub fn shortcut(c: *Context, want: Shortcut) bool {
+        return @import("context_keys.zig").shortcut(c, want);
     }
 
     /// Asks for another frame as soon as the display can show it: for

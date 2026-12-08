@@ -91,7 +91,7 @@ pub fn divider(c: *Context) void {
 pub fn text(c: *Context, str: []const u8, style: types.TextStyle) void {
     const color = style.color orelse c.theme.text;
     const width: types.Length = if (style.wrap) .fill else .auto;
-    _ = c.leaf(.{ .width = width }, .{ .text = .{ .str = str, .style = style, .color = color } }, null);
+    _ = c.textLeaf(width, str, &style, color, &.{}, false);
 }
 
 /// Text whose byte ranges `spans` have colors of their own (ANSI output,
@@ -99,11 +99,14 @@ pub fn text(c: *Context, str: []const u8, style: types.TextStyle) void {
 pub fn richText(c: *Context, str: []const u8, spans: []const types.Span, style: types.TextStyle) void {
     const color = style.color orelse c.theme.text;
     const width: types.Length = if (style.wrap) .fill else .auto;
-    _ = c.leaf(.{ .width = width }, .{ .text = .{ .str = str, .style = style, .color = color, .spans = spans } }, null);
+    _ = c.textLeaf(width, str, &style, color, spans, false);
 }
 
 pub fn textf(c: *Context, style: types.TextStyle, comptime fmt: []const u8, args: anytype) void {
-    text(c, c.print(fmt, args), style);
+    // Printed into the frame's memory: the leaf keeps it as it is.
+    const color = style.color orelse c.theme.text;
+    const width: types.Length = if (style.wrap) .fill else .auto;
+    _ = c.textLeaf(width, c.print(fmt, args), &style, color, &.{}, true);
 }
 
 pub const IconOptions = struct {
@@ -215,9 +218,9 @@ pub const ButtonOptions = struct {
     icon: []const u8 = "",
 };
 
-pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
-    const th = c.theme;
-    const i = c.open(.{
+/// A button's box, before how the pointer relates to it.
+pub fn buttonStyle(opts: ButtonOptions) Style {
+    return .{
         .direction = .row,
         .width = opts.width,
         .padding = .xy(opts.size, opts.size * 0.5),
@@ -226,18 +229,14 @@ pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
         .justify = .center,
         .opacity = if (opts.disabled) 0.45 else 1,
         .control = true,
-    }, null);
-    defer c.end();
-    var it = c.interact(i, .{ .focusable = !opts.disabled, .keys = !opts.disabled });
-    // An icon alone is named by its symbol, unless the app names it.
-    c.describe(it.id, .{ .role = .button, .disabled = opts.disabled, .label = if (title.len == 0) opts.icon else null });
-    if (opts.disabled) {
-        it.clicked = false;
-        it.hovered = false;
-        it.pressed = false;
-    }
-    const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
-    const press = c.animate(it.id, 1, if (it.pressed) 1 else 0, 30);
+    };
+}
+
+/// A button's look, `hover` and `press` of the way there (0 to 1): its
+/// box's style, and the color of its title. `button` and a retained
+/// island's (`retained_widgets.zig`) share it.
+pub fn buttonLook(c: *Context, i: u32, it: Interaction, opts: ButtonOptions, hover: f32, press: f32) Color {
+    const th = c.theme;
     const n = c.node(i);
     var fg = th.text;
     switch (opts.variant) {
@@ -263,15 +262,41 @@ pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
     focusRing(c, i, it);
     n.style.offset.y = press * 0.5;
     n.style.gap = opts.size * 0.4;
+    return fg;
+}
+
+/// What a button tells assistive technology.
+pub fn describeButton(c: *Context, id: u64, title: []const u8, opts: ButtonOptions) void {
+    // An icon alone is named by its symbol, unless the app names it.
+    c.describe(id, .{ .role = .button, .disabled = opts.disabled, .label = if (title.len == 0) opts.icon else null });
+}
+
+pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
+    const i = c.open(buttonStyle(opts), null);
+    defer c.end();
+    var it = c.interact(i, .{ .focusable = !opts.disabled, .keys = !opts.disabled });
+    describeButton(c, it.id, title, opts);
+    if (opts.disabled) {
+        it.clicked = false;
+        it.hovered = false;
+        it.pressed = false;
+    }
+    const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
+    const press = c.animate(it.id, 1, if (it.pressed) 1 else 0, 30);
+    const fg = buttonLook(c, i, it, opts, hover, press);
     if (it.clicked) c.changed = true;
+    buttonContent(c, title, opts, fg);
+    return it;
+}
+
+/// A button's icon and title.
+pub fn buttonContent(c: *Context, title: []const u8, opts: ButtonOptions, fg: Color) void {
     if (opts.icon.len > 0) icon(c, opts.icon, .{ .size = opts.size, .weight = .medium, .color = fg });
     if (title.len > 0) text(c, title, .{ .size = opts.size, .weight = .medium, .color = fg });
-    return it;
 }
 
 /// A checkbox and its label; returns true when toggled.
 pub fn checkbox(c: *Context, title: []const u8, value: *bool) bool {
-    const th = c.theme;
     const it = pressable(c, .{ .direction = .row, .gap = 8, .align_items = .center, .control = true }, null);
     defer c.end();
     if (it.clicked) {
@@ -281,28 +306,42 @@ pub fn checkbox(c: *Context, title: []const u8, value: *bool) bool {
     c.describe(it.id, .{ .role = .checkbox, .label = title, .checked = if (value.*) .on else .off });
     const t = c.animate(it.id, 0, if (value.*) 1 else 0, 22);
     const hover = c.animate(it.id, 1, if (it.hovered) 1 else 0, 20);
-    _ = c.open(.{
-        .width = .{ .px = 18 },
-        .height = .{ .px = 18 },
-        .radius = 5,
-        .background = th.surface.mix(th.surface_hover, hover * (1 - t)).mix(th.accent, t),
-        .border = th.border.mix(th.accent, t),
-        .align_items = .center,
-        .justify = .center,
-    }, null);
-    if (t > 0.01) _ = c.leaf(.{ .opacity = t, .offset = .{ .y = -0.5 } }, .{ .text = .{
-        .str = "✓",
-        .style = .{ .size = 12, .weight = .bold },
-        .color = th.accent_text,
-    } }, null);
+    const look = checkLook(c, t, hover, 5);
+    _ = c.open(look.box, null);
+    if (look.mark) |m| _ = c.leaf(m.style, m.content, null);
     c.end();
     text(c, title, .{});
     return it.clicked;
 }
 
+/// A box in a control, as made: its style and what it shows.
+pub const Leaf = @import("textfield.zig").Leaf;
+
+/// A checkbox's box (a radio's, with `radius` 9) and its mark, `t` of the
+/// way to checked, `hover` of the way to hovered.
+pub fn checkLook(c: *const Context, t: f32, hover: f32, radius: f32) struct { box: Style, mark: ?Leaf } {
+    const th = c.theme;
+    const box: Style = .{
+        .width = .{ .px = 18 },
+        .height = .{ .px = 18 },
+        .radius = radius,
+        .background = th.surface.mix(th.surface_hover, hover * (1 - t)).mix(th.accent, t),
+        .border = th.border.mix(th.accent, t),
+        .align_items = .center,
+        .justify = .center,
+    };
+    if (t <= 0.01) return .{ .box = box, .mark = null };
+    // A radio's dot grows in; a checkbox's tick fades in.
+    if (radius > 5) return .{ .box = box, .mark = .{ .style = .{ .width = .{ .px = 7 * t }, .height = .{ .px = 7 * t }, .radius = 3.5 * t, .background = th.accent_text } } };
+    return .{ .box = box, .mark = .{ .style = .{ .opacity = t, .offset = .{ .y = -0.5 } }, .content = .{ .text = .{
+        .str = "✓",
+        .style = .{ .size = 12, .weight = .bold },
+        .color = th.accent_text,
+    } } } };
+}
+
 /// A switch and its label; returns true when toggled.
 pub fn toggle(c: *Context, title: []const u8, value: *bool) bool {
-    const th = c.theme;
     const it = pressable(c, .{ .direction = .row, .gap = 10, .align_items = .center, .control = true }, null);
     defer c.end();
     if (it.clicked) {
@@ -311,15 +350,25 @@ pub fn toggle(c: *Context, title: []const u8, value: *bool) bool {
     }
     c.describe(it.id, .{ .role = .switch_, .label = title, .checked = if (value.*) .on else .off });
     const t = c.animate(it.id, 0, if (value.*) 1 else 0, 16);
-    _ = c.open(.{
+    const look = switchLook(c, t);
+    _ = c.open(look.track, null);
+    _ = c.leaf(look.knob, .none, null);
+    c.end();
+    text(c, title, .{});
+    return it.clicked;
+}
+
+/// A switch's track and knob, `t` of the way to on.
+pub fn switchLook(c: *const Context, t: f32) struct { track: Style, knob: Style } {
+    const th = c.theme;
+    return .{ .track = .{
         .direction = .row,
         .width = .{ .px = 40 },
         .height = .{ .px = 24 },
         .radius = 12,
         .padding = .{ .left = 2 + t * 16, .top = 2 },
         .background = th.track.mix(th.accent, t),
-    }, null);
-    _ = c.leaf(.{
+    }, .knob = .{
         .width = .{ .px = 20 },
         .height = .{ .px = 20 },
         .radius = 10,
@@ -327,10 +376,7 @@ pub fn toggle(c: *Context, title: []const u8, value: *bool) bool {
         // would hide a near white knob.
         .background = th.knob.mix(th.accent_text, t),
         .shadow = .{ .color = .{ .a = 0.25 }, .blur = 3, .y = 1 },
-    }, .none, null);
-    c.end();
-    text(c, title, .{});
-    return it.clicked;
+    } };
 }
 
 pub const SliderOptions = struct {
@@ -347,47 +393,54 @@ pub const SliderOptions = struct {
 
 /// A slider over `value`; returns true while it changes it.
 pub fn slider(c: *Context, value: *f32, opts: SliderOptions) bool {
-    const th = c.theme;
-    const knob: f32 = 18;
     const i = c.open(.{ .direction = .row, .width = opts.width, .height = .{ .px = 22 }, .align_items = .center, .control = true }, null);
     defer c.end();
     const it = c.interact(i, .{ .focusable = true });
     focusRing(c, i, it);
-    var changed = false;
+    const changed = if (sliderInput(c, it, value.*, opts)) |v| blk: {
+        value.* = v;
+        break :blk true;
+    } else false;
+    if (opts.held) |h| h.* = it.pressed;
+    c.describe(it.id, .{ .role = .slider, .label = opts.label, .range = .{ .min = opts.min, .max = opts.max, .now = value.*, .step = (opts.max - opts.min) / 20 } });
+    const hover = c.animate(it.id, 0, if (it.hovered or it.pressed) 1 else 0, 20);
+    for (sliderLook(c, value.*, opts, hover)) |l| _ = c.leaf(l, .none, null);
+    return changed;
+}
+
+const knob_size: f32 = 18;
+
+/// The value the arrows or the pointer give a slider this frame, if it
+/// changed.
+pub fn sliderInput(c: *Context, it: Interaction, value: f32, opts: SliderOptions) ?f32 {
+    var v = value;
     // Focused, the arrows move it by a twentieth of its range.
     if (it.focused) if (c.input.key) |k| if (k == .left or k == .right) {
         const step = (opts.max - opts.min) / 20;
-        const v = std.math.clamp(value.* + if (k == .right) step else -step, @min(opts.min, opts.max), @max(opts.min, opts.max));
-        if (v != value.*) {
-            value.* = v;
-            changed = true;
-            c.changed = true;
-        }
+        v = std.math.clamp(v + if (k == .right) step else -step, @min(opts.min, opts.max), @max(opts.min, opts.max));
     };
     if (it.pressed) if (it.rect) |r| {
-        const t = std.math.clamp((c.input.mouse.x - r.x - knob / 2) / @max(1, r.w - knob), 0, 1);
-        const v = opts.min + t * (opts.max - opts.min);
-        if (v != value.*) {
-            value.* = v;
-            changed = true;
-            c.changed = true;
-        }
+        const t = std.math.clamp((c.input.mouse.x - r.x - knob_size / 2) / @max(1, r.w - knob_size), 0, 1);
+        v = opts.min + t * (opts.max - opts.min);
     };
-    if (opts.held) |h| h.* = it.pressed;
-    c.describe(it.id, .{ .role = .slider, .label = opts.label, .range = .{ .min = opts.min, .max = opts.max, .now = value.*, .step = (opts.max - opts.min) / 20 } });
-    const t = std.math.clamp((value.* - opts.min) / (opts.max - opts.min), 0, 1);
-    const hover = c.animate(it.id, 0, if (it.hovered or it.pressed) 1 else 0, 20);
-    _ = c.leaf(.{ .grow = t, .height = .{ .px = 4 }, .radius = 2, .background = th.accent }, .none, null);
-    _ = c.leaf(.{
-        .width = .{ .px = knob },
-        .height = .{ .px = knob },
-        .radius = knob / 2,
+    if (v == value) return null;
+    c.changed = true;
+    return v;
+}
+
+/// A slider's filled track, knob and empty track at `value`, `hover` of
+/// the way to hovered.
+pub fn sliderLook(c: *const Context, value: f32, opts: SliderOptions, hover: f32) [3]Style {
+    const th = c.theme;
+    const t = std.math.clamp((value - opts.min) / (opts.max - opts.min), 0, 1);
+    return .{ .{ .grow = t, .height = .{ .px = 4 }, .radius = 2, .background = th.accent }, .{
+        .width = .{ .px = knob_size },
+        .height = .{ .px = knob_size },
+        .radius = knob_size / 2,
         .background = th.knob,
         .border = th.border.mix(th.accent, hover),
         .shadow = .{ .color = .{ .a = 0.2 + 0.1 * hover }, .blur = 3 + 2 * hover, .y = 1 },
-    }, .none, null);
-    _ = c.leaf(.{ .grow = 1 - t, .height = .{ .px = 4 }, .radius = 2, .background = th.track }, .none, null);
-    return changed;
+    }, .{ .grow = 1 - t, .height = .{ .px = 4 }, .radius = 2, .background = th.track } };
 }
 
 /// A bar filled to `value`, between 0 and 1, easing toward it.

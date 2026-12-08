@@ -27,6 +27,8 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     c.animating = false;
     c.frame_in = null;
     ts.setFamilies(theme.font, theme.mono_font);
+    // A retained island's lines are not used by measuring them again.
+    ts.layouts.held = c.island.kept;
     ts.beginFrame();
 
     const t0 = now();
@@ -66,11 +68,11 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     if (c.layout_seq == 0) c.layout_seq = 1;
     c.layout_pass = c.layout_seq;
     @import("layout_cache.zig").beginFrame(c);
-    _ = layout.measure(c, 0, size.w);
+    _ = layout.measureRoot(c, size.w);
     layout.arrange(c, 0, .{ .w = size.w, .h = size.h });
     c.layout_pass = 0;
-    c.rects.clearRetainingCapacity();
-    for (c.nodes.items) |n| c.rects.put(c.gpa, n.id, n.rect) catch {};
+    // Boxes inside one out of view have no place (`layout_cull.zig`).
+    @import("retained.zig").rects(c);
 
     const t2 = now();
     ts.images.reset_during_frame = false;

@@ -10,6 +10,7 @@ const access = @import("access.zig");
 const access_text = @import("access_text.zig");
 const Context = ctx_mod.Context;
 const EditState = ctx_mod.EditState;
+const Content = @import("node.zig").Content;
 
 /// The text a field edits, kept by the app.
 pub const TextBuffer = struct {
@@ -19,6 +20,8 @@ pub const TextBuffer = struct {
     /// and where the selection starts (null: at the caret).
     want_caret: ?usize = null,
     want_anchor: ?usize = null,
+    /// Counts its changes, for those that show it (`ui.island.textField`).
+    gen: u32 = 0,
 
     pub fn text(b: *const TextBuffer) []const u8 {
         return b.buf[0..b.len];
@@ -39,6 +42,7 @@ pub const TextBuffer = struct {
     }
 
     pub fn clear(b: *TextBuffer) void {
+        b.gen +%= 1;
         b.len = 0;
         b.want_caret = 0;
     }
@@ -55,6 +59,7 @@ pub const TextBuffer = struct {
     /// Replaces bytes [from, to) with `s`, as much of it as fits, never
     /// cutting a UTF-8 sequence; returns the bytes inserted.
     pub fn replace(b: *TextBuffer, from: usize, to: usize, s: []const u8) usize {
+        b.gen +%= 1;
         const removed = to - from;
         var n = @min(s.len, b.buf.len - (b.len - removed));
         while (n > 0 and n < s.len and (s[n] & 0xc0) == 0x80) n -= 1;
@@ -271,23 +276,49 @@ pub fn caretInk(c: *Context, id: u64, at: usize, len: usize, ink: types.Color) t
 }
 
 pub fn textField(c: *Context, buffer: *TextBuffer, opts: Options) Result {
-    const th = c.theme;
-    const style: types.TextStyle = .{ .size = opts.size };
+    const i = c.open(boxStyle(opts), null);
+    defer c.end();
+    if (opts.disabled and c.focus == c.node(i).id) c.focus = 0;
+    const it = c.interact(i, .{ .focusable = !opts.disabled });
+    const f = frame(c, i, it, buffer, opts) orelse return .{ .focused = it.focused };
+    const p = parts(c, it, buffer, f.edit, opts, f.result.focused);
+    for (p.leaves) |leaf| if (leaf) |l| {
+        _ = c.leaf(l.style, l.content, null);
+    };
+    tell(c, it, buffer, f.edit, opts, f.result.focused);
+    return f.result;
+}
+
+/// The field's box, before its look.
+pub fn boxStyle(opts: Options) types.Style {
     const pad_x: f32 = if (opts.bare) 0 else 10;
-    const i = c.open(.{
+    return .{
         .direction = .row,
         .width = opts.width,
         .padding = .xy(pad_x, if (opts.bare) 2 else 7),
         .radius = 8,
-        .background = if (opts.bare) null else th.surface,
-        .border = if (opts.bare) null else th.border,
+        .background = null,
+        .border = null,
         .align_items = .center,
         .clip = true,
         .opacity = if (opts.disabled) 0.45 else 1,
-    }, null);
-    defer c.end();
-    if (opts.disabled and c.focus == c.node(i).id) c.focus = 0;
-    const it = c.interact(i, .{ .focusable = !opts.disabled });
+    };
+}
+
+pub const Frame = struct {
+    result: Result,
+    edit: *EditState,
+    /// How far its focus ring has come, 0 to 1.
+    focus: f32,
+};
+
+/// A frame of field `i`, answered with `it`: its look, and what the
+/// pointer, the keys and the app did to its text. Null when its edit
+/// state could not be kept.
+pub fn frame(c: *Context, i: u32, it: ctx_mod.Interaction, buffer: *TextBuffer, opts: Options) ?Frame {
+    const th = c.theme;
+    const style: types.TextStyle = .{ .size = opts.size };
+    const pad_x: f32 = if (opts.bare) 0 else 10;
     c.describe(it.id, .{ .disabled = opts.disabled });
     if (it.hovered and !opts.disabled) {
         c.cursor_hand = false;
@@ -296,13 +327,14 @@ pub fn textField(c: *Context, buffer: *TextBuffer, opts: Options) Result {
     const focus_t = c.animate(it.id, 0, if (it.focused) 1 else 0, 20);
     const n = c.node(i);
     if (!opts.bare) {
+        n.style.background = th.surface;
         n.style.border = th.border.mix(th.ring, focus_t);
         n.style.border_width = 1 + focus_t;
         if (focus_t > 0.01) n.style.shadow = .{ .color = th.ring.alpha(0.25 * focus_t), .blur = 6, .y = 0 };
     }
 
     var result: Result = .{ .focused = it.focused };
-    const entry = c.edits.getOrPut(c.gpa, it.id) catch return result;
+    const entry = c.edits.getOrPut(c.gpa, it.id) catch return null;
     if (!entry.found_existing) entry.value_ptr.* = .{ .caret = buffer.len, .anchor = buffer.len };
     const e = entry.value_ptr;
     if (buffer.want_caret) |at| {
@@ -320,21 +352,6 @@ pub fn textField(c: *Context, buffer: *TextBuffer, opts: Options) Result {
     }
     e.caret = @min(e.caret, buffer.len);
     e.anchor = @min(e.anchor, buffer.len);
-
-    // What is drawn: bullets for passwords, one per character.
-    const shownOf = struct {
-        fn f(s: []const u8, password: bool, buf: []const u8) []const u8 {
-            if (!password) return s;
-            const count = std.unicode.utf8CountCodepoints(s) catch s.len;
-            return buf[0..@min(count * 3, buf.len)];
-        }
-    }.f;
-    const shownIndex = struct {
-        fn f(s: []const u8, password: bool, i_: usize) usize {
-            if (!password) return i_;
-            return (std.unicode.utf8CountCodepoints(s[0..i_]) catch i_) * 3;
-        }
-    }.f;
 
     if (it.focused) {
         if (it.rect) |r| {
@@ -390,9 +407,24 @@ pub fn textField(c: *Context, buffer: *TextBuffer, opts: Options) Result {
         e.selecting = false;
     }
 
-    const focused = it.focused and c.focus == it.id;
-    result.focused = focused;
+    result.focused = it.focused and c.focus == it.id;
     result.caret = e.caret;
+    return .{ .result = result, .edit = e, .focus = focus_t };
+}
+
+/// A box in a field: its style and what it shows.
+pub const Leaf = struct { style: types.Style, content: Content = .none };
+
+/// What a field holds, in order: the selection, the text (or the
+/// placeholder), the suggestion, what an input method composes, the caret.
+pub const Parts = struct { leaves: [5]?Leaf = @splat(null) };
+
+/// The boxes in a field this frame; keeps its caret in view.
+pub fn parts(c: *Context, it: ctx_mod.Interaction, buffer: *const TextBuffer, e: *EditState, opts: Options, focused: bool) Parts {
+    const th = c.theme;
+    const style: types.TextStyle = .{ .size = opts.size };
+    const pad_x: f32 = if (opts.bare) 0 else 10;
+    var p: Parts = .{};
     const s = buffer.text();
     const shown = shownOf(s, opts.password, bullets);
     const lh = c.text.font(style).lineHeight();
@@ -410,23 +442,34 @@ pub fn textField(c: *Context, buffer: *TextBuffer, opts: Options) Result {
     if (focused and hi > lo) {
         const x0 = c.text.caretX(shown, style, shownIndex(s, opts.password, lo));
         const x1 = c.text.caretX(shown, style, shownIndex(s, opts.password, hi));
-        _ = c.leaf(.{ .absolute = true, .width = .{ .px = x1 - x0 }, .height = .{ .px = lh }, .radius = 2, .background = th.accent.alpha(0.3), .offset = .{ .x = x0 - e.scroll_x } }, .none, null);
+        p.leaves[0] = .{ .style = .{ .absolute = true, .width = .{ .px = x1 - x0 }, .height = .{ .px = lh }, .radius = 2, .background = th.accent.alpha(0.3), .offset = .{ .x = x0 - e.scroll_x } } };
     }
     if (s.len == 0) {
-        _ = c.leaf(.{ .offset = .{ .x = -e.scroll_x } }, .{ .text = .{ .str = opts.placeholder, .style = style, .color = th.muted } }, null);
+        p.leaves[1] = .{ .style = .{ .offset = .{ .x = -e.scroll_x } }, .content = .{ .text = .{ .str = opts.placeholder, .style = style, .color = th.muted } } };
     } else {
-        _ = c.leaf(.{ .offset = .{ .x = -e.scroll_x } }, .{ .text = .{ .str = shown, .style = style, .color = th.text } }, null);
+        p.leaves[1] = .{ .style = .{ .offset = .{ .x = -e.scroll_x } }, .content = .{ .text = .{ .str = shown, .style = style, .color = th.text } } };
         if (opts.suggestion.len > 0 and !opts.password and focused and e.caret == s.len)
-            _ = c.leaf(.{ .offset = .{ .x = -e.scroll_x } }, .{ .text = .{ .str = opts.suggestion, .style = style, .color = th.muted.alpha(0.8) } }, null);
+            p.leaves[2] = .{ .style = .{ .offset = .{ .x = -e.scroll_x } }, .content = .{ .text = .{ .str = opts.suggestion, .style = style, .color = th.muted.alpha(0.8) } } };
     }
     if (focused) if (e.marked) |m| {
         const x0 = c.text.caretX(shown, style, shownIndex(s, opts.password, m[0]));
         const x1 = c.text.caretX(shown, style, shownIndex(s, opts.password, m[1]));
-        _ = c.leaf(.{ .absolute = true, .width = .{ .px = x1 - x0 }, .height = .{ .px = 1.5 }, .background = th.text, .offset = .{ .x = x0 - e.scroll_x, .y = lh - 1 } }, .none, null);
+        p.leaves[3] = .{ .style = .{ .absolute = true, .width = .{ .px = x1 - x0 }, .height = .{ .px = 1.5 }, .background = th.text, .offset = .{ .x = x0 - e.scroll_x, .y = lh - 1 } } };
     };
     if (focused and hi == lo and opts.caret_width > 0) {
-        _ = c.leaf(.{ .absolute = true, .width = .{ .px = caretWidth(c, opts.caret_width) }, .height = .{ .px = lh }, .background = caretInk(c, it.id, e.caret, s.len, th.accentInk()), .offset = .{ .x = caret_x - e.scroll_x } }, .none, null);
+        p.leaves[4] = .{ .style = .{ .absolute = true, .width = .{ .px = caretWidth(c, opts.caret_width) }, .height = .{ .px = lh }, .background = caretInk(c, it.id, e.caret, s.len, th.accentInk()), .offset = .{ .x = caret_x - e.scroll_x } } };
     }
+    return p;
+}
+
+/// What assistive technology and input methods learn of the field.
+pub fn tell(c: *Context, it: ctx_mod.Interaction, buffer: *const TextBuffer, e: *const EditState, opts: Options, focused: bool) void {
+    const style: types.TextStyle = .{ .size = opts.size };
+    const pad_x: f32 = if (opts.bare) 0 else 10;
+    const s = buffer.text();
+    const shown = shownOf(s, opts.password, bullets);
+    const lh = c.text.font(style).lineHeight();
+    const caret_x = c.text.caretX(shown, style, shownIndex(s, opts.password, e.caret));
     // Its value, but a password's; never its children's texts as its name.
     if (c.access.enabled) {
         // Where its characters are, for assistive technology's ranges.
@@ -450,7 +493,18 @@ pub fn textField(c: *Context, buffer: *TextBuffer, opts: Options) Result {
             .caret_rect = .{ .x = r.x + pad_x + caret_x - e.scroll_x, .y = r.y + (r.h - lh) / 2, .w = 1.5, .h = lh },
         };
     }
-    return result;
+}
+
+/// What is drawn: bullets for passwords, one per character.
+fn shownOf(s: []const u8, password: bool, buf: []const u8) []const u8 {
+    if (!password) return s;
+    const count = std.unicode.utf8CountCodepoints(s) catch s.len;
+    return buf[0..@min(count * 3, buf.len)];
+}
+
+fn shownIndex(s: []const u8, password: bool, i_: usize) usize {
+    if (!password) return i_;
+    return (std.unicode.utf8CountCodepoints(s[0..i_]) catch i_) * 3;
 }
 
 fn byteOfCodepoint(s: []const u8, n: usize) usize {

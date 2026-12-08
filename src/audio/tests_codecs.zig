@@ -269,3 +269,34 @@ test "codecs: a header claiming a huge length reserves no more than a bound" {
     defer s.release();
     try std.testing.expectEqual(@as(u64, 2), s.frames());
 }
+
+const Told = struct {
+    left: usize,
+    fn read(ptr: *anyopaque, dst: []f32) anyerror!usize {
+        const l: *Told = @ptrCast(@alignCast(ptr));
+        const n = @min(l.left, dst.len / 2);
+        @memset(dst[0 .. n * 2], 0.25);
+        l.left -= n;
+        return n;
+    }
+};
+
+test "codecs: whatever length a header claims, the sound has the frames that came" {
+    var prng = std.Random.DefaultPrng.init(73);
+    const rand = prng.random();
+    for (0..200) |_| {
+        var l: Told = .{ .left = rand.uintAtMost(usize, 20_000) };
+        const real = l.left;
+        const claims = [_]?u64{ null, 0, real, real * 2, std.math.maxInt(u32), 1 << 40, std.math.maxInt(u64) / 4 };
+        const d: audio.Decoder = .{
+            .ptr = &l,
+            .vtable = &.{ .read = Told.read, .seek = Liar.seek, .deinit = Liar.deinit },
+            .rate = 44100,
+            .channels = 2,
+            .frames = claims[rand.uintLessThan(usize, claims.len)],
+        };
+        const s = try audio.Sound.decode(std.testing.allocator, d);
+        defer s.release();
+        try std.testing.expectEqual(@as(u64, real), s.frames());
+    }
+}

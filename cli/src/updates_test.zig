@@ -204,3 +204,21 @@ test "keygen writes a pair that signs and checks" {
     try std.testing.expectError(error.CommandFailed, updates.keygen(ctx, dir, false));
     try updates.keygen(ctx, dir, true);
 }
+
+test "an update URL with a query or fragment is refused, any other http(s) URL taken" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const gpa = arena.allocator();
+    const pub_text = try updates.encodeKey(gpa, &(try keyPair(1)).public_key.toBytes());
+    const alphabet = "ab/.:?#=";
+    var prng = std.Random.DefaultPrng.init(43);
+    const rand = prng.random();
+    var buf: [24]u8 = undefined;
+    for (0..3000) |_| {
+        const tail = buf[0..rand.uintAtMost(usize, 16)];
+        for (tail) |*ch| ch.* = alphabet[rand.uintLessThan(usize, alphabet.len)];
+        const url = try std.fmt.allocPrint(gpa, "https://x{s}", .{tail});
+        const got = updates.validate(gpa, .{ .public_key = pub_text, .url = url });
+        if (std.mem.indexOfAny(u8, url, "?#") != null) try std.testing.expectError(error.ConfigInvalid, got) else try got;
+    }
+}

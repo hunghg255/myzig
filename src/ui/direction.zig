@@ -124,6 +124,11 @@ pub fn alongLine(c: *Context, t: f32) f32 {
 /// Mirrors what lays out right to left, after `layout.arrange` placed the
 /// tree left to right: each box of a right-to-left box goes to the other
 /// side of it, with what is inside it.
+/// Whether `mirror` moves anything this frame.
+pub fn mirrors(c: *Context) bool {
+    return window(c) != .ltr or scopeCount(c) > 0;
+}
+
 pub fn mirror(c: *Context) void {
     const win = window(c);
     if (win == .ltr and scopeCount(c) == 0) return;

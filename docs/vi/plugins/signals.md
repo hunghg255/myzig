@@ -8,7 +8,7 @@ State toàn cục cho app:
 
 Đây là bản port của [alien-signals](https://github.com/stackblitz/alien-signals) (3.2.1) sang Zig. Nó giữ nguyên các test và thuật toán của alien-signals: một đồ thị push-pull gồm các node nối với nhau bằng link, không cấp phát gì khi một lần đọc thấy không có gì đổi.
 
-Package là `plugins/signals` (module `signals`). Nó không phụ thuộc vào gì, kể cả myzig. Vì vậy nó dùng được như nhau cho native UI, cho các service mà trang web bind tới, và cho Zig thuần.
+Package là `plugins/signals` (module `signals`). Mã nguồn của nó không phụ thuộc vào gì, kể cả myzig. Vì vậy nó dùng được như nhau cho native UI, cho các service mà trang web bind tới, và cho Zig thuần. myzig build chính mã nguồn đó thành module `signals` của mình, mà `ui.reactive` re-export cho các view retained, và plugin lấy module đó từ myzig: một app chỉ có một đồ thị.
 
 ```zig
 const signals = @import("signals");

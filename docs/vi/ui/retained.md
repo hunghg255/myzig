@@ -1,0 +1,391 @@
+<a id="retained-islands"></a>
+
+# Retained island
+
+Retained island là một box có các phần tử con do view tạo một lần rồi giữ lại.
+Signal đổi chúng qua binding; view không chạy lại. Dùng nó cho phần lớn
+của cửa sổ mà ít thay đổi, như bảng hàng nghìn dòng.
+
+```zig
+const Table = struct {
+    isl: ui.Island,
+    hovered: [3000]ui.reactive.Signal(bool) = @splat(.init(false)),
+
+    fn view(s: *Table, c: *ui.Context) void {
+        ui.column(c, .{ .width = .fill, .height = .fill, .clip = true });
+        defer ui.end(c);
+        ui.retained(c, &s.isl, .{ .width = .fill }, s, rows);
+    }
+
+    fn rows(s: *Table, c: *ui.Context, isl: *ui.Island) void {
+        for (0..3000) |i| {
+            const row = c.open(.{ .direction = .row, .height = .{ .px = 28 } }, null);
+            isl.bind(row, .paint, &s.hovered[i], struct {
+                fn f(h: *ui.reactive.Signal(bool), n: *ui.Node) void {
+                    n.style.background = if (h.get()) ui.Color.hex(0xe8f0fe) else ui.Color.white;
+                }
+            }.f);
+            ui.textf(c, .{ .size = 12 }, "Row {d}", .{i});
+            c.end();
+        }
+    }
+};
+```
+
+Tạo island bằng `ui.Island.init(gpa)` và giải phóng bằng `deinit`.
+
+Chỉ dùng island ở chỗ view immediate quá chậm. Xem [Immediate hay retained](performance.md#immediate-or-retained).
+
+| Hàm | |
+|---|---|
+| `ui.retained(c, &isl, style, state, view)` | một box theo `style` chứa island |
+| `isl.bind(index, change, ctx, f)` | chạy `f` trên box `index` ngay, và lại khi signal nó đọc thay đổi |
+| `isl.bindText(index, ctx, f)` | gắn chữ của box chữ với giá trị `f` trả về |
+
+`change` là `.paint` cho dáng vẻ của box, `.layout` cho kích thước hay vị trí.
+
+<a id="a-complete-app"></a>
+
+## Một app hoàn chỉnh
+
+![Bảng 2.000 hóa đơn giữ trong một island, sắp theo số tiền, chỉ hóa đơn chưa trả.](../../images/ui/retained-invoices.png)
+
+2.000 hóa đơn trong một island, phía trên là thanh công cụ immediate:
+
+- ô tìm kiếm, switch và checkbox là widget `ui.*`. Chúng đặt signal.
+- `items` đọc các signal đó. Khi một signal đổi, các dòng đi theo.
+- Mỗi dòng chỉ được tạo một lần. Nút "Paid" đặt signal riêng của dòng, và một binding tô lại dòng đó.
+
+Mã nguồn nằm ở [examples/retained/main.zig](../../../examples/retained/main.zig). Build bằng `zig build` rồi chạy `zig-out/bin/retained`.
+
+```zig
+const std = @import("std");
+const myzig = @import("myzig");
+const ui = myzig.ui;
+const Signal = ui.reactive.Signal;
+
+const count = 2000;
+const names = [_][]const u8{ "Ada", "Grace", "Linus", "Margaret", "Alan", "Barbara", "Ken", "Edsger" };
+
+const Invoices = struct {
+    isl: ?ui.Island = null,
+    search: ui.TextBuffer = .{},
+    only_open: bool = false,
+    by_amount: bool = false,
+    // What the island reads. When one changes, its rows follow.
+    query: Signal(u64) = .init(0),
+    open_only: Signal(bool) = .init(false),
+    sorted: Signal(bool) = .init(false),
+    paid: [count]Signal(bool) = @splat(.init(false)),
+    shown: [count]u32 = undefined,
+    shown_len: usize = count,
+
+    fn name(i: u32) []const u8 {
+        return names[i % names.len];
+    }
+
+    fn amount(i: u32) u32 {
+        return (i * 7919) % 10_000;
+    }
+
+    pub fn view(s: *Invoices, c: *ui.Context) void {
+        ui.column(c, .{ .width = .fill, .height = .fill, .padding = .all(16), .gap = 12 });
+        defer ui.end(c);
+        // The toolbar runs every frame, as any view does.
+        ui.row(c, .{ .width = .fill, .gap = 12, .align_items = .center });
+        if (ui.textField(c, &s.search, .{ .placeholder = "Name starts with", .label = "Search", .width = .{ .px = 180 } }).changed)
+            s.query.set(s.search.gen);
+        if (ui.toggle(c, "Unpaid only", &s.only_open)) s.open_only.set(s.only_open);
+        if (ui.checkbox(c, "Largest first", &s.by_amount)) s.sorted.set(s.by_amount);
+        ui.spacer(c);
+        ui.textf(c, .{ .color = c.theme.muted }, "{d} invoices", .{s.shown_len});
+        ui.end(c);
+        // The rows are made once, in the island.
+        ui.scroll(c, .{ .width = .fill, .height = .fill });
+        defer ui.end(c);
+        if (s.isl == null) s.isl = .init(c.gpa);
+        ui.retained(c, &s.isl.?, .{ .width = .fill, .direction = .column }, s, island);
+    }
+
+    fn island(s: *Invoices, c: *ui.Context, isl: *ui.Island) void {
+        _ = isl.each(c, u32, .{ .width = .fill, .direction = .column }, s, items, key, row);
+    }
+
+    /// The invoices shown. It reads signals, so the list follows them.
+    fn items(s: *Invoices) []const u32 {
+        _ = s.query.get();
+        const only = s.open_only.get();
+        const q = s.search.text();
+        var n: usize = 0;
+        for (0..count) |k| {
+            const i: u32 = @intCast(k);
+            if (only and s.paid[i].get()) continue;
+            if (q.len > 0 and !std.ascii.startsWithIgnoreCase(name(i), q)) continue;
+            s.shown[n] = i;
+            n += 1;
+        }
+        const list = s.shown[0..n];
+        if (s.sorted.get()) std.mem.sort(u32, list, {}, struct {
+            fn more(_: void, a: u32, b: u32) bool {
+                return amount(a) > amount(b) or (amount(a) == amount(b) and a < b);
+            }
+        }.more);
+        s.shown_len = n;
+        return list;
+    }
+
+    fn key(_: *Invoices, i: u32) u64 {
+        return i;
+    }
+
+    /// One row, made once for its invoice.
+    fn row(s: *Invoices, c: *ui.Context, isl: *ui.Island, i: u32) void {
+        const box = c.open(.{ .direction = .row, .width = .fill, .height = .{ .px = 32 }, .gap = 12, .align_items = .center, .padding = .xy(8, 0) }, null);
+        defer c.end();
+        // Paid, the row is green: only this box is written again.
+        isl.bind(box, .paint, &s.paid[i], struct {
+            fn f(p: *Signal(bool), n: *ui.Node) void {
+                n.style.background = if (p.get()) ui.Color.hex(0xe6f4ea) else null;
+            }
+        }.f);
+        _ = c.open(.{ .width = .{ .px = 48 } }, null);
+        ui.textf(c, .{ .size = 13, .color = c.theme.muted }, "#{d:0>4}", .{i});
+        c.end();
+        ui.text(c, name(i), .{ .size = 13 });
+        ui.spacer(c);
+        ui.textf(c, .{ .size = 13 }, "${d}.{d:0>2}", .{ amount(i) / 100, amount(i) % 100 });
+        _ = ui.island.button(c, isl, "Paid", .{ .size = 12 }, &s.paid[i], struct {
+            fn f(p: *Signal(bool)) void {
+                p.set(!p.peek());
+            }
+        }.f);
+    }
+};
+
+pub fn main(init: std.process.Init) !void {
+    const app = try myzig.App.create(init, .{ .name = "Invoices" });
+    defer app.destroy();
+    var state: Invoices = .{};
+    defer if (state.isl) |*isl| isl.deinit();
+    _ = try app.newWindow(.{
+        .title = "Invoices",
+        .width = 600,
+        .height = 480,
+        .content = .{ .view = .init(&state, Invoices.view) },
+    });
+    try app.run();
+}
+```
+
+<a id="buttons-and-events"></a>
+
+## Nút và sự kiện
+
+```zig
+_ = ui.island.button(c, isl, "Save", .{ .variant = .primary }, s, struct {
+    fn f(x: *Table) void {
+        x.saved.set(x.saved.peek() + 1);
+    }
+}.f);
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.button(c, isl, title, opts, ctx, on_click)` | `ui.button` trong island; trả về box của nút |
+| `isl.on(index, opts, ctx, f)` | `f` nhận `Interaction` của box khi nó có thể đã đổi |
+
+- Nút trong island trông như `ui.button`, từng frame: hover, nhấn, viền focus.
+- Enter và Space click nút đang có focus. Nút bị tắt không nhận click.
+- Tab đi tới nút của island đúng vị trí của chúng trong cây.
+- Mỗi frame chỉ trả lời box dưới con trỏ, đang nhấn hay có focus, những box như vậy ở frame trước, và những box có signal vừa đổi.
+- Island trả lời chúng theo thứ tự trong cây, như view immediate chạy các widget.
+- Khi bật công cụ trợ năng, mọi box đều được trả lời và mô tả.
+
+<a id="text-fields"></a>
+
+## Ô nhập chữ
+
+```zig
+_ = ui.island.textField(c, isl, &s.query, .{ .placeholder = "Search" }, s, struct {
+    fn f(x: *Table, r: ui.island.FieldResult) void {
+        // Danh sách đọc `query.text()` và signal này.
+        if (r.changed) x.typed.set(x.query.gen);
+    }
+}.f);
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.textField(c, isl, buffer, opts, ctx, on_edit)` | `ui.textField` trong island; trả về box của nó |
+
+- Nó trông và sửa chữ như `ui.textField`, từng frame: gõ, chọn, bộ gõ, gợi ý, mật khẩu, cuộn theo caret.
+- `on_edit` chạy khi chữ đổi, khi nhấn Return hay khi nhận gợi ý.
+- Nó hiện những gì các hàm của `buffer` làm (`set`, `select`, `clear`, `replace`) ở frame sau. Byte ghi thẳng vào buffer thì không được thấy.
+- Mỗi frame trả lời nó khi con trỏ ở trên nó, khi nó có focus, hoặc khi buffer của nó đổi.
+
+<a id="form-controls"></a>
+
+## Điều khiển form
+
+```zig
+_ = ui.island.checkbox(c, isl, "Agree", &s.agree);
+_ = ui.island.toggle(c, isl, "Dark", &s.dark);
+_ = ui.island.radio(c, isl, Size, &s.size, .small, "Small");
+_ = ui.island.slider(c, isl, &s.volume, .{ .label = "Volume" });
+```
+
+| Hàm | Signal |
+|---|---|
+| `ui.island.checkbox(c, isl, title, value)` | `bool` |
+| `ui.island.toggle(c, isl, title, value)` | `bool` |
+| `ui.island.radio(c, isl, T, selected, value, title)` | `T` |
+| `ui.island.slider(c, isl, value, opts)` | `f32` |
+
+- Mỗi điều khiển trông và trả lời như bản immediate, từng frame: hover, click, Tab, Enter và Space, phím mũi tên, kéo.
+- Click hay kéo đặt signal. Đặt signal từ nơi khác thì điều khiển đổi ở frame sau, chuyển dần như bản immediate.
+- Mỗi hàm trả về box của điều khiển.
+
+<a id="selects"></a>
+
+## Select
+
+```zig
+_ = ui.island.select(c, isl, &s.plan, &plans, &s.plan_state, .{ .label = "Plan" });
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.select(c, isl, selected, options, state, opts)` | `ui.select` trong island, trên một signal `usize`; trả về box của nó |
+
+- Box của nó tạo một lần. Popup là một overlay, dựng lại mỗi frame nó hiện bằng chính code của `ui.select`, trong lúc select được trả lời.
+- Nó mở, chọn và đóng như `ui.select`: click, phím mũi tên, Enter, Escape, nhấn ra ngoài.
+- `options` và `state` phải sống lâu bằng island.
+
+<a id="menus-and-popovers"></a>
+
+## Menu và popover
+
+```zig
+_ = ui.island.menuButton(c, isl, "File", &s.file, .{}, s, struct {
+    fn f(x: *State, m: *ui.MenuPanel) void {
+        if (m.item("New", .{})) x.made.set(x.made.peek() + 1);
+    }
+}.f);
+const more = ui.island.button(c, isl, "More", .{}, s, struct {
+    fn f(x: *State) void {
+        x.more.toggle();
+    }
+}.f);
+ui.island.popover(isl, more, &s.more, .{}, s, struct {
+    fn f(x: *State, cx: *ui.Context) void {
+        if (ui.button(cx, "Rename", .{}).clicked) x.more.close();
+    }
+}.f);
+```
+
+| Hàm | |
+|---|---|
+| `ui.island.menuButton(c, isl, title, menu, opts, ctx, items)` | `ui.menuButton` trong island; `items` dựng menu đang mở |
+| `ui.island.popover(isl, anchor, state, opts, ctx, content)` | một popover cạnh box `anchor` khi `state` mở |
+
+- Nút được tạo một lần. Menu hay popover được dựng mỗi frame nó hiện bằng code immediate, và các mục hay nội dung của nó là một view immediate.
+- Chúng mở, chọn và đóng như bản immediate: con trỏ, phím mũi tên, Enter, Escape, nhấn ra ngoài.
+- Box nào yêu cầu dựng lại trong lúc được trả lời thì được trả lời lại ở lượt dựng đó.
+
+<a id="keyed-lists"></a>
+
+## Danh sách theo key
+
+```zig
+fn island(s: *Table, c: *ui.Context, isl: *ui.Island) void {
+    _ = isl.each(c, u32, .{ .width = .fill }, s, items, key, row);
+}
+
+fn items(s: *Table) []const u32 {
+    // Đọc signal: signal đổi thì danh sách đổi.
+    const only = s.only_active.get();
+    var n: usize = 0;
+    for (s.all) |id| if (!only or s.active(id)) {
+        s.shown[n] = id;
+        n += 1;
+    };
+    return s.shown[0..n];
+}
+
+fn key(_: *Table, id: u32) u64 {
+    return id;
+}
+
+fn row(s: *Table, c: *ui.Context, isl: *ui.Island, id: u32) void {
+    ui.row(c, .{ .height = .{ .px = 28 } });
+    defer ui.end(c);
+    ui.textf(c, .{ .size = 12 }, "Row {d}", .{id});
+    _ = ui.island.button(c, isl, "Open", .{}, &s.opened[id], open);
+}
+```
+
+| Hàm | |
+|---|---|
+| `isl.each(c, T, style, ctx, items, key, row)` | một box theo `style`, mỗi item một dòng; trả về box đó |
+
+- `items` đọc signal. Khi một signal đổi, danh sách theo lại `items`.
+- Mỗi key có một dòng, tạo một lần. Dòng còn lại thì dời chỗ, không tạo lại.
+- Key mất đi thì dòng của nó đi theo: box, binding và nút.
+- Id của dòng là id của `c.keyed(key)`, nên focus và animation đi theo dòng.
+- Đổi trong lúc view đang dựng, danh sách hiện thay đổi ngay frame đó: frame được dựng lại.
+- Box của các dòng đã mất được dọn đi khi chúng nhiều hơn các box còn lại.
+- Dòng đã mất giữ lại bộ nhớ cho những dòng sắp tới.
+
+<a id="behavior"></a>
+
+## Hành vi
+
+- View chạy một lần, ở frame đầu tiên hiện island.
+- Binding chỉ ghi vào box của nó. Không có bước so sánh nào.
+- Style của island lấy từ frame, nên view bên ngoài có thể dời nó mỗi frame.
+- Binding `.layout` đánh dấu box của nó và các box chứa nó. Chỉ những box đó được đo lại.
+- Các box giữ nguyên vị trí khi box island, vùng nhìn và kích thước của chúng không đổi.
+- Khi chỉ box island dời chỗ (một trang cuộn bằng offset), các box dời theo. Chúng không được sắp xếp lại. Box nào lọt vào vùng nhìn thì được sắp xếp. Bước dời trên lưới 1/16 point cho đúng vị trí mà sắp xếp lại sẽ cho; bước dời khác thì island được sắp xếp lại.
+- Dòng ngoài màn hình không được layout hay vẽ, như view immediate.
+- Khi các box của island không dời chỗ, vị trí của chúng trong `Context.rects` cũng được giữ. Frame không ghi lại chúng.
+- Khi các box của island không dời chỗ, một dòng chữ vẽ lại đúng những gì nó vẽ ở frame trước nếu không có gì quyết định nét vẽ của nó thay đổi. Chữ, style, màu, vị trí, vùng cắt, độ mờ, tỉ lệ và font đều được so sánh.
+- Khi island chỉ dời lên hoặc xuống, một dòng chữ dời theo nó lấy lại glyph của frame trước. Chúng được đặt lại đúng như lúc vẽ, không lệch một bit.
+- Khi các box giữ chỗ hoặc dời theo box island, vùng mỗi box có thể vẽ (ink) được giữ lại, không phải tính lại mỗi frame. Binding hay handler nào ghi vào một box thì vùng đó được tính lại từ đầu.
+- Khi các box của island không dời chỗ, island lấy lại những gì nó vẽ ở frame trước. Chỉ các box mà binding và handler chạm tới được vẽ lại, tại chỗ. Box vẽ nhiều hoặc ít instance hơn, hoặc box trước đó chưa được vẽ, khiến cả island được vẽ lại.
+- Island không hiện trong một frame thì bị bỏ, cùng các binding. Nó được dựng lại khi hiện.
+- Chữ mà binding trả về phải sống trong lúc hiện: của state, hoặc tĩnh.
+- Island hiện đúng những gì cùng view dựng lại mỗi frame hiện. Test so sánh từng instance.
+
+<a id="limits"></a>
+
+## Giới hạn
+
+Đây là giai đoạn 5 của [RFC về UI retained](../../../rfc/retained-ui.md):
+
+- Một island mỗi cửa sổ.
+- Box, chữ, nút, ô nhập chữ, checkbox, switch, radio, slider, select, menu button và popover: chưa có widget khác, không chữ xuống dòng, không grid.
+- Mỗi dòng của danh sách là một box, và danh sách không nằm trong dòng của danh sách khác.
+- Các item mà `items` trả về phải sống tới khi danh sách đổi lần nữa.
+- Box của island được ghi bởi binding, handler hoặc `isl.node` của nó. Ghi từ chỗ khác (`c.node` trong view bên ngoài) có thể không được vẽ.
+- Frame sau khi signal đổi vẫn đến như hiện nay: từ input, hoặc yêu cầu vẽ lại.
+
+<a id="cost"></a>
+
+## Chi phí
+
+3.000 dòng của hillclimb (`kept_*` so với `rows_*`), phần việc của một
+frame do callgrind đếm:
+
+| cảnh | immediate | island |
+|---|---:|---:|
+| dáng vẻ một dòng | 32,9 M lệnh | 1,6 M |
+| các dòng dời một trang | 33,0 M | 2,4 M |
+| sắp xếp, mọi dòng dời chỗ | 40,0 M | 2,8 M |
+| lọc, 2.000 dòng đi hoặc đến | 24,5 M | 16,7 M |
+| tìm, từng chữ | 19,9 M | 19,0 M |
+
+Tạo một dòng tốn khoảng bằng dựng một dòng mỗi frame. Danh sách lợi
+nhất khi các dòng của nó ở lại.
+
+Điểm ảnh giống hệt từng frame (`--hash`). Khi vẽ, chỉ những box được vẽ
+tới mới cần tính ink, cả trong island lẫn view immediate.

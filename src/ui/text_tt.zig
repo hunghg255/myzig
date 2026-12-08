@@ -99,6 +99,8 @@ pub const Options = struct {
 
 pub const TextSystem = struct {
     gpa: std.mem.Allocator,
+    /// How many times its caches were dropped (`paint_keep.zig`).
+    drops: u32 = 0,
     db: fontdb.Db,
     atlas: Atlas,
     /// The pictures shown (`ui.image`), and color glyphs.
@@ -109,8 +111,8 @@ pub const TextSystem = struct {
     /// Bumped when the run fonts start over: glyphs laid out before name
     /// fonts by ids that are others' now (`textlayout_long.zig` checks).
     epoch: u32 = 0,
-    layouts: std.AutoHashMapUnmanaged(u64, Layout) = .empty,
-    previous: std.AutoHashMapUnmanaged(u64, Layout) = .empty,
+    /// Shaped lines, kept while frames use them (`layout_keep.zig`).
+    layouts: LayoutKeep = .{},
     wraps: std.AutoHashMapUnmanaged(u64, []Line) = .empty,
     family: ?[]const u8 = null,
     mono_family: ?[]const u8 = null,
@@ -147,10 +149,7 @@ pub const TextSystem = struct {
         self.images.deinit();
         self.fonts.deinit(self.gpa);
         self.run_fonts.deinit(self.gpa);
-        freeLayouts(self.gpa, &self.layouts);
-        freeLayouts(self.gpa, &self.previous);
         self.layouts.deinit(self.gpa);
-        self.previous.deinit(self.gpa);
         self.clearWraps();
         self.wraps.deinit(self.gpa);
         self.freeTables();
@@ -188,9 +187,9 @@ pub const TextSystem = struct {
     }
 
     fn dropCaches(self: *TextSystem) void {
+        self.drops +%= 1;
         self.fonts.clearRetainingCapacity();
-        freeLayouts(self.gpa, &self.layouts);
-        freeLayouts(self.gpa, &self.previous);
+        self.layouts.clear(self.gpa);
         self.clearWraps();
     }
 
@@ -211,8 +210,7 @@ pub const TextSystem = struct {
         // Between frames: text boxes laid out in this one hold their lines.
         if (self.wraps.count() > 2048) self.clearWraps();
         if (self.run_fonts.items.len > max_run_fonts) self.dropFonts();
-        freeLayouts(self.gpa, &self.previous);
-        std.mem.swap(std.AutoHashMapUnmanaged(u64, Layout), &self.layouts, &self.previous);
+        self.layouts.beginFrame(self.gpa);
     }
 
     /// Lets go of every run font and what is kept by their ids: fonts,
@@ -238,11 +236,10 @@ pub const TextSystem = struct {
         self.tables.clearRetainingCapacity();
     }
 
-    fn freeLayouts(gpa: std.mem.Allocator, map: *std.AutoHashMapUnmanaged(u64, Layout)) void {
-        var it = map.valueIterator();
-        while (it.next()) |l| l.free(gpa);
-        map.clearRetainingCapacity();
+    fn freeLayout(gpa: std.mem.Allocator, l: Layout) void {
+        l.free(gpa);
     }
+    const LayoutKeep = @import("layout_keep.zig").Keep(Layout, freeLayout);
 
     /// The run font of tt face `face` at `size`, slanted when italics were
     /// asked of an upright face, thickened for a weight it lacks.
@@ -321,40 +318,46 @@ pub const TextSystem = struct {
     }
 
     pub fn key(s: []const u8, style: types.TextStyle, extra: u64) u64 {
-        var h = std.hash.Wyhash.init(extra);
-        h.update(s);
-        h.update(std.mem.asBytes(&style.size));
-        h.update(&.{ @intFromEnum(style.weight), @intFromBool(style.mono), @intFromBool(style.italic) });
-        h.update(std.mem.asBytes(&style.weight_value));
-        h.update(style.family orelse "\x00");
-        h.update(style.features);
-        return h.final();
+        return @import("layout_keep.zig").lineKey(s, style, extra);
     }
 
     pub fn layout(self: *TextSystem, s: []const u8, style: types.TextStyle) Layout {
+        return self.layoutKeyed(key(s, style, 1), s, style);
+    }
+
+    /// `layout` for a key its caller made (`key(s, style, 1)`), and keeps.
+    pub fn layoutKeyed(self: *TextSystem, k: u64, s: []const u8, style: types.TextStyle) Layout {
         if (s.len == 0) return .{ .width = 0, .glyphs = &.{} };
-        const k = key(s, style, 1);
         if (self.cached(k)) |l| return l;
         const pieces = [_]Styled{.{ .start = 0, .end = @intCast(s.len), .style = style }};
         return self.keep(k, self.shapeLine(s, &pieces) catch .{ .width = 0, .glyphs = &.{} });
     }
 
+    /// Tells the cache a frame uses the layout of key `k`, which layout's
+    /// own cache answered for (`layout_cache.zig`).
+    pub fn touch(self: *TextSystem, k: u64) void {
+        _ = self.layouts.get(k);
+    }
+
+    pub const Mark = LayoutKeep.Mark;
+
+    /// `touch`, found where `m` says the line lay (`LayoutKeep.use`).
+    pub fn touchAt(self: *TextSystem, k: u64, m: *Mark) void {
+        self.layouts.use(k, m);
+    }
+
     pub fn cached(self: *TextSystem, k: u64) ?Layout {
-        if (self.layouts.get(k)) |l| return l;
-        if (self.previous.fetchRemove(k)) |kv| {
-            self.layouts.put(self.gpa, k, kv.value) catch {};
-            return kv.value;
-        }
-        return null;
+        return self.layouts.get(k);
     }
 
     pub fn keep(self: *TextSystem, k: u64, l: Layout) Layout {
-        self.layouts.put(self.gpa, k, l) catch {
+        if (!self.layouts.put(self.gpa, k, l)) {
             l.free(self.gpa);
             return .{ .width = l.width, .glyphs = &.{} };
-        };
+        }
         return l;
     }
+
 
     /// `s` laid out on one line in its pieces' styles (which cover it, in
     /// order); owned by the caller.

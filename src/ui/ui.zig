@@ -401,6 +401,17 @@ pub const Stop = types.Stop;
 pub const Effect = types.Effect;
 pub const effect = @import("effect.zig");
 pub const motion = @import("motion.zig");
+/// Signals, computeds and effects: the graph retained views bind to.
+pub const reactive = @import("reactive.zig");
+/// A box whose children a view makes once and keeps, changed by signals
+/// through bindings (`retained.zig`).
+pub const retained = @import("retained.zig").retained;
+pub const Island = @import("retained.zig").Island;
+pub const IslandChange = @import("retained.zig").Change;
+/// Widgets for retained islands: `ui.island.button`.
+pub const island = @import("retained_widgets.zig");
+/// A box of the tree, as a binding writes it.
+pub const Node = @import("node.zig").Node;
 /// GPU renderers against the CPU one, for plugins' tests.
 pub const gpu_testing = @import("gpu_fx_test.zig");
 /// What changed between frames, for renderers that draw only that.

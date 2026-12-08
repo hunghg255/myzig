@@ -7,6 +7,9 @@
 const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
+const rows_table = @import("rows.zig");
+const rows_kept = @import("rows_kept.zig");
+const scroll_kept = @import("scroll_kept.zig");
 
 pub const Scene = enum {
     boxes,
@@ -17,6 +20,22 @@ pub const Scene = enum {
     layout,
     caret,
     spinner,
+    // mygo 1.0's benchmark: 3,000 rows built whole, and one interaction
+    // again each frame (rows.zig).
+    rows_hover,
+    rows_filter,
+    rows_sort,
+    rows_search,
+    rows_page,
+    // The same rows in a retained island (rows_kept.zig): what a frame
+    // costs when the view does not run again.
+    kept_hover,
+    kept_filter,
+    kept_sort,
+    kept_search,
+    kept_page,
+    // scroll's rows in a retained island (scroll_kept.zig).
+    kept_scroll,
 
     /// Whether mygo's twin has the scene.
     pub fn inMygo(s: Scene) bool {
@@ -28,6 +47,13 @@ pub const State = struct {
     scene: Scene,
     frame: usize = 0,
     time: f32 = 0,
+    kept: ?*rows_kept.Kept = null,
+    scroll_kept: ?*scroll_kept.Kept = null,
+
+    pub fn deinit(s: *State) void {
+        if (s.kept) |k| k.deinit(std.heap.page_allocator);
+        if (s.scroll_kept) |k| k.deinit(std.heap.page_allocator);
+    }
 
     pub fn view(s: *State, c: *ui.Context) void {
         switch (s.scene) {
@@ -38,9 +64,45 @@ pub const State = struct {
             .dashboard => dashboard(s, c),
             .layout => layoutScene(s, c),
             .caret, .spinner => page(s, c),
+            .rows_hover => rowsScene(.hover, s, c),
+            .rows_filter => rowsScene(.filter, s, c),
+            .rows_sort => rowsScene(.sort, s, c),
+            .rows_search => rowsScene(.search, s, c),
+            .rows_page => rowsScene(.page, s, c),
+            .kept_hover => keptScene(.hover, s, c),
+            .kept_filter => keptScene(.filter, s, c),
+            .kept_sort => keptScene(.sort, s, c),
+            .kept_search => keptScene(.search, s, c),
+            .kept_page => keptScene(.page, s, c),
+            .kept_scroll => {
+                if (s.scroll_kept == null) s.scroll_kept = scroll_kept.Kept.init(std.heap.page_allocator) catch @panic("OOM");
+                scroll_kept.view(s.scroll_kept.?, s.time, c);
+            },
         }
     }
 };
+
+/// The rows' data, made once for the process (a benchmark's).
+var table: ?*rows_table.Table = null;
+
+fn tableOf() *rows_table.Table {
+    return table orelse blk: {
+        table = rows_table.Table.init(std.heap.page_allocator) catch @panic("OOM");
+        break :blk table.?;
+    };
+}
+
+fn rowsScene(action: rows_table.Action, s: *State, c: *ui.Context) void {
+    rows_table.view(tableOf(), action, s.frame, c);
+}
+
+fn keptScene(action: rows_kept.Action, s: *State, c: *ui.Context) void {
+    const k = s.kept orelse blk: {
+        s.kept = rows_kept.Kept.init(std.heap.page_allocator, tableOf()) catch @panic("OOM");
+        break :blk s.kept.?;
+    };
+    rows_kept.view(k, action, s.frame, c);
+}
 
 fn boxes(s: *State, c: *ui.Context) void {
     const t = s.time;
@@ -79,20 +141,11 @@ fn text(s: *State, c: *ui.Context) void {
 }
 
 fn scroll(s: *State, c: *ui.Context) void {
-    const row_h = 28;
-    const rows = 1000;
-    const offset = @mod(s.time * 600, row_h * rows - 640);
     ui.column(c, .{ .width = .fill, .height = .fill, .clip = true });
     defer ui.end(c);
-    ui.column(c, .{ .width = .fill, .offset = .{ .y = -offset } });
+    ui.column(c, .{ .width = .fill, .offset = .{ .y = -scroll_kept.offset(s.time) } });
     defer ui.end(c);
-    for (0..rows) |i| {
-        ui.row(c, .{ .width = .fill, .height = .{ .px = row_h }, .padding = .xy(12, 0), .gap = 8, .align_items = .center });
-        defer ui.end(c);
-        ui.textf(c, .{ .size = 13 }, "Row {d} — a line of a long list", .{i});
-        ui.spacer(c);
-        ui.textf(c, .{ .size = 12 }, "{d}", .{i * 7 % 100});
-    }
+    for (0..scroll_kept.rows) |i| scroll_kept.row(c, i);
 }
 
 /// A virtual list of 100 000 rows, scrolled to another row each frame.

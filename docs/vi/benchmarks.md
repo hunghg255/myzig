@@ -7,6 +7,25 @@ Một app myzig tốn bao nhiêu so với [mygo](https://github.com/egoist/mygo)
 - Thời gian vẽ frame của native UI so với mygo lấy từ hill climb ([hillclimb/README.md](../../hillclimb/README.md)).
 - Kích thước binary nằm ở [Test, kích thước và tính năng](architecture-testing.md).
 
+<a id="native-ui-against-mygo"></a>
+
+## UI native so với mygo
+
+Thời gian mỗi frame trên Linux, Zig 0.17.0 so với mygo v1.0.0-beta.4. Càng thấp càng tốt; bảng đầy đủ ở [Hiệu năng của UI native](ui/performance.md#results).
+
+| cảnh | myzig (ms) | mygo (ms) | myzig |
+|---|---:|---:|---:|
+| boxes: 600 box có bóng | 0.134 | 0.950 | nhanh hơn 7.1× |
+| text: 300 label thay đổi | 0.351 | 7.126 | nhanh hơn 20× |
+| list: list ảo 100.000 dòng | 0.081 | 0.877 | nhanh hơn 11× |
+| dashboard: 12 card | 0.054 | 0.988 | nhanh hơn 18× |
+| kept_scroll: 1.000 dòng được giữ đang scroll | 0.083 | 0.182 | nhanh hơn 2.2× |
+| kept_hover: hover trên 3.000 dòng được giữ | 0.012 | 0.070 | nhanh hơn 5.8× |
+| kept_filter: lọc 3.000 dòng được giữ | 6.08 | 292.3 | nhanh hơn 48× |
+
+- mygo giữ cây của nó. Các cảnh `kept_*` giữ các dòng của myzig theo cùng cách, trong một [retained island](ui/retained.md).
+- View immediate của myzig dựng lại các dòng mỗi frame. Với 3.000 dòng là khoảng 2 ms, chậm hơn mygo khi chỉ một dòng thay đổi.
+
 <a id="memory-of-a-page-window-on-windows"></a>
 
 ## Bộ nhớ của một cửa sổ page trên Windows

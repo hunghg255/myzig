@@ -45,9 +45,17 @@ fn startsWith(s: []const u21, i: usize, prefix: []const u8) bool {
     return true;
 }
 
+const schemes = .{ "https://", "http://", "ftp://", "file://", "mailto:" };
+
+/// How long the scheme a URL at `i` starts with is.
+fn schemeLen(s: []const u21, i: usize) usize {
+    inline for (schemes) |scheme| if (startsWith(s, i, scheme)) return scheme.len;
+    return 0;
+}
+
 /// The end of a URL starting at `i`, or null.
 fn url(s: []const u21, i: usize) ?usize {
-    inline for (.{ "https://", "http://", "ftp://", "file://", "mailto:" }) |scheme| {
+    inline for (schemes) |scheme| {
         if (startsWith(s, i, scheme)) {
             var e = i + scheme.len;
             const begin = e;
@@ -198,7 +206,10 @@ fn matchAt(s: []const u21, cols: []const u16, col: u16, comptime kind: enum { ur
             continue;
         };
         const end = trim(s, i, e);
-        if (end > i and cols[i] <= col and col <= cols[end - 1]) return .{ i, end };
+        // What ends a sentence is trimmed, never the scheme: "mailto:)" is
+        // no link to "mailto".
+        const least = i + if (kind == .url) schemeLen(s, i) else 0;
+        if (end > least and cols[i] <= col and col <= cols[end - 1]) return .{ i, end };
         i = e;
     }
     return null;
@@ -254,6 +265,9 @@ test "URLs printed as text" {
     // Chinese right after a URL, and full-width punctuation, end it.
     try expectAt("打开https://example.com/docs查看", 5, "https://example.com/docs", .url, false);
     try expectAt("见 https://x.org/a，然后", 3, "https://x.org/a", .url, false);
+    // Trimming what ends a sentence leaves the scheme whole, or no URL.
+    try expectAt("(see mailto:)", 6, "", .url, false);
+    try expectAt("http://.", 2, "", .url, false);
 }
 
 test "file paths printed as text" {
@@ -284,4 +298,31 @@ test "Windows' paths: with a drive or backslashes" {
     try expectAt("just words here", 5, "", .path, true);
     // Elsewhere a backslash is no separator.
     try expectAt("cmd\\mayoi\\panel.go", 5, "", .path, false);
+}
+
+test "URLs: whatever surrounds one, it is ASCII, unbroken, and starts with its scheme" {
+    const pieces = [_][]const u8{ "https://", "http://x.org", "mailto:", "a", "/", "?q=1", ".", ",", " ", "查看", "，", "）", "(", ")", "é", "~", "\t", "#L2" };
+    var prng = std.Random.DefaultPrng.init(31);
+    const rand = prng.random();
+    var text: [96]u21 = undefined;
+    var cols: [96]u16 = undefined;
+    for (0..3000) |_| {
+        var n: usize = 0;
+        build: for (0..rand.uintAtMost(usize, 10)) |_| {
+            var it = (std.unicode.Utf8View.init(pieces[rand.uintLessThan(usize, pieces.len)]) catch unreachable).iterator();
+            while (it.nextCodepoint()) |cp| {
+                if (n == text.len) break :build;
+                text[n] = cp;
+                cols[n] = @intCast(n);
+                n += 1;
+            }
+        }
+        for (0..n) |col| {
+            const r = urlAt(text[0..n], cols[0..n], @intCast(col)) orelse continue;
+            const u = text[r[0]..r[1]];
+            try std.testing.expect(r[0] <= col and col < r[1]);
+            for (u) |cp| try std.testing.expect(cp > ' ' and cp < 0x7f);
+            try std.testing.expect(schemeLen(u, 0) > 0 and u.len > schemeLen(u, 0));
+        }
+    }
 }

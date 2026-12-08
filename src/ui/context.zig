@@ -215,10 +215,7 @@ pub const Context = struct {
     }
 
     pub fn deinit(c: *Context) void {
-        if (c.island.island) |isl| isl.c = null;
-        @import("memo.zig").deinit(c);
-        for (c.island.more.items) |isl| isl.c = null;
-        c.island.more.deinit(c.gpa);
+        if (c.island.fns) |f| f.deinit(c);
         c.arena.deinit();
         c.nodes.deinit(c.gpa);
         c.stack.deinit(c.gpa);
@@ -285,10 +282,14 @@ pub const Context = struct {
         press_check.begin(c);
         scroll_check.begin(c);
         if (c.web) |l| l.built.clearRetainingCapacity();
-        @import("retained.zig").restart(c, .{
+        const root: Node = .{
             .id = 0x9e3779b97f4a7c15,
             .style = .{ .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h }, .background = c.theme.background },
-        });
+        };
+        if (c.island.fns) |f| f.restart(c, root) else {
+            c.nodes.clearRetainingCapacity();
+            c.nodes.append(c.gpa, root) catch @panic("OOM");
+        }
         c.stack.append(c.gpa, 0) catch @panic("OOM");
     }
 

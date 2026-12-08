@@ -17,12 +17,17 @@ const first = [_]File{
 };
 
 /// More rows than the table shows: the immediate table builds those in
-/// view, the island all of them, culled.
-const all = first ++ more: {
-    var m: [34]File = undefined;
-    for (&m, 0..) |*f, i| f.* = .{ .id = 7 + i, .name = std.fmt.comptimePrint("file-{d:0>2}.dat", .{i}), .size = 1000 + 7 * i, .kind = "Data" };
-    break :more m;
-};
+/// view, the island those in view too (`retained_table.zig`'s window).
+var all: [1000]File = undefined;
+var names: [all.len][12]u8 = undefined;
+
+fn fill() void {
+    all[0..first.len].* = first;
+    for (all[first.len..], first.len..) |*f, i| {
+        const name = std.fmt.bufPrint(&names[i], "file-{d:0>3}.dat", .{i - first.len}) catch unreachable;
+        f.* = .{ .id = @intCast(i + 1), .name = name, .size = @intCast(1000 + 7 * i), .kind = "Data" };
+    }
+}
 
 const columns = [_]ui.TableColumn{
     .{ .title = "Name", .sortable = true },
@@ -94,9 +99,14 @@ const Pair = struct {
     built: Files,
     a: ui.Tester = undefined,
     b: ui.Tester = undefined,
+    /// The choice sorted since: the island's follows its key, the
+    /// immediate table's stays at its place.
+    sorted_since: bool = false,
 
     fn init(p: *Pair) !void {
         const gpa = std.testing.allocator;
+        fill();
+        p.sorted_since = false;
         p.kept = .{ .isl = .init(gpa), .retain = true };
         p.built = .{ .isl = .init(gpa), .retain = false };
         try p.a.init(gpa, .init(&p.kept, Files.view), .{ .width = 400, .height = 300 });
@@ -115,6 +125,7 @@ const Pair = struct {
     fn same(p: *Pair) !void {
         try std.testing.expectEqual(p.b.instances.items.len, p.a.instances.items.len);
         try std.testing.expect(std.mem.eql(u8, std.mem.sliceAsBytes(p.a.instances.items), std.mem.sliceAsBytes(p.b.instances.items)));
+        if (p.sorted_since) return;
         const list = p.built.sort(p.built.built.sort);
         const want: ?u64 = if (p.built.built.selected) |i| list[i].id else null;
         try std.testing.expectEqual(want, p.kept.kept.selected.peek());
@@ -282,4 +293,51 @@ test "an island holding a scrolling box keeps its places while the offset stays"
     try std.testing.expect(p.a.ctx.island.placed);
     // The wheel reads the limit the kept frame put again.
     try std.testing.expect(p.a.ctx.scroll_limit.count() > 0);
+}
+
+test "an island's table makes rows only for those in view, as ui.table builds them" {
+    var p: Pair = undefined;
+    try p.init();
+    defer p.deinit();
+    p.kept.shown.set(all.len);
+    p.built.shown.set(all.len);
+    try p.frame();
+    try p.frame();
+    const e = p.kept.isl.eaches.items[0];
+    // A screenful and the overscan, of a thousand.
+    try std.testing.expect(e.order.items.len < 20);
+    try std.testing.expectEqual(@as(usize, all.len), e.count);
+    // The keys reach every row: the last, and pages back.
+    try p.click(p.at("photo.png"));
+    try p.moveTo(.{ 350, 14 });
+    for (0..30) |_| try p.frame();
+    try p.key(.end);
+    for (0..3) |_| try p.frame();
+    try std.testing.expectEqual(@as(?u64, all[all.len - 1].id), p.kept.kept.selected.peek());
+    try std.testing.expect(e.lo > 900 and e.order.items.len < 20);
+    for (0..5) |_| {
+        try p.key(.page_up);
+        for (0..2) |_| try p.frame();
+    }
+    try p.key(.home);
+    for (0..3) |_| try p.frame();
+    try std.testing.expectEqual(@as(usize, 0), e.lo);
+    // Scrolled at once, far: the rows there are made, the others let go.
+    for (0..6) |_| {
+        p.a.scroll(200, 200, -1500);
+        p.b.scroll(200, 200, -1500);
+        try p.same();
+        try p.frame();
+    }
+    try std.testing.expect(e.lo > 200 and e.order.items.len < 20);
+    // Sorted far down, the rows in view are those of the new order (the
+    // pointer settled off the rows first: `ui.table`'s rows are named by
+    // their place, so a sort would hand one row's hover to another item).
+    try p.moveTo(.{ 350, 14 });
+    for (0..30) |_| try p.frame();
+    const chosen = p.kept.kept.selected.peek();
+    p.sorted_since = true;
+    try p.click(p.at("Size"));
+    for (0..4) |_| try p.frame();
+    try std.testing.expectEqual(chosen, p.kept.kept.selected.peek());
 }

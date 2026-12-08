@@ -412,7 +412,8 @@ const Files = struct {
 - The choice is a key, so it follows its row when the rows are sorted or filtered.
 - A selector tells each row whether it is chosen: a new choice paints two rows.
 - Sorted, the rows move; none is made again. Stripes follow the rows' places.
-- Every row is kept. Rows out of view are not laid out or painted.
+- Only the rows in view have rows made, and 4 beyond each edge, as `ui.table` builds them. Scrolled, the rows that come into view are made and those that leave are let go of; the others stay.
+- The keys and the count reach every item, made or not.
 - `columns` lives as long as the island. Call `state.deinit()` after the island's.
 
 Not yet in an island: choosing several rows or cells, dragging, column
@@ -422,13 +423,12 @@ A frame, in milliseconds (`ui.table` / island, CPU renderer, ReleaseFast):
 
 | rows | hover | a key | sorted | the wheel |
 |---:|---:|---:|---:|---:|
-| 200 | 0.10 / 0.04 | 0.11 / 0.03 | 0.25 / 0.15 | 0.10 / 0.10 |
-| 2,000 | 0.11 / 0.07 | 0.08 / 0.05 | 0.53 / 1.24 | 0.08 / 0.36 |
-| 20,000 | 0.11 / 2.5 | 0.12 / 1.5 | 4.8 / 32 | 0.10 / 10 |
+| 200 | 0.08 / 0.02 | 0.08 / 0.02 | 0.18 / 0.17 | 0.08 / 0.05 |
+| 2,000 | 0.08 / 0.02 | 0.08 / 0.02 | 0.34 / 0.18 | 0.08 / 0.05 |
+| 20,000 | 0.10 / 0.02 | 0.16 / 0.02 | 4.1 / 0.95 | 0.13 / 0.05 |
 
-`ui.table` builds only the rows in view. An island keeps every row, so a
-scroll or a sort reaches all of them. Up to a few thousand rows an island
-table costs less; for tens of thousands, use `ui.table`.
+A frame costs the rows in view, however many items there are. Sorted,
+most of the time is the app's own sort.
 
 ## Several islands
 

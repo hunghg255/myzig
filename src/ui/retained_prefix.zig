@@ -54,6 +54,8 @@ pub fn restart(c: *Context, root: Node) void {
         }
     }
     for (live.items) |isl| isl.restarted = c.frame;
+    // A list whose window moved makes its rows now, as one that changed.
+    for (live.items) |isl| if (isl.lists) |l| l.windows(isl);
     // A list that changed grows its island: it goes last, and grows there.
     for (live.items) |isl| if (isl.pending) if (isl.lists) |l| {
         if (isl.base + isl.len != tail) {

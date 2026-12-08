@@ -44,6 +44,9 @@ pub const TableState = struct {
     }
 };
 
+/// Rows made beyond each edge of the view, as `ui.list`'s.
+const overscan = 4;
+
 pub const TableOptions = struct {
     row_height: f32 = 28,
     header_height: f32 = 28,
@@ -101,11 +104,12 @@ pub fn table(
     const scroll = c.open(.{ .direction = .column, .width = .fill, .height = .fill, .scroll = true }, null);
     tb.list = scroll - isl.base;
     isl.track(&tb.list);
-    _ = isl.each(c, T, .{ .width = .fill }, L.X{ .ctx = ctx, .tb = tb }, L.list, L.keyOf, L.row);
+    _ = each_mod.eachWith(c, isl, T, .{ .width = .fill }, L.X{ .ctx = ctx, .tb = tb }, L.list, L.keyOf, L.row, .{
+        .after = .{ .ctx = tb, .f = Table.placed },
+        .window = .{ .ctx = tb, .f = Table.window },
+    });
     c.end();
     tb.each = isl.eaches.items[isl.eaches.items.len - 1];
-    tb.each.after = .{ .ctx = tb, .f = Table.placed };
-    Table.placed(tb, tb.each);
     isl.handle(scroll, .{ .focusable = true, .paints = false }, tb, Table.answer);
     return outer;
 }
@@ -131,16 +135,49 @@ const Table = struct {
     }
 
     /// The rows were placed in the items' order: those whose stripe
-    /// changed are painted again.
+    /// changed are painted again, and the room of the rows not made,
+    /// before and after them, is the list's padding.
     fn placed(p: *anyopaque, e: *each_mod.Each) void {
-        _ = p;
-        for (e.order.items, 0..) |er, j| {
+        const tb: *Table = @ptrCast(@alignCast(p));
+        for (e.order.items, e.lo..) |er, j| {
             const r: *Row = @ptrCast(@alignCast(er.data.?));
             if (r.index == j) continue;
             const odd = r.index % 2 != j % 2 or r.index == std.math.maxInt(u32);
             r.index = @intCast(j);
-            if (odd) r.paint(r.tb.isl.node(r.box));
+            if (odd) r.paint(tb.isl.node(r.box));
         }
+        const h = tb.opts.row_height;
+        const after = e.count - e.lo - e.order.items.len;
+        const pad: types.Edges = .{ .top = h * @as(f32, @floatFromInt(e.lo)), .bottom = h * @as(f32, @floatFromInt(after)) };
+        const box = tb.isl.node(e.rel);
+        if (!std.meta.eql(box.style.padding, pad)) {
+            box.style.padding = pad;
+            tb.isl.resized(e.rel);
+        }
+    }
+
+    /// The items that have rows: those in view and `overscan` beyond each
+    /// edge, as `ui.list` builds them.
+    fn window(p: *anyopaque, count: usize) [2]usize {
+        const tb: *Table = @ptrCast(@alignCast(p));
+        const c = tb.isl.c.?;
+        // Read, not written: `isl.node` would paint it again.
+        const id = c.nodes.items[tb.isl.base + tb.list].id;
+        const h = tb.opts.row_height;
+        const view_h = if (c.rects.get(id)) |r| r.h else c.size.h;
+        const max = @max(0, h * @as(f32, @floatFromInt(count)) - view_h);
+        const at = std.math.clamp(c.scroll.get(id) orelse 0, 0, max);
+        const first_visible: usize = @intFromFloat(@floor(at / h));
+        const visible: usize = @intFromFloat(@ceil(view_h / h) + 1);
+        const hi = @min(count, first_visible + visible + overscan);
+        return .{ @min(first_visible -| overscan, hi), hi };
+    }
+
+    /// Whether the rows in view are other than those made.
+    fn moved(tb: *Table) bool {
+        const e = tb.each;
+        const w = window(tb, e.count);
+        return w[0] != e.lo or w[1] != e.lo + e.order.items.len;
     }
 
     /// The row of key `k`, if it is shown.
@@ -154,32 +191,45 @@ const Table = struct {
     /// Enter submits it.
     fn answer(p: *anyopaque, c: *Context, index: u32, it: Interaction) bool {
         const tb: *Table = @ptrCast(@alignCast(p));
+        // Its keys scrolled: the rows now in view are made in a build of
+        // this frame (one scrolled otherwise makes them as a build starts).
+        defer if (tb.moved()) each_mod.again(tb.each);
         const s = tb.state;
-        const order = tb.each.order.items;
-        c.describe(it.id, .{ .role = .table, .set_size = @intCast(order.len) });
+        const e = tb.each;
+        const count = e.count;
+        c.describe(it.id, .{ .role = .table, .set_size = @intCast(count) });
         const chosen = tb.rowOf(s.selected.peek());
         if (chosen) |r| c.describe(it.id, .{ .active_descendant = tb.isl.node(r.box).id });
         if (!it.focused) return false;
         const k = c.input.key orelse return true;
         const view_h = if (c.rects.get(it.id)) |rect| rect.h else c.size.h;
         const page: usize = @intFromFloat(@max(1, @floor(view_h / tb.opts.row_height) - 1));
-        const at: ?usize = if (chosen) |r| r.index else null;
         if (k == .enter and s.selected.peek() != null) {
             _ = structure.takeKey(c);
             s.submitted.set(s.submitted.peek() +% 1);
             c.changed = true;
-        } else if (structure.step(k, at, order.len, .up, .down, page)) |to| {
+        } else if (structure.step(k, tb.indexOf(s.selected.peek()), count, .up, .down, page)) |to| {
             _ = structure.takeKey(c);
             c.changed = true;
-            s.selected.set(order[to].key);
+            s.selected.set(e.key_at(e, to));
             const top = tb.opts.row_height * @as(f32, @floatFromInt(to));
             const id = c.node(index).id;
             if (structure.reveal(top, tb.opts.row_height, c.scroll.get(id) orelse 0, view_h)) |y| {
-                const max = @max(0, tb.opts.row_height * @as(f32, @floatFromInt(order.len)) - view_h);
+                const max = @max(0, tb.opts.row_height * @as(f32, @floatFromInt(count)) - view_h);
                 c.scroll.put(c.gpa, id, std.math.clamp(y, 0, max)) catch {};
             }
         }
         return true;
+    }
+
+    /// The place of the item of key `k` among all the items: its row's,
+    /// else found among those without rows.
+    fn indexOf(tb: *Table, k: ?u64) ?usize {
+        const want = k orelse return null;
+        if (tb.rowOf(want)) |r| return r.index;
+        const e = tb.each;
+        for (0..e.count) |i| if (e.key_at(e, i) == want) return i;
+        return null;
     }
 };
 
@@ -222,7 +272,7 @@ const Row = struct {
         ev.rest(c, it.id, 0, 0);
         r.hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
         const chosen = s.chosen.of(r.key).peek();
-        c.describe(it.id, .{ .role = .row, .selected = chosen, .pos_in_set = r.index +% 1, .set_size = @intCast(tb.each.order.items.len) });
+        c.describe(it.id, .{ .role = .row, .selected = chosen, .pos_in_set = r.index +% 1, .set_size = @intCast(tb.each.count) });
         r.paint(c.node(index));
         return it.hovered or it.pressed or r.hover != 0;
     }

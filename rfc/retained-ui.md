@@ -208,8 +208,12 @@ the same (`--hash`), and `zig build test` as before.
    the items read. An island holding a scrolling box keeps its places
    while the offset stays, its limits put again (`Island.marks`); a
    write forgets the ink of its boxes only (`Held.touched`); a handler
-   that writes none of its boxes is painted for nothing (`paints`). Next:
-   several rows chosen, column widths and frozen columns in islands.
+   that writes none of its boxes is painted for nothing (`paints`). Its
+   rows are virtual: a list may make rows only for a window of its items
+   (`each_mod.Window`), checked as each build starts (`Fns.windows`), so
+   a frame costs the rows in view: 0.02 ms of hover at 20,000 rows,
+   against `ui.table`'s 0.10. Next: several rows chosen, column widths
+   and frozen columns in islands.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

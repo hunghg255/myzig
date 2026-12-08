@@ -12,8 +12,9 @@ const cull = @import("layout_cull.zig");
 pub fn add(c: *Context, id: u64, noalias style: *const types.Style, content: node_mod.Content) u32 {
     const parent = c.stack.items[c.stack.items.len - 1];
     const index: u32 = @intCast(c.nodes.items.len);
-    const n = c.nodes.addOne(c.gpa) catch @panic("OOM");
-    n.* = .{ .id = id, .style = style.*, .parent = parent };
+    const n = grow(c);
+    n.* = .{ .id = id, .style = undefined, .parent = parent };
+    copy(types.Style, &n.style, style);
     // A box shows nothing: its content is not copied.
     switch (content) {
         .none => {},
@@ -30,7 +31,7 @@ pub fn add(c: *Context, id: u64, noalias style: *const types.Style, content: nod
 pub fn text(c: *Context, id: u64, width: types.Length, str: []const u8, noalias style: *const types.TextStyle, color: types.Color, spans: []const types.Span) u32 {
     const parent = c.stack.items[c.stack.items.len - 1];
     const index: u32 = @intCast(c.nodes.items.len);
-    const n = c.nodes.addOne(c.gpa) catch @panic("OOM");
+    const n = grow(c);
     n.* = .{
         .id = id,
         .style = .{ .width = width },
@@ -39,6 +40,32 @@ pub fn text(c: *Context, id: u64, width: types.Length, str: []const u8, noalias 
     };
     if (style.wrap) wraps(c, n);
     return link(c, n, index, parent);
+}
+
+/// `from` copied to `to` sixteen bytes at a time: a style is copied for
+/// every box, and a call to copy it took several times as long.
+inline fn copy(comptime T: type, noalias to: *T, noalias from: *const T) void {
+    const V = @Vector(16, u8);
+    const n = @sizeOf(T) / 16;
+    const d: *align(@alignOf(T)) [n]V = @ptrCast(to);
+    const s: *align(@alignOf(T)) const [n]V = @ptrCast(from);
+    inline for (0..n) |i| d[i] = s[i];
+    const tail = @sizeOf(T) % 16;
+    if (tail != 0) {
+        const db: *[@sizeOf(T)]u8 = @ptrCast(to);
+        const sb: *const [@sizeOf(T)]u8 = @ptrCast(from);
+        db[n * 16 ..].* = sb[n * 16 ..].*;
+    }
+}
+
+/// Room for one more node: where there is, without a call.
+inline fn grow(c: *Context) *Node {
+    const l = &c.nodes;
+    if (l.items.len < l.capacity) {
+        l.items.len += 1;
+        return &l.items[l.items.len - 1];
+    }
+    return l.addOne(c.gpa) catch @panic("OOM");
 }
 
 /// Node `n` holds wrapping text: so do the open boxes around it.

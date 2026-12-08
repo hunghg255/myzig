@@ -175,6 +175,9 @@ fn mount(c: *Context, e: *Each, k: u64, arg: *const anyopaque, build: *const fn 
     isl.cur_row = row;
     defer isl.cur_row = prev;
     // What the row copies into the frame's memory goes in its own.
+    // Its texts too, in blocks of its own.
+    const frame_bytes = c.bytes;
+    c.bytes = .{};
     std.mem.swap(std.heap.ArenaAllocator, &c.arena, &row.arena);
     const R = struct {
         arg: *const anyopaque,
@@ -190,6 +193,7 @@ fn mount(c: *Context, e: *Each, k: u64, arg: *const anyopaque, build: *const fn 
     c.keyed(k);
     row.scope = signals.effectScopeWith(@as(*const R, r), R.run);
     std.mem.swap(std.heap.ArenaAllocator, &c.arena, &row.arena);
+    c.bytes = frame_bytes;
     if (c.nodes.items[box].child_count != tops + 1) @panic("myzig: a retained list's row is one box");
     row.start = start - isl.base;
     row.len = @intCast(c.nodes.items.len - start);

@@ -81,7 +81,7 @@ pub fn restart(c: *Context, root: Node) void {
 }
 
 fn keepOrDrop(c: *Context, isl: *Island, live: *std.ArrayList(*Island)) void {
-    if (isl.built and !isl.once and isl.seen + 1 >= c.frame) {
+    if (isl.built and !isl.once and isl.seen + isl.linger >= c.frame) {
         live.append(c.alloc(), isl) catch @panic("OOM");
     } else isl.drop();
 }

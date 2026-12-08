@@ -44,7 +44,7 @@ Code của nó chạy lại, và phần đó được dựng mới, khi:
 - một widget của nó đang giữ focus;
 - nó xin thêm frame, ví dụ một animation;
 - công nghệ hỗ trợ đang bật;
-- nó không hiện ở frame trước.
+- nó không hiện quá 8 frame.
 
 `deps` được so theo giá trị:
 
@@ -62,12 +62,13 @@ Một đoạn chữ đổi byte tại chỗ thì giữ nguyên địa chỉ. Hã
 
 - Một phần được giữ từ frame thứ ba giống nhau. Frame đầu chạy nó như mọi view; frame thứ hai dựng nó để giữ.
 - Phần nào được dựng rồi bị bỏ trước khi kịp giữ thì lần sau chờ thêm một frame. Nhờ vậy các dòng đến rồi đi mỗi frame chạy như code thường.
+- Phần đã dựng mà bị ẩn tối đa 8 frame thì giữ box của nó. Các dòng bị search hay filter ẩn đi rồi hiện lại vẫn được giữ.
 - Widget của nó đáp lại con trỏ, cú bấm, phím và Tab như trong mọi view.
 - Khi được giữ, các box giữ nguyên vị trí nếu box chứa và kích thước không đổi.
 - Phần đó hiện đúng những gì cùng view dựng lại mỗi frame hiện. Test so sánh từng instance.
 - Phần nào mở overlay, ví dụ menu hay popover, thì không bao giờ được giữ. Code của nó chạy mỗi frame.
 - Phần nào không hiện trong 120 frame thì bị quên.
-- Key của nó là id của box. Trong vòng lặp, hãy cho mỗi phần một `c.keyed(id)`, để phần đó đi theo item khi các item dời chỗ.
+- Key của nó là id của box. Trong vòng lặp, hãy cho mỗi phần một `c.keyed(id)`, để phần đó đi theo item khi các item dời chỗ. Không có key, phần đó được tìm theo vị trí, và sẽ hiện box của item khác khi các item dời chỗ.
 
 <a id="limits"></a>
 
@@ -86,13 +87,14 @@ tính bằng mili giây trên Linux, Intel Xeon 2,10 GHz:
 
 | cảnh | dựng lại mỗi frame | `ui.memo` | |
 |---|---:|---:|---:|
-| dáng vẻ một dòng | 2.02 | 0.79 | nhanh hơn 2.6× |
-| các dòng dời một trang | 2.55 | 1.09 | nhanh hơn 2.3× |
-| sắp xếp, mọi dòng dời chỗ | 2.19 | 1.48 | nhanh hơn 1.5× |
-| lọc, 2.000 dòng đi hoặc đến | 2.07 | 2.09 | như nhau |
-| tìm, từng chữ | 2.03 | 2.43 | chậm hơn 1.2× |
+| dáng vẻ một dòng | 2.13 | 0.88 | nhanh hơn 2.4× |
+| các dòng dời một trang | 2.72 | 1.04 | nhanh hơn 2.6× |
+| sắp xếp, mọi dòng dời chỗ | 2.33 | 1.58 | nhanh hơn 1.5× |
+| lọc, 2.000 dòng đi hoặc đến | 2.28 | 1.31 | nhanh hơn 1.7× |
+| tìm, từng chữ | 2.08 | 0.98 | nhanh hơn 2.1× |
 
 - Phần ở yên tốn rất ít. Phần thay đổi tốn một lần chạy và một lần tra.
+- Các dòng bị filter hay search ẩn đi rồi hiện lại trong vòng 8 frame vẫn được giữ.
 - Khi phần lớn dòng đổi mỗi frame, hãy dựng chúng như thường hoặc dùng [island](retained.md).
 - Điểm ảnh giống hệt từng frame (`--hash`).
 

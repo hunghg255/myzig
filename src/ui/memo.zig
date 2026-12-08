@@ -15,7 +15,8 @@
 //! - the pointer is over, presses or leaves one of its widgets, or one of
 //!   them has the focus: its widgets answer as they do in any view;
 //! - it asked for a frame (an animation), or assistive technology is on;
-//! - it was not shown in the last frame.
+//! - it was not shown for more than 8 frames (`Island.linger`): one
+//!   hidden fewer, as by a search, keeps its boxes.
 //!
 //! A part is kept from its third frame alike: the first runs its code as
 //! any view does, the second builds it to keep. One built and let go
@@ -90,6 +91,7 @@ pub fn memo(c: *Context, style: types.Style, deps: anytype, ctx: anytype, compti
         const e = gpa.create(Entry) catch @panic("OOM");
         e.* = .{ .isl = .init(gpa) };
         e.isl.memo = true;
+        e.isl.linger = 8;
         gop.value_ptr.* = e;
     }
     const e = gop.value_ptr.*;
@@ -103,7 +105,8 @@ pub fn memo(c: *Context, style: types.Style, deps: anytype, ctx: anytype, compti
     // Built only once it shows the same thing in two frames running: a
     // part that changes (or comes and goes) every frame runs as plainly
     // as code outside a memo.
-    const same = e.known and shown and e.deps == h and !e.moving and !touched(c, e) and !c.access.enabled;
+    // Hidden a few frames, a built part kept its boxes (`Island.linger`).
+    const same = e.known and (shown or e.isl.built) and e.deps == h and !e.moving and !touched(c, e) and !c.access.enabled;
     e.streak = if (same) e.streak +| 1 else 1;
     if (same and e.isl.built) {
         e.trial = false;

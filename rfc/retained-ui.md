@@ -200,8 +200,9 @@ the same (`--hash`), and `zig build test` as before.
    and are laid out and painted as views are. Islands keep their grids
    (`Island.keepGrid`) and wrapping text. `ui.memo` (`memo.zig`) keeps a
    part of an immediate view on such an island while its deps stay:
-   hillclimb's memo_hover runs at 0.79 ms a frame against rows_hover's
-   2.02. Next: tables.
+   hillclimb's memo_hover runs at 0.88 ms a frame against rows_hover's
+   2.13, and memo_search, whose rows a query hides and shows, at 0.98
+   against 2.08. Next: tables.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

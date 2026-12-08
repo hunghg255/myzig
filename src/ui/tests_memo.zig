@@ -15,6 +15,8 @@ const Rows = struct {
     runs: usize = 0,
     /// Every row grows from 18 points to 24 when true.
     tall: bool = false,
+    /// Odd rows are not shown when true.
+    hide_odd: bool = false,
 
     const Row = struct {
         s: *Rows,
@@ -40,7 +42,9 @@ const Rows = struct {
         _ = c.open(.{ .width = .fill, .height = .fill, .clip = true, .direction = .column }, null);
         defer c.end();
         for (0..count) |i| {
+            if (s.hide_odd and i % 2 == 1) continue;
             const r: Row = .{ .s = s, .i = i };
+            c.keyed(@as(u64, i));
             if (s.memo) {
                 ui.memo(c, .{ .width = .fill, .direction = .column }, .{ i == s.hovered, s.clicks[i], s.tall }, r, Row.view);
             } else {
@@ -117,6 +121,28 @@ test "kept rows show what rows built every frame show, and only changed rows run
     try p.frame();
     try std.testing.expectEqual(count, p.kept.runs);
     try p.frame();
+}
+
+test "kept rows hidden a few frames come back kept; hidden longer, they run again" {
+    var p: Pair = undefined;
+    try p.init();
+    defer p.deinit();
+    for (0..3) |_| try p.frame();
+    for (0..2) |_| {
+        p.kept.hide_odd = !p.kept.hide_odd;
+        p.built.hide_odd = p.kept.hide_odd;
+        p.kept.runs = 0;
+        try p.frame();
+        try std.testing.expectEqual(0, p.kept.runs);
+    }
+    p.kept.hide_odd = true;
+    p.built.hide_odd = true;
+    for (0..10) |_| try p.frame();
+    p.kept.hide_odd = false;
+    p.built.hide_odd = false;
+    p.kept.runs = 0;
+    try p.frame();
+    try std.testing.expectEqual(count / 2, p.kept.runs);
 }
 
 test "a kept part's button answers the pointer and clicks" {

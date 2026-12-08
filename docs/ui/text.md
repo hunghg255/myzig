@@ -183,6 +183,9 @@ Shaping is the system's:
 - Characters a font lacks (CJK, emoji) come from fallback fonts.
 - Simple text whose characters were seen takes a fast path that gives the
   same layout.
+- A symbol a font draws otherwise near capitals or figures, such as
+  Inter's raised dash in "42 — a", keeps the fast path. Its glyph is
+  learned for the characters around it.
 
 ## Zoom
 

@@ -36,6 +36,10 @@ boxes are made once. Immediate is cheap for two reasons:
 
 - Printable ASCII has an exact fast path on macOS (`shaper.zig`, tested
   to match CoreText's shaping).
+- Where DirectWrite or HarfBuzz shapes, simple text has a fast path too
+  (`text_simple.zig`). Each character, pair and context symbol is
+  learned once from the engine. Tests check it places glyphs as the
+  engine does.
 - A font is kept for each size text is shown at. Past 256 of them, a
   frame lets them all go and starts over, rasterizing its glyphs again.
   That happens with sizes that change every frame, as a zoom slider

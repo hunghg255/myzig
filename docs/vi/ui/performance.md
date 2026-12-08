@@ -28,6 +28,7 @@ View chạy theo kiểu immediate mode: view chạy lại mỗi frame và dựng
 **Layout chữ**
 
 - Ký tự ASCII in được có đường đi nhanh, cho kết quả chính xác, trên macOS (`shaper.zig`, có test khớp với shaping của CoreText).
+- Nơi DirectWrite hay HarfBuzz shape chữ, chữ đơn giản cũng có đường đi nhanh (`text_simple.zig`). Mỗi ký tự, cặp ký tự và ký hiệu theo ngữ cảnh được học từ engine một lần. Test kiểm tra nó đặt glyph đúng như engine.
 - Mỗi cỡ chữ đang hiển thị giữ một font. Quá 256 font, frame bỏ hết rồi bắt đầu lại, rasterize lại glyph của nó. Chuyện này xảy ra khi cỡ chữ đổi mỗi frame, như khi kéo slider zoom.
 
 **Hình ảnh**

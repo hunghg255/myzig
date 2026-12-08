@@ -395,6 +395,10 @@ by construction.
   - `tt/raster.zig` turns outlines into coverage.
   - `atlas_tt.zig` keeps the glyphs in a byte-per-texel image in memory.
     The CPU renderer samples it and GPU renderers upload it.
+  - Where a text engine shapes (DirectWrite, HarfBuzz), simple text skips
+    it (`text_simple.zig`). Glyphs, advances and pairs' kerning are
+    learned from the engine once. A symbol whose glyph follows what is a
+    space away is learned with the two characters to each side.
   - Icons are line icons drawn by myzig (`icons.zig`) instead of SF
     Symbols.
   - In browsers the fonts come with the site ([browsers](browsers.md)).
@@ -407,13 +411,16 @@ across frames, carets, and the glyph atlas.
 - They are shelf packed.
 - An atlas grows when full, then resets, and the frame is painted again.
 
-Pictures (`ui.image`) are decoded once: ImageIO on macOS, the Windows
-Imaging Component then `png_decode.zig` on Windows, `png_decode.zig`
-elsewhere. Those of 512×512 pixels or more decode on a thread, on a copy
-of their bytes; frames ask for more until they are in. Each is scaled
-to the side it is shown at (`fitSide`: 128 to 1024 pixels), kept under
-a key for that side (`sideKey`), and packed into one BGRA atlas
-(`images.zig`). It is emptied and packed again when full.
+Pictures (`ui.image`) are decoded once:
+
+- ImageIO on macOS; the Windows Imaging Component then `png_decode.zig`
+  on Windows; `png_decode.zig` elsewhere.
+- Those of 512×512 pixels or more decode on a thread, on a copy of their
+  bytes. Frames ask for more until they are in.
+- Each is scaled to the side it is shown at (`fitSide`: 128 to 1024
+  pixels) and kept under a key for that side (`sideKey`).
+- They are packed into one BGRA atlas (`images.zig`). It is emptied and
+  packed again when full.
 
 ## Surfaces
 

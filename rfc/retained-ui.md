@@ -248,6 +248,11 @@ the same (`--hash`), and `zig build test` as before.
    line, takes its instance at its new place and its line moved, and
    `paintChildren` goes on into it; a write clears its record. A
    sideways frame is then 275M instructions, its paint 25% less.
+   Its layout then: the island's places in `Context.rects` are kept by
+   the box's index in the island (`Rects.slots`), so a box moved writes
+   its place without hashing its id; the table writes each column's
+   style once, not once a row; and the walk asks for grids only when
+   there are some. A sideways frame is 252M instructions.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

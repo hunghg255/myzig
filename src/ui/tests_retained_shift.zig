@@ -77,10 +77,10 @@ const Pair = struct {
         // The same places, both ways.
         const ra = &p.a.ctx.rects;
         const rb = &p.b.ctx.rects;
-        for ([_]*const std.AutoHashMapUnmanaged(u64, ui.Rect){ &ra.frame, &ra.island }) |m| {
-            var it = m.keyIterator();
-            while (it.next()) |id| try std.testing.expectEqual(rb.get(id.*).?, ra.get(id.*).?);
-        }
+        var fa = ra.frame.keyIterator();
+        while (fa.next()) |id| try std.testing.expectEqual(rb.get(id.*).?, ra.get(id.*).?);
+        var ia = ra.island.keyIterator();
+        while (ia.next()) |id| try std.testing.expectEqual(rb.get(id.*).?, ra.get(id.*).?);
         var it = rb.frame.keyIterator();
         while (it.next()) |id| try std.testing.expectEqual(rb.get(id.*).?, ra.get(id.*).?);
         return p.a.ctx.island.shifted;

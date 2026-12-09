@@ -237,7 +237,12 @@ the same (`--hash`), and `zig build test` as before.
    (`layout_scroll.zig`): offsets `Island.offsetTo` writes and scrolled
    boxes are summed in one walk, which moves each box once and keeps
    its place in `Context.rects` and its ink, moved as far. A sideways
-   frame costs 25% fewer instructions (callgrind, 2,000 rows).
+   frame costs 25% fewer instructions (callgrind, 2,000 rows). Its lines
+   keep their glyphs moved sideways too (`paint_keep.shift`): each
+   glyph's offset and subpixel bin are recorded, and placed again as
+   `textRun` places them while every bin stays and nothing is cut. With
+   the rest boxes' styles compared by the fields that vary, a sideways
+   frame is 316M instructions against 396M (and `ui.table`'s 684M).
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

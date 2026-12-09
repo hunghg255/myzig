@@ -27,6 +27,8 @@ const App = struct {
     cols: [titles.len]ui.TableColumn = undefined,
     /// The cell whose menu was built last.
     menu_cell: ?[2]usize = null,
+    /// Pixels a point.
+    scale: f32 = 2,
 
     fn menu(ctx: *anyopaque, m: *ui.MenuPanel, row: usize, col: usize) void {
         const s: *App = @ptrCast(@alignCast(ctx));
@@ -95,8 +97,8 @@ const Pair = struct {
         p.built = app;
         p.built.isl = .init(gpa);
         p.built.retain = false;
-        try p.a.init(gpa, .init(&p.kept, App.view), .{ .width = 500, .height = 300 });
-        try p.b.init(gpa, .init(&p.built, App.view), .{ .width = 500, .height = 300 });
+        try p.a.init(gpa, .init(&p.kept, App.view), .{ .width = 500, .height = 300, .scale = app.scale });
+        try p.b.init(gpa, .init(&p.built, App.view), .{ .width = 500, .height = 300, .scale = app.scale });
         try p.frame();
     }
 
@@ -321,4 +323,25 @@ test "an island's table scrolled sideways moves its boxes without arranging them
     try p.frame();
     try p.sideTo(500);
     try std.testing.expect(try p.moved());
+}
+
+test "an island's table scrolled sideways places its lines as ui.table paints them, between pixels too" {
+    for ([_]f32{ 2, 1 }) |scale| {
+        var p: Pair = undefined;
+        try p.init(.{ .isl = undefined, .retain = true, .scale = scale });
+        defer p.deinit();
+        try p.frame();
+        // Steps that land a glyph between pixels otherwise (another
+        // picture of it), and whole pixels; lines cut at the right.
+        var x: f32 = 0;
+        for ([_]f32{ 0.25, 0.25, 0.5, 0.0625, 1, 13.5, 0.75, 40, 0.125, 3 }) |d| {
+            x += d;
+            try p.sideTo(x);
+            try std.testing.expect(try p.moved());
+        }
+        while (x > 0) {
+            x = @max(0, x - 7.75);
+            try p.sideTo(x);
+        }
+    }
 }

@@ -586,7 +586,8 @@ Một cửa sổ có thể có nhiều island, ví dụ một danh sách và m�
 - Dòng ngoài màn hình không được layout hay vẽ, như view immediate.
 - Khi các box của island không dời chỗ, vị trí của chúng trong `Context.rects` cũng được giữ. Frame không ghi lại chúng.
 - Khi các box của island không dời chỗ, một dòng chữ vẽ lại đúng những gì nó vẽ ở frame trước nếu không có gì quyết định nét vẽ của nó thay đổi. Chữ, style, màu, vị trí, vùng cắt, độ mờ, tỉ lệ và font đều được so sánh.
-- Khi island chỉ dời lên hoặc xuống, một dòng chữ dời theo nó lấy lại glyph của frame trước. Chúng được đặt lại đúng như lúc vẽ, không lệch một bit.
+- Khi một dòng chữ dời theo island, hoặc theo một box cuộn bên trong, nó lấy lại glyph của frame trước. Chúng được đặt lại đúng như lúc vẽ, không lệch một bit.
+- Dòng chữ dời ngang được vẽ lại khi một glyph rơi vào vị trí khác giữa các pixel (nó cần hình khác), hoặc khi vùng cắt cắt nó ở bên phải.
 - Box cuộn bên trong island giữ vị trí của island khi offset của nó không đổi.
 - Khi một box bên trong cuộn, hoặc `offsetTo` dời một box, các box dời theo. Chúng không được sắp xếp lại. Một lượt duyệt dời mỗi box một lần, bằng tổng những gì dời nó. Ô cố định cuộn theo dòng của nó rồi được offset trở lại, nên đứng yên.
 - Dời kiểu này, các box giữ vị trí trong `Context.rects` và ink của chúng, dời đi bấy nhiêu. Bước dời ngoài lưới 1/16 khiến island được sắp xếp lại.

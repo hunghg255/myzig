@@ -189,9 +189,16 @@ pub fn apply(tb: *Table) void {
 fn putRest(tb: *Table, rest: ?Rest) void {
     const r = rest orelse return;
     const st = restStyles(tb);
-    put(tb.isl, r.outer, st[0]);
-    put(tb.isl, r.inner, st[1]);
-    put(tb.isl, r.edge, st[2]);
+    for ([_]u32{ r.outer, r.inner, r.edge }, st) |rel, s| {
+        // Made of `restStyles` (`openRest`): the fields it sets decide.
+        const n = &tb.isl.c.?.nodes.items[tb.isl.base + rel];
+        const same = std.meta.eql(n.style.width, s.width) and std.meta.eql(n.style.height, s.height) and n.style.clip == s.clip and
+            n.style.absolute == s.absolute and n.style.direction == s.direction and n.style.align_items == s.align_items;
+        if (!same) put(tb.isl, rel, s) else {
+            if (!std.meta.eql(n.style.background, s.background)) tb.isl.node(rel).style.background = s.background;
+            tb.isl.offsetTo(rel, s.offset);
+        }
+    }
 }
 
 /// Box `rel` given `st`'s width and offset: measured again when its

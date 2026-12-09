@@ -291,14 +291,17 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
     const parts: [3]f32 = .{ (lh - f.lineHeight()) / 2, f.leading / 2, f.ascent };
     const baseline = snap(y + parts[0] + parts[1] + parts[2], scale);
     const kept = keep_mod.rec;
-    if (kept) |r| r.line(parts, lh);
+    if (kept) |r| r.line(parts, lh, lay);
     const base = metal.color4(t.color.alpha(opacity));
     if (sel) |s| @import("selection.zig").line(c, out, s.id, s.index, t.str, start, end, lay, x, y, lh, s.x0, s.x1, clip4);
     if (t.spans.len > 0) decorations(c, out, t, lay, start, end, x, baseline, f, clip4, opacity);
     var span_i: usize = 0;
     for (lay.glyphs) |g| {
         const pen = (x + g.x) * scale;
-        if (pen / scale > clip4[2]) break;
+        if (pen / scale > clip4[2]) {
+            if (kept) |r| r.cut();
+            break;
+        }
         const px = @floor(pen);
         const bin: u8 = @intFromFloat(@min(text_mod.subpixel_bins - 1, @floor((pen - px) * text_mod.subpixel_bins)));
         const sp = c.text.glyph(g, bin) orelse continue;
@@ -315,7 +318,7 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
                 color = metal.color4(sc.alpha(opacity));
             };
         }
-        if (kept) |r| r.glyph(g.y, sp.y);
+        if (kept) |r| r.glyph(g, sp, bin);
         push(c, out, .{
             .rect = .{ px / scale + sp.x, baseline - g.y + sp.y, sp.w, sp.h },
             .color = color,

@@ -558,7 +558,8 @@ A window may hold several islands, such as a list and a side panel.
 - Rows out of view are not laid out or painted, as in an immediate view.
 - While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
 - While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.
-- When the island moved only up or down, a line that moved with it takes its glyphs from last frame. They are placed again as painting would place them, to the bit.
+- When a line moved with its island, or as a box inside it scrolled, it takes its glyphs from last frame. They are placed again as painting would place them, to the bit.
+- A line moved sideways paints anew when a glyph falls otherwise between pixels (it takes another picture), or when the clip cuts it at the right.
 - A scrolling box inside it keeps the island's places while its offset stays.
 - When a box inside it scrolls, or `offsetTo` moves a box, its boxes move. They are not arranged again. One walk moves each box once, by the sum of what moves it. A frozen cell scrolls with its row and is offset back, so it stays.
 - Moved this way, the boxes keep their places in `Context.rects` and their inks, moved as far. Moves off the 1/16 grid arrange the island again.

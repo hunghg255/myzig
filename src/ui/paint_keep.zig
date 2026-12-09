@@ -9,6 +9,7 @@ const types = @import("types.zig");
 const gpu = @import("gpu.zig");
 const Context = @import("context.zig").Context;
 const Text = @import("node.zig").Content.Text;
+const text_mod = @import("text.zig");
 
 /// What a line's instances are made from.
 const Key = struct {
@@ -31,19 +32,22 @@ const Entry = struct {
     seen: Key,
     str: std.ArrayList(u8) = .empty,
     out: std.ArrayList(gpu.Instance) = .empty,
-    /// How `paint.textRun` placed `out` up and down: the three terms of
-    /// its baseline, its line's height, and each glyph's two (its offset
-    /// and its picture's). A line moved up or down is placed anew from
-    /// them, as `textRun` would place it, to the bit.
-    ys: std.ArrayList(f32) = .empty,
+    /// How `paint.textRun` placed `out`: the three terms of its
+    /// baseline, its line's height and width, the furthest a glyph
+    /// starts, and each glyph's place (`Glyph`). A line moved is placed
+    /// anew from them, as `textRun` would place it, to the bit.
+    gs: std.ArrayList(Glyph) = .empty,
     parts: [3]f32 = undefined,
     lh: f32 = 0,
+    width: f32 = 0,
+    far: f32 = 0,
+    /// Shaped and placed whole: no glyph past its clip's right.
     shaped: bool = false,
 
     fn deinit(e: *Entry, gpa: std.mem.Allocator) void {
         e.str.deinit(gpa);
         e.out.deinit(gpa);
-        e.ys.deinit(gpa);
+        e.gs.deinit(gpa);
     }
 };
 
@@ -100,32 +104,46 @@ fn keyOf(c: *Context, t: *const Text, x: f32, y: f32, clip4: [4]f32, opacity: f3
 /// it (null otherwise).
 pub var rec: ?*Rec = null;
 
+/// A glyph's place: its offset in the line (`gx`, `gy`), its picture's
+/// (`sx`, `sy`), and which of the pictures for where it falls between
+/// pixels (`bin`).
+const Glyph = struct { gx: f32, gy: f32, sx: f32, sy: f32, bin: u8 };
+
 pub const Rec = struct {
     e: *Entry,
     gpa: std.mem.Allocator,
 
-    /// The line, shaped and placed: its baseline's terms and height.
-    pub fn line(r: *Rec, parts: [3]f32, lh: f32) void {
+    /// The line, shaped and placed: its baseline's terms and height, its
+    /// glyphs.
+    pub fn line(r: *Rec, parts: [3]f32, lh: f32, lay: text_mod.Layout) void {
         r.e.parts = parts;
         r.e.lh = lh;
+        r.e.width = lay.width;
+        r.e.far = -std.math.inf(f32);
+        for (lay.glyphs) |g| r.e.far = @max(r.e.far, g.x);
         r.e.shaped = true;
     }
 
-    /// A glyph, placed at its baseline less `gy`, plus `sy`.
-    pub fn glyph(r: *Rec, gy: f32, sy: f32) void {
-        r.e.ys.appendSlice(r.gpa, &.{ gy, sy }) catch {
+    /// Its glyphs past its clip's right were left out.
+    pub fn cut(r: *Rec) void {
+        r.e.shaped = false;
+    }
+
+    /// A glyph painted: `g` with picture `sp`, of `bin`.
+    pub fn glyph(r: *Rec, g: text_mod.Glyph, sp: text_mod.Sprite, bin: u8) void {
+        r.e.gs.append(r.gpa, .{ .gx = g.x, .gy = g.y, .sx = sp.x, .sy = sp.y, .bin = bin }) catch {
             r.e.shaped = false;
         };
     }
 };
 
-/// Whether `a` and `b` differ at most up and down: the place, and the
-/// clip's top and bottom.
-fn vertical(a: Key, b: Key) bool {
+/// Whether `a` and `b` differ at most in place: the line's, and its
+/// clip.
+fn placed(a: Key, b: Key) bool {
     var v = a;
+    v.x = b.x;
     v.y = b.y;
-    v.clip[1] = b.clip[1];
-    v.clip[3] = b.clip[3];
+    v.clip = b.clip;
     return std.meta.eql(v, b);
 }
 
@@ -142,30 +160,45 @@ pub const Line = struct {
         return l.e.out.items;
     }
 
-    /// Whether it paints as it did last frame but moved up or down.
+    /// Whether it paints as it did last frame but moved, or clipped
+    /// otherwise.
     fn moved(l: Line, t: *const Text) bool {
         const key = l.e.key orelse return false;
-        return l.e.shaped and l.e.ys.items.len == 2 * l.e.out.items.len and vertical(key, l.key) and std.mem.eql(u8, l.e.str.items, t.str);
+        return l.e.shaped and l.e.gs.items.len == l.e.out.items.len and placed(key, l.key) and std.mem.eql(u8, l.e.str.items, t.str);
     }
 };
 
-/// Places line `l`'s instances where it lies now, as `textRun` would.
-fn shift(c: *Context, l: Line, out: *std.ArrayList(gpu.Instance)) void {
+/// Places line `l`'s instances where it lies now, as `textRun` would;
+/// false, having painted nothing, when `textRun` would paint other
+/// glyphs: cut at its clip's right, or a glyph falling otherwise
+/// between pixels, which takes another picture.
+fn shift(c: *Context, l: Line, out: *std.ArrayList(gpu.Instance)) bool {
     const e = l.e;
     const k = l.key;
-    e.seen = k;
-    // Out of its clip, up or down: it paints nothing (`textRun`).
-    if (k.y > k.clip[3] or k.y + e.lh < k.clip[1]) {
+    const scale = k.scale;
+    // Out of its clip: it paints nothing (`textRun`).
+    if (k.y > k.clip[3] or k.y + e.lh < k.clip[1] or k.x > k.clip[2] or k.x + e.width < k.clip[0]) {
+        e.seen = k;
         e.key = null;
-        return;
+        return true;
     }
-    const baseline = @round((((k.y + e.parts[0]) + e.parts[1]) + e.parts[2]) * k.scale) / k.scale;
-    for (e.out.items, 0..) |*inst, i| {
-        inst.rect[1] = baseline - e.ys.items[2 * i] + e.ys.items[2 * i + 1];
+    // The glyph furthest right starts out of the clip: it is cut.
+    if ((k.x + e.far) * scale / scale > k.clip[2]) return false;
+    for (e.gs.items) |g| {
+        const pen = (k.x + g.gx) * scale;
+        const bin: u8 = @intFromFloat(@min(text_mod.subpixel_bins - 1, @floor((pen - @floor(pen)) * text_mod.subpixel_bins)));
+        if (bin != g.bin) return false;
+    }
+    e.seen = k;
+    const baseline = @round((((k.y + e.parts[0]) + e.parts[1]) + e.parts[2]) * scale) / scale;
+    for (e.out.items, e.gs.items) |*inst, g| {
+        inst.rect[0] = @floor((k.x + g.gx) * scale) / scale + g.sx;
+        inst.rect[1] = baseline - g.gy + g.sy;
         inst.clip = k.clip;
     }
     e.key = k;
     out.appendSlice(c.gpa, e.out.items) catch {};
+    return true;
 }
 
 /// The line box `index` paints with `t` at (x, y).
@@ -181,8 +214,8 @@ fn line(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const Te
 /// too.
 fn keep(gpa: std.mem.Allocator, k: *Texts, index: u32, l: Line, t: *const Text, out: []const gpu.Instance) void {
     const e = l.e;
-    // Painted there last frame too, or moved only up or down since.
-    const stays = !l.new and (std.meta.eql(e.seen, l.key) or (e.shaped and vertical(e.seen, l.key)));
+    // Painted there last frame too, or moved since.
+    const stays = !l.new and (std.meta.eql(e.seen, l.key) or (e.shaped and placed(e.seen, l.key)));
     e.seen = l.key;
     e.key = null;
     if (!stays) return;
@@ -204,9 +237,9 @@ fn paint(c: *Context, gpa: std.mem.Allocator, k: *Texts, index: u32, t: *const T
         out.appendSlice(c.gpa, made) catch {};
         return;
     }
-    if (l.moved(t)) return shift(c, l, out);
+    if (l.moved(t) and shift(c, l, out)) return;
     const first = out.items.len;
-    l.e.ys.clearRetainingCapacity();
+    l.e.gs.clearRetainingCapacity();
     l.e.shaped = false;
     var r: Rec = .{ .e = l.e, .gpa = gpa };
     rec = &r;

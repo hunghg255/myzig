@@ -14,7 +14,6 @@ const column_mod = @import("table_columns.zig");
 const retained = @import("retained.zig");
 const table_mod = @import("retained_table.zig");
 const Island = retained.Island;
-const none = @import("node.zig").none;
 const Interaction = retained.Interaction;
 const Column = table_mod.Column;
 const Table = table_mod.Table;
@@ -133,7 +132,8 @@ fn restStyles(tb: *const Table) [3]types.Style {
     if (a.frozen > 0) return .{
         .{ .direction = .row, .width = .{ .px = a.rest_w }, .align_items = .stretch, .clip = true, .offset = .{ .x = a.x } },
         .{ .direction = .row, .width = .{ .px = a.rest_w }, .align_items = .stretch, .offset = .{ .x = -a.x } },
-        if (a.x > 0) .{ .absolute = true, .width = .{ .px = 1 }, .height = .fill, .background = c.theme.border } else .{ .absolute = true },
+        // As large either way: shown or not, it paints, without arranging.
+        .{ .absolute = true, .width = .{ .px = 1 }, .height = .fill, .background = if (a.x > 0) c.theme.border else null },
     };
     var before: f32 = 0;
     for (tb.columns[0..tb.side.split]) |col| {
@@ -194,30 +194,30 @@ fn putRest(tb: *Table, rest: ?Rest) void {
     put(tb.isl, r.edge, st[2]);
 }
 
-/// Box `rel` given `st`'s width and offset, measured again if they changed.
+/// Box `rel` given `st`'s width and offset: measured again when its
+/// width changed, else moved (`Island.offsetTo`).
 fn place(isl: *Island, rel: u32, st: types.Style) void {
     const n = &isl.c.?.nodes.items[isl.base + rel];
-    if (std.meta.eql(n.style.width, st.width) and std.meta.eql(n.style.offset, st.offset)) return;
-    const m = isl.node(rel);
-    m.style.width = st.width;
-    m.style.offset = st.offset;
-    isl.resized(rel);
-    pin(isl, rel, st);
+    if (!std.meta.eql(n.style.width, st.width)) {
+        isl.node(rel).style.width = st.width;
+        isl.resized(rel);
+    }
+    isl.offsetTo(rel, st.offset);
 }
 
-/// A box moved by an offset is laid out wherever it is, as one made with
-/// it (`layout_cull.pinNew`): else, far from its place, it is left out.
-fn pin(isl: *Island, rel: u32, st: types.Style) void {
-    if (st.offset.x == 0 and st.offset.y == 0) return;
-    const nodes = isl.c.?.nodes.items;
-    var i = isl.base + rel;
-    while (i != none and !nodes[i].pinned) : (i = nodes[i].parent) nodes[i].pinned = true;
-}
-
-/// Box `rel` given style `st`, measured again if it changed.
+/// Box `rel` given style `st`: measured again when more than its offset
+/// and background changed, painted again when its background did, and
+/// moved.
 fn put(isl: *Island, rel: u32, st: types.Style) void {
-    if (std.meta.eql(isl.c.?.nodes.items[isl.base + rel].style, st)) return;
-    isl.node(rel).style = st;
-    isl.resized(rel);
-    pin(isl, rel, st);
+    const n = &isl.c.?.nodes.items[isl.base + rel];
+    var same = n.style;
+    same.offset = st.offset;
+    same.background = st.background;
+    if (!std.meta.eql(same, st)) {
+        var to = st;
+        to.offset = n.style.offset;
+        isl.node(rel).style = to;
+        isl.resized(rel);
+    } else if (!std.meta.eql(n.style.background, st.background)) isl.node(rel).style.background = st.background;
+    isl.offsetTo(rel, st.offset);
 }

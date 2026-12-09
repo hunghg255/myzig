@@ -41,6 +41,7 @@ Use an island only where an immediate view is too slow. See
 | `ui.retained(c, &isl, style, state, view)` | a box of `style` holding the island |
 | `isl.bind(index, change, ctx, f)` | runs `f` on box `index` now and when a signal it read changes |
 | `isl.bindText(index, ctx, f)` | binds a text box's text to what `f` returns |
+| `isl.offsetTo(rel, offset)` | moves box `rel` (`index - isl.base`) and what it holds to `offset`, without arranging the island |
 
 `change` is `.paint` for how a box looks, `.layout` for its size or place.
 
@@ -558,7 +559,9 @@ A window may hold several islands, such as a list and a side panel.
 - While its boxes stay where they were, their places in `Context.rects` stay too. A frame does not write them again.
 - While its boxes stay where they were, a line of text paints what it painted last frame if nothing that paints it changed. Its words, style, color, place, clip, opacity, scale and fonts are compared.
 - When the island moved only up or down, a line that moved with it takes its glyphs from last frame. They are placed again as painting would place them, to the bit.
-- A scrolling box inside it keeps the island's places while its offset stays. When it scrolls, the island is arranged again.
+- A scrolling box inside it keeps the island's places while its offset stays.
+- When a box inside it scrolls, or `offsetTo` moves a box, its boxes move. They are not arranged again. One walk moves each box once, by the sum of what moves it. A frozen cell scrolls with its row and is offset back, so it stays.
+- Moved this way, the boxes keep their places in `Context.rects` and their inks, moved as far. Moves off the 1/16 grid arrange the island again.
 - While its boxes stay or move with its box, what each box may paint (its ink) is kept, not found again each frame. A binding or handler that writes a box finds its ink again, and that of the boxes it is in.
 - While its boxes stay where they were, the island takes what it painted last frame. Only the boxes its bindings and handlers reached are painted again, in place. A box that paints more or fewer instances, or that was not painted, has the island painted whole.
 - An island not shown for a frame is let go of, with its bindings. It is built again when shown.

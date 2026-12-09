@@ -41,6 +41,7 @@ Chỉ dùng island ở chỗ view immediate quá chậm. Xem [Immediate hay reta
 | `ui.retained(c, &isl, style, state, view)` | một box theo `style` chứa island |
 | `isl.bind(index, change, ctx, f)` | chạy `f` trên box `index` ngay, và lại khi signal nó đọc thay đổi |
 | `isl.bindText(index, ctx, f)` | gắn chữ của box chữ với giá trị `f` trả về |
+| `isl.offsetTo(rel, offset)` | dời box `rel` (`index - isl.base`) và những gì nó chứa tới `offset`, không sắp xếp lại island |
 
 `change` là `.paint` cho dáng vẻ của box, `.layout` cho kích thước hay vị trí.
 
@@ -586,7 +587,9 @@ Một cửa sổ có thể có nhiều island, ví dụ một danh sách và m�
 - Khi các box của island không dời chỗ, vị trí của chúng trong `Context.rects` cũng được giữ. Frame không ghi lại chúng.
 - Khi các box của island không dời chỗ, một dòng chữ vẽ lại đúng những gì nó vẽ ở frame trước nếu không có gì quyết định nét vẽ của nó thay đổi. Chữ, style, màu, vị trí, vùng cắt, độ mờ, tỉ lệ và font đều được so sánh.
 - Khi island chỉ dời lên hoặc xuống, một dòng chữ dời theo nó lấy lại glyph của frame trước. Chúng được đặt lại đúng như lúc vẽ, không lệch một bit.
-- Box cuộn bên trong island giữ vị trí của island khi offset của nó không đổi. Khi nó cuộn, island được sắp xếp lại.
+- Box cuộn bên trong island giữ vị trí của island khi offset của nó không đổi.
+- Khi một box bên trong cuộn, hoặc `offsetTo` dời một box, các box dời theo. Chúng không được sắp xếp lại. Một lượt duyệt dời mỗi box một lần, bằng tổng những gì dời nó. Ô cố định cuộn theo dòng của nó rồi được offset trở lại, nên đứng yên.
+- Dời kiểu này, các box giữ vị trí trong `Context.rects` và ink của chúng, dời đi bấy nhiêu. Bước dời ngoài lưới 1/16 khiến island được sắp xếp lại.
 - Khi các box giữ chỗ hoặc dời theo box island, vùng mỗi box có thể vẽ (ink) được giữ lại, không phải tính lại mỗi frame. Binding hay handler nào ghi vào một box thì ink của box đó và của các box chứa nó được tính lại.
 - Khi các box của island không dời chỗ, island lấy lại những gì nó vẽ ở frame trước. Chỉ các box mà binding và handler chạm tới được vẽ lại, tại chỗ. Box vẽ nhiều hoặc ít instance hơn, hoặc box trước đó chưa được vẽ, khiến cả island được vẽ lại.
 - Island không hiện trong một frame thì bị bỏ, cùng các binding. Nó được dựng lại khi hiện.

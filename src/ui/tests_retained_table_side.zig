@@ -296,6 +296,8 @@ test "an island's table scrolled sideways moves its boxes without arranging them
         try p.sideTo(x);
         try std.testing.expect(try p.moved());
     }
+    // Their cells and lines painted from last frame's (`island_replay.zig`).
+    try std.testing.expect(p.kept.isl.paint.again.replayed > 11 * 100);
     while (x > 0) {
         x = @max(0, x - 90);
         try p.sideTo(x);

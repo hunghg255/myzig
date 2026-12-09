@@ -243,6 +243,11 @@ the same (`--hash`), and `zig build test` as before.
    `textRun` places them while every bin stays and nothing is cut. With
    the rest boxes' styles compared by the fields that vary, a sideways
    frame is 316M instructions against 396M (and `ui.table`'s 684M).
+   Its boxes paint again from last frame (`island_replay.zig`): a box
+   nothing wrote since, painting a background, a border and a kept
+   line, takes its instance at its new place and its line moved, and
+   `paintChildren` goes on into it; a write clears its record. A
+   sideways frame is then 275M instructions, its paint 25% less.
 6. **The window's root retained**, immediate views running in a
    `dynamic` box, as mygo 1.0 keeps `ui.Dynamic`. Then the immediate API
    is retired, with a guide and the examples moved.

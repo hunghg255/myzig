@@ -15,6 +15,7 @@ const node_mod = @import("node.zig");
 const Node = node_mod.Node;
 const none = node_mod.none;
 const Painter = paint.Painter;
+const replay = @import("island_replay.zig");
 
 /// What a box painted of its own last frame, and how.
 const Rec = struct {
@@ -64,11 +65,14 @@ pub const State = struct {
     recorded: u64 = 0,
     /// Its boxes' inks, kept while they move with the island.
     inks: @import("paint_ink.zig").Held = .{},
+    /// What each box painted of its own (`island_replay.zig`).
+    again: replay.Recs = .{},
 
     /// Boxes `first` to `last` (from the island's first) may paint
     /// otherwise.
     pub fn touch(s: *State, gpa: std.mem.Allocator, first: u32, last: u32) void {
         s.inks.touch(gpa, first, last);
+        s.again.touch(first, last);
         if (!s.ok) return;
         if (s.dirty.items.len >= 256) return s.drop();
         s.dirty.append(gpa, .{ first, last }) catch s.drop();
@@ -86,6 +90,7 @@ pub const State = struct {
         s.recs.deinit(gpa);
         s.dirty.deinit(gpa);
         s.inks.deinit(gpa);
+        s.again.deinit(gpa);
         s.* = .{};
     }
 };
@@ -135,9 +140,13 @@ fn record(p: *Painter, gpa: std.mem.Allocator, s: *State, box: u32, env: Env, ca
         gpa: std.mem.Allocator,
         seg0: usize,
         ok: bool,
+        base: u32,
+        /// What each box paints is kept to paint it again next frame.
+        note: bool,
 
         fn node(ctx: *anyopaque, q: *Painter, index: u32, clip: types.Rect, opacity: f32, sel: bool, first: usize, unusual: bool) void {
             const r: *@This() = @ptrCast(@alignCast(ctx));
+            if (r.note) replay.note(&r.s.again, q, r.base, index, clip, opacity, sel, first, unusual);
             if (!r.ok) return;
             const n = q.c.node(index);
             if (unusual or sel or odd(n)) {
@@ -157,12 +166,29 @@ fn record(p: *Painter, gpa: std.mem.Allocator, s: *State, box: u32, env: Env, ca
             };
         }
     };
-    var r: R = .{ .s = s, .gpa = gpa, .seg0 = p.out.items.len, .ok = can };
+    const isl = c.island.island.?;
+    // Its lines are kept (`paint.paintText`): so is what its boxes paint,
+    // painted again while nothing paints otherwise than the tree says.
+    const note = c.island.placed or c.island.shifted;
+    const fresh = note and s.again.begin(gpa, isl.len, c.layout_seq);
+    if (!note) s.again.prev = 0;
+    var r: R = .{ .s = s, .gpa = gpa, .seg0 = p.out.items.len, .ok = can, .base = isl.base, .note = note };
     const h0 = c.next_hits.items.len;
     const rec: paint.Recorder = .{ .ctx = &r, .node = R.node };
     const prev = p.rec;
     p.rec = &rec;
     defer p.rec = prev;
+    const F = struct {
+        fn node(ctx: *anyopaque, q: *Painter, index: u32, clip: types.Rect, opacity: f32, sel: bool) bool {
+            const rr: *R = @ptrCast(@alignCast(ctx));
+            return replay.node(&rr.s.again, q, rr.base, index, clip, opacity, sel, rr.ok);
+        }
+    };
+    const fast: paint.Fast = .{ .ctx = &r, .node = F.node };
+    const prev_fast = p.fast;
+    if (fresh and p.sp.mode == .plain and !env.selectable and c.web == null and c.canvas_record == null and
+        c.motion.boxes.count() == 0 and c.motion.moving_boxes == 0 and p.going.n == 0) p.fast = &fast;
+    defer p.fast = prev_fast;
     const n = c.node(box);
     paint.paintChildren(p, n, env.clip, env.opacity, env.selectable);
     if (!r.ok) return;

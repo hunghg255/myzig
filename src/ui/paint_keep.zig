@@ -226,6 +226,26 @@ fn keep(gpa: std.mem.Allocator, k: *Texts, index: u32, l: Line, t: *const Text, 
     e.key = l.key;
 }
 
+/// Paints box `index`'s line `t` at (x, y) as it painted last frame,
+/// moved, when nothing wrote its box since (its style and color are as
+/// they were): false, having painted nothing, when it would paint
+/// otherwise (`paint` paints it then).
+pub fn again(c: *Context, k: *Texts, index: u32, t: *const Text, x: f32, y: f32, clip4: [4]f32, opacity: f32, out: *std.ArrayList(gpu.Instance)) bool {
+    const e = k.entries.getPtr(index) orelse return false;
+    var key = e.key orelse return false;
+    if (key.opacity != opacity or key.scale != c.scale or key.resets != c.text.atlas.resets or key.drops != c.text.drops) return false;
+    if (!std.mem.eql(u8, e.str.items, t.str)) return false;
+    if (key.x == x and key.y == y and std.mem.eql(f32, &key.clip, &clip4)) {
+        out.appendSlice(c.gpa, e.out.items) catch return false;
+        return true;
+    }
+    if (!e.shaped or e.gs.items.len != e.out.items.len) return false;
+    key.x = x;
+    key.y = y;
+    key.clip = clip4;
+    return shift(c, .{ .e = e, .key = key, .new = false }, out);
+}
+
 /// How a box paints its line: `run(ctx)` draws it into the frame.
 pub const Draw = struct { ctx: *const anyopaque, run: *const fn (*const anyopaque) void };
 

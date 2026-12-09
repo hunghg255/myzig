@@ -31,6 +31,16 @@ pub const Painter = struct {
     ink: ?ink_mod.Inks = null,
     /// Told what each box of a retained island paints (`island_paint.zig`).
     rec: ?*const Recorder = null,
+    /// Paints a box of a retained island again as it painted last frame,
+    /// when it can (`island_replay.zig`).
+    fast: ?*const Fast = null,
+};
+
+/// Paints box `index` as `paintNode` would, from what it kept: false,
+/// having painted nothing, when it may not.
+pub const Fast = struct {
+    ctx: *anyopaque,
+    node: *const fn (ctx: *anyopaque, p: *Painter, index: u32, clip: types.Rect, opacity: f32, selectable: bool) bool,
 };
 
 /// What box `index` painted of its own: from instance `first` on, in
@@ -153,6 +163,7 @@ pub fn paintChildren(p: *Painter, n: *const ctx_mod.Node, child_clip: types.Rect
                 continue;
             }
         };
+        if (p.fast) |f| if (f.node(f.ctx, p, child, child_clip, opacity, selectable)) continue;
         paintNode(p, child, child_clip, opacity, selectable);
     }
 }

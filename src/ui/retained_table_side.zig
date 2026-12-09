@@ -168,33 +168,36 @@ pub fn endRest(c: *Context, isl: *Island, tb: *const Table, rest: *?Rest) void {
     isl.track(&r.edge);
 }
 
-/// Writes the widths and offsets to the header and the rows made.
+/// Writes the widths and offsets to the header and the rows made: each
+/// column's style made once, not once a row.
 pub fn apply(tb: *Table) void {
     const isl = tb.isl;
     put(isl, tb.side.body, .{ .direction = .column, .width = .{ .px = tb.side.at.total() }, .height = .fill });
+    const styles = isl.c.?.alloc().alloc(types.Style, tb.columns.len) catch @panic("OOM");
+    for (styles, 0..) |*st, k| st.* = cellStyle(tb, k);
+    const rest = restStyles(tb);
     for (tb.heads) |head| if (head) |h| {
-        const st = cellStyle(tb, h.col);
+        const st = &styles[h.col];
         h.base.width = st.width;
         h.base.offset = st.offset;
         place(isl, h.box, st);
     };
-    putRest(tb, tb.side.header);
+    putRest(tb, tb.side.header, &rest);
     for (tb.each.order.items) |er| {
         const r: *table_mod.Row = @ptrCast(@alignCast(er.data.?));
-        for (r.cells, 0..) |cell, k| if (cell != @import("retained_table_widths.zig").none) place(isl, cell, cellStyle(tb, k));
-        putRest(tb, r.rest);
+        for (r.cells, 0..) |cell, k| if (cell != @import("retained_table_widths.zig").none) place(isl, cell, &styles[k]);
+        putRest(tb, r.rest, &rest);
     }
 }
 
-fn putRest(tb: *Table, rest: ?Rest) void {
+fn putRest(tb: *Table, rest: ?Rest, st: *const [3]types.Style) void {
     const r = rest orelse return;
-    const st = restStyles(tb);
-    for ([_]u32{ r.outer, r.inner, r.edge }, st) |rel, s| {
+    for ([_]u32{ r.outer, r.inner, r.edge }, st) |rel, *s| {
         // Made of `restStyles` (`openRest`): the fields it sets decide.
         const n = &tb.isl.c.?.nodes.items[tb.isl.base + rel];
         const same = std.meta.eql(n.style.width, s.width) and std.meta.eql(n.style.height, s.height) and n.style.clip == s.clip and
             n.style.absolute == s.absolute and n.style.direction == s.direction and n.style.align_items == s.align_items;
-        if (!same) put(tb.isl, rel, s) else {
+        if (!same) put(tb.isl, rel, s.*) else {
             if (!std.meta.eql(n.style.background, s.background)) tb.isl.node(rel).style.background = s.background;
             tb.isl.offsetTo(rel, s.offset);
         }
@@ -203,7 +206,7 @@ fn putRest(tb: *Table, rest: ?Rest) void {
 
 /// Box `rel` given `st`'s width and offset: measured again when its
 /// width changed, else moved (`Island.offsetTo`).
-fn place(isl: *Island, rel: u32, st: types.Style) void {
+fn place(isl: *Island, rel: u32, st: *const types.Style) void {
     const n = &isl.c.?.nodes.items[isl.base + rel];
     if (!std.meta.eql(n.style.width, st.width)) {
         isl.node(rel).style.width = st.width;

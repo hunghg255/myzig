@@ -590,7 +590,7 @@ Một cửa sổ có thể có nhiều island, ví dụ một danh sách và m�
 - Dòng chữ dời ngang được vẽ lại khi một glyph rơi vào vị trí khác giữa các pixel, hoặc vùng cắt cắt nó ở bên phải. Box không bị ghi từ frame trước, chỉ vẽ nền, viền và một dòng chữ, lấy lại instance cũ ở chỗ mới. Bị ghi, đổi độ mờ hay vẽ thêm thì được vẽ lại.
 - Box cuộn bên trong island giữ vị trí của island khi offset của nó không đổi.
 - Khi một box bên trong cuộn, hoặc `offsetTo` dời một box, các box dời theo. Chúng không được sắp xếp lại. Một lượt duyệt dời mỗi box một lần, bằng tổng những gì dời nó. Ô cố định cuộn theo dòng của nó rồi được offset trở lại, nên đứng yên.
-- Dời kiểu này, các box giữ vị trí trong `Context.rects` và ink của chúng, dời đi bấy nhiêu. Bước dời ngoài lưới 1/16 khiến island được sắp xếp lại.
+- Dời kiểu này, các box giữ vị trí trong `Context.rects` và ink của chúng, dời đi bấy nhiêu. Vị trí được ghi theo chỉ số của box trong island, không tra theo id. Bước dời ngoài lưới 1/16 khiến island được sắp xếp lại.
 - Khi các box giữ chỗ hoặc dời theo box island, vùng mỗi box có thể vẽ (ink) được giữ lại, không phải tính lại mỗi frame. Binding hay handler nào ghi vào một box thì ink của box đó và của các box chứa nó được tính lại.
 - Khi các box của island không dời chỗ, island lấy lại những gì nó vẽ ở frame trước. Chỉ các box mà binding và handler chạm tới được vẽ lại, tại chỗ. Box vẽ nhiều hoặc ít instance hơn, hoặc box trước đó chưa được vẽ, khiến cả island được vẽ lại.
 - Island không hiện trong một frame thì bị bỏ, cùng các binding. Nó được dựng lại khi hiện.

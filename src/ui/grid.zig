@@ -129,6 +129,11 @@ fn sameFrame(c: *Context) bool {
     return registry.ctx == c and registry.frame == c.frame;
 }
 
+/// Whether any box may be a grid this frame (`lookup` finds none else).
+pub fn any(c: *Context) bool {
+    return c.island.grids > 0 or (sameFrame(c) and registry.n_grids > 0);
+}
+
 /// The grid box `index` is, in this frame, if it is one.
 pub fn lookup(c: *Context, index: u32) ?*const Spec {
     if (c.island.grids > 0 and c.island.inAny(index)) if (@import("retained.zig").keptGrid(c, index)) |spec| return spec;

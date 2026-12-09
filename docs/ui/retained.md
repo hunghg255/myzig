@@ -562,7 +562,7 @@ A window may hold several islands, such as a list and a side panel.
 - A line moved sideways paints anew when a glyph falls otherwise between pixels, or the clip cuts it at the right. A box nothing wrote since last frame, painting only a background, a border and a line, takes its last instance at its new place. Written, faded or painting more, it paints anew.
 - A scrolling box inside it keeps the island's places while its offset stays.
 - When a box inside it scrolls, or `offsetTo` moves a box, its boxes move. They are not arranged again. One walk moves each box once, by the sum of what moves it. A frozen cell scrolls with its row and is offset back, so it stays.
-- Moved this way, the boxes keep their places in `Context.rects` and their inks, moved as far. Moves off the 1/16 grid arrange the island again.
+- Moved this way, the boxes keep their places in `Context.rects` and their inks, moved as far. A place is written by the box's index in the island, not looked up by its id. Moves off the 1/16 grid arrange the island again.
 - While its boxes stay or move with its box, what each box may paint (its ink) is kept, not found again each frame. A binding or handler that writes a box finds its ink again, and that of the boxes it is in.
 - While its boxes stay where they were, the island takes what it painted last frame. Only the boxes its bindings and handlers reached are painted again, in place. A box that paints more or fewer instances, or that was not painted, has the island painted whole.
 - An island not shown for a frame is let go of, with its bindings. It is built again when shown.

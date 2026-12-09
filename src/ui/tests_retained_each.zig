@@ -135,10 +135,10 @@ const Pair = struct {
         // Every place the island's tree has, kept or not, is the built
         // tree's (`Context.rects`). (The built tree lays out a focused
         // row out of view; the island does not pin it.)
-        for ([_]*const std.AutoHashMapUnmanaged(u64, ui.Rect){ &p.a.ctx.rects.frame, &p.a.ctx.rects.island }) |m| {
-            var it = m.iterator();
-            while (it.next()) |e| try std.testing.expectEqual(p.a.ctx.rects.get(e.key_ptr.*).?, p.b.ctx.rects.get(e.key_ptr.*).?);
-        }
+        var it = p.a.ctx.rects.frame.keyIterator();
+        while (it.next()) |id| try std.testing.expectEqual(p.a.ctx.rects.get(id.*).?, p.b.ctx.rects.get(id.*).?);
+        var kept = p.a.ctx.rects.island.keyIterator();
+        while (kept.next()) |id| try std.testing.expectEqual(p.a.ctx.rects.get(id.*).?, p.b.ctx.rects.get(id.*).?);
     }
 
     fn frame(p: *Pair) !void {

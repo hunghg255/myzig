@@ -38,7 +38,8 @@ pub fn can(reach: ?f32, dx: f32, dy: f32) bool {
 /// the grid.
 pub fn place(c: *Context, nodes: []const Node, i: u32, reach: *?f32) void {
     const n = &nodes[i];
-    c.rects.putIsland(c.gpa, n.id, n.rect) catch {};
+    const isl = c.island.island.?;
+    if (i -% isl.base < isl.len) c.rects.putIsland(c.gpa, n.id, i - isl.base, n.rect) catch {};
     if (reach.*) |r| reach.* = if (fine(n.rect.x) and fine(n.rect.y)) @max(r, @abs(n.rect.x), @abs(n.rect.y)) else null;
     if (n.culled) return;
     var ch = n.first_child;
@@ -50,7 +51,7 @@ pub fn place(c: *Context, nodes: []const Node, i: u32, reach: *?f32) void {
 pub fn unplace(c: *Context, nodes: []const Node, i: u32) void {
     var ch = nodes[i].first_child;
     while (ch != none) : (ch = nodes[ch].next) {
-        _ = c.rects.island.remove(nodes[ch].id);
+        c.rects.offIsland(nodes[ch].id, ch -% c.island.island.?.base);
         if (!nodes[ch].culled) unplace(c, nodes, ch);
     }
 }

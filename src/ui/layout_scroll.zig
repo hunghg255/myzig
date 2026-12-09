@@ -33,6 +33,8 @@ const Walk = struct {
     /// they reach (`layout_shift.place`).
     keep: bool,
     reach: ?f32,
+    /// A box may be a grid (`grid.any`).
+    grids: bool,
 
     fn rel(w: *const Walk, i: u32) ?u32 {
         const r = i -% w.base;
@@ -79,6 +81,7 @@ pub fn scrolled(c: *Context, index: u32) bool {
         .held = &isl.paint.inks,
         .keep = c.rects.island_kept,
         .reach = reach,
+        .grids = grid.any(c),
     };
     @memset(w.own, .{ 0, 0 });
     @memset(w.kids, .{ 0, 0 });
@@ -137,10 +140,10 @@ fn walk(c: *Context, w: *Walk, index: u32, d: [2]f32) void {
         if (!cn.style.absolute and !cn.pinned and cull.on(c) and cull.outside(to, view)) {
             if (!cn.culled) w.held.forget(c.nodes.items, ch);
             if (!cn.culled and w.keep) shift.unplace(c, c.nodes.items, ch);
-            if (w.keep) c.rects.moveIslandBox(cn.id, to);
+            if (w.keep) c.rects.moveIslandBox(ch -% w.base, to);
             cn.rect = to;
             cn.culled = true;
-        } else if (cn.culled or (cn.content == .none and grid.lookup(c, ch) != null)) {
+        } else if (cn.culled or (w.grids and cn.content == .none and grid.lookup(c, ch) != null)) {
             // Come into view, or a grid, which places its cells itself:
             // arranged (a grid's next frame too).
             if (!cn.culled) w.grid = true;
@@ -150,7 +153,7 @@ fn walk(c: *Context, w: *Walk, index: u32, d: [2]f32) void {
         } else {
             cn.rect = to;
             w.held.move(ch, dx, dy);
-            if (w.keep) c.rects.moveIslandBox(cn.id, to);
+            if (w.keep) c.rects.moveIslandBox(ch -% w.base, to);
             if (cn.first_child != none) {
                 const kids = if (r) |k| w.kids[k] else [2]f32{ 0, 0 };
                 walk(c, w, ch, .{ dx + kids[0], dy + kids[1] });

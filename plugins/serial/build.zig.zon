@@ -1,6 +1,6 @@
 .{
     .name = .myzig_serial,
-    .version = "0.1.27",
+    .version = "0.1.28",
     .fingerprint = 0x34e9bdd2f6cb1e84,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},

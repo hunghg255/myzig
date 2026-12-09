@@ -28,7 +28,7 @@ fn fine(v: f32) bool {
 
 /// Whether the island, its places reaching `reach` from the origin, can
 /// move by (dx, dy): its places land on the grid, still in reach.
-fn can(reach: ?f32, dx: f32, dy: f32) bool {
+pub fn can(reach: ?f32, dx: f32, dy: f32) bool {
     const r = reach orelse return false;
     return fine(dx) and fine(dy) and r + @max(@abs(dx), @abs(dy)) < far;
 }
@@ -36,7 +36,7 @@ fn can(reach: ?f32, dx: f32, dy: f32) bool {
 /// Box `i`'s place, and those of the boxes inside it it laid out, put in
 /// `Context.rects`; `reach` takes them in, or becomes null for one off
 /// the grid.
-fn place(c: *Context, nodes: []const Node, i: u32, reach: *?f32) void {
+pub fn place(c: *Context, nodes: []const Node, i: u32, reach: *?f32) void {
     const n = &nodes[i];
     c.rects.putIsland(c.gpa, n.id, n.rect) catch {};
     if (reach.*) |r| reach.* = if (fine(n.rect.x) and fine(n.rect.y)) @max(r, @abs(n.rect.x), @abs(n.rect.y)) else null;
@@ -47,7 +47,7 @@ fn place(c: *Context, nodes: []const Node, i: u32, reach: *?f32) void {
 
 /// Takes the places of the boxes inside box `i` out of `Context.rects`:
 /// it went out of view.
-fn unplace(c: *Context, nodes: []const Node, i: u32) void {
+pub fn unplace(c: *Context, nodes: []const Node, i: u32) void {
     var ch = nodes[i].first_child;
     while (ch != none) : (ch = nodes[ch].next) {
         _ = c.rects.island.remove(nodes[ch].id);
@@ -57,8 +57,9 @@ fn unplace(c: *Context, nodes: []const Node, i: u32) void {
 
 /// Reached through the island (`Island.shifter`): apps without one do not
 /// carry it.
-pub const Fns = struct { island: *const @TypeOf(island), places: *const @TypeOf(places), can: *const @TypeOf(can) };
-pub const fns: Fns = .{ .island = island, .places = places, .can = can };
+pub const Fns = struct { island: *const @TypeOf(island), places: *const @TypeOf(places), can: *const @TypeOf(can), scrolled: *const @TypeOf(scrolled) };
+pub const fns: Fns = .{ .island = island, .places = places, .can = can, .scrolled = scrolled };
+const scrolled = @import("layout_scroll.zig").scrolled;
 
 /// Puts the island's places in `Context.rects` anew (`retained.rects`).
 fn places(c: *Context) void {

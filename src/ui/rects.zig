@@ -26,6 +26,11 @@ pub const Rects = struct {
         try r.island.put(gpa, id, .{ .x = rect.x - r.shift[0], .y = rect.y - r.shift[1], .w = rect.w, .h = rect.h });
     }
 
+    /// The island's box `id`, held, moved to `rect`.
+    pub fn moveIslandBox(r: *Rects, id: u64, rect: Rect) void {
+        if (r.island.getPtr(id)) |x| x.* = .{ .x = rect.x - r.shift[0], .y = rect.y - r.shift[1], .w = rect.w, .h = rect.h };
+    }
+
     /// The island's boxes all moved by (dx, dy).
     pub fn moveIsland(r: *Rects, dx: f32, dy: f32) void {
         r.shift[0] += dx;

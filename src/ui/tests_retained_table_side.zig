@@ -126,6 +126,34 @@ const Pair = struct {
         try p.frame();
     }
 
+    /// The same places and hits, both ways; whether the island's boxes
+    /// moved rather than being arranged again (`layout_scroll.zig`).
+    fn moved(p: *Pair) !bool {
+        const x = p.a.ctx.hits.items;
+        const y = p.b.ctx.hits.items;
+        try std.testing.expectEqual(y.len, x.len);
+        for (x, y) |h, k| try std.testing.expectEqual(k.rect, h.rect);
+        // The island's places, where its boxes are.
+        const c = &p.a.ctx;
+        const isl = &p.kept.isl;
+        const nodes = c.nodes.items;
+        var n: usize = 0;
+        for (isl.base..isl.base + isl.len) |i| {
+            if (nodes[i].id == 0 or out(nodes, @intCast(i))) continue;
+            try std.testing.expectEqual(nodes[i].rect, c.rects.get(nodes[i].id).?);
+            n += 1;
+        }
+        try std.testing.expect(n > 100);
+        return p.a.ctx.island.shifted and !p.a.ctx.island.placed;
+    }
+
+    /// Whether a box `i` is in is left out of view: `i` was not laid out.
+    fn out(nodes: []const ui.Node, i: u32) bool {
+        var a = nodes[i].parent;
+        while (a != @import("node.zig").none) : (a = nodes[a].parent) if (nodes[a].culled) return true;
+        return false;
+    }
+
     fn resize(p: *Pair, w: f32, h: f32) !void {
         p.a.resize(w, h);
         p.b.resize(w, h);
@@ -252,4 +280,45 @@ test "an island's table opens a cell's menu as ui.table, the frozen cell over a 
     try p.frame();
     try std.testing.expectEqual([2]usize{ 3, 5 }, p.kept.menu_cell.?);
     try std.testing.expectEqual(p.built.menu_cell.?, p.kept.menu_cell.?);
+}
+
+test "an island's table scrolled sideways moves its boxes without arranging them, as ui.table" {
+    var p: Pair = undefined;
+    try p.init(.{ .isl = undefined, .retain = true });
+    defer p.deinit();
+    try p.frame();
+    // A trackpad's steps, then back past the frozen columns' edge.
+    var x: f32 = 0;
+    for (0..12) |_| {
+        x += 37;
+        try p.sideTo(x);
+        try std.testing.expect(try p.moved());
+    }
+    while (x > 0) {
+        x = @max(0, x - 90);
+        try p.sideTo(x);
+        try std.testing.expect(try p.moved());
+    }
+    // Off the grid: arranged again, and moved again once on it.
+    try p.sideTo(100.03);
+    try std.testing.expect(!try p.moved());
+    try p.sideTo(300);
+    try p.sideTo(340);
+    try std.testing.expect(try p.moved());
+    // Its boxes' places moved: a click finds the cell under it.
+    const other = p.b.findText("r2c5").?;
+    p.a.rightClick(other.x + 2, other.y + 2);
+    p.b.rightClick(other.x + 2, other.y + 2);
+    try p.frame();
+    try std.testing.expectEqual([2]usize{ 2, 5 }, p.built.menu_cell.?);
+    try std.testing.expectEqual(p.built.menu_cell.?, p.kept.menu_cell.?);
+    p.a.key(.escape);
+    p.b.key(.escape);
+    try p.frame();
+    // Down, as a touchpad scrolls (at once), then sideways again.
+    p.a.scroll(250, 150, -200);
+    p.b.scroll(250, 150, -200);
+    try p.frame();
+    try p.sideTo(500);
+    try std.testing.expect(try p.moved());
 }

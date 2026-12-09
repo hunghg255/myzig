@@ -257,6 +257,8 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
         .kept => return,
         // Moved whole: its boxes move with it.
         .moved => |d| return c.island.island.?.shifter.?.island(c, index, d[0], d[1]),
+        // Scrolled within, or boxes offset: they move.
+        .scrolled => if (c.island.island.?.shifter.?.scrolled(c, index)) return,
         .again => {},
     };
     if (n.first_child == none) {

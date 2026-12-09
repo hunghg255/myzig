@@ -87,6 +87,21 @@ pub const Held = struct {
         while (a != none) : (a = nodes[a].parent) h.done.items[h.atOf(a) orelse break] = false;
     }
 
+    /// Forgets the inks of box `i` and of those it is in, not of those
+    /// inside it: they moved otherwise than it.
+    pub fn forgetUp(h: *Held, nodes: []const Node, i: u32) void {
+        var a = i;
+        while (a != none) : (a = nodes[a].parent) h.done.items[h.atOf(a) orelse break] = false;
+    }
+
+    /// Box `i` moved by (dx, dy), with all it holds: so does its ink.
+    pub fn move(h: *Held, i: u32, dx: f32, dy: f32) void {
+        const at = h.atOf(i) orelse return;
+        if (!h.done.items[at]) return;
+        const k = &h.ink.items[at].b;
+        k.* = .{ k[0] + dx, k[1] + dy, k[2] + dx, k[3] + dy };
+    }
+
     fn down(h: *Held, nodes: []const Node, i: u32) void {
         h.done.items[h.atOf(i).?] = false;
         var ch = nodes[i].first_child;

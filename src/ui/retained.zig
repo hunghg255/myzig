@@ -125,6 +125,8 @@ pub const Island = struct {
     /// `follows`: one follows its end, and is arranged each frame.
     marks: std.ArrayList(Mark) = .empty,
     follows: bool = false,
+    /// The boxes `offsetTo` moved since they were arranged.
+    offsets: std.ArrayList(Offset) = .empty,
     /// A binding changed a size or a place since it was arranged.
     moved: bool = true,
     places: ?Places = null,
@@ -151,7 +153,9 @@ pub const Island = struct {
     grids: std.ArrayList(KeptGrid) = .empty,
 
     const KeptGrid = struct { id: u64, spec: @import("grid.zig").Spec };
-    const Mark = struct { id: u64, offset: f32, limit: ?f32 };
+    const Mark = struct { id: u64, rel: u32, offset: f32, limit: ?f32 };
+    /// A box `offsetTo` moved by (dx, dy) since it was arranged.
+    pub const Offset = struct { rel: u32, dx: f32, dy: f32 };
 
     const Size = struct { avail: f32, scale: f32, measured: types.Size, base: types.Size, flexible: bool };
     /// Where its box was arranged, in what view, culling or not.
@@ -277,6 +281,27 @@ pub const Island = struct {
         }
     }
 
+    /// Box `rel` moved to `offset` (`Style.offset`), as large as it was:
+    /// it and the boxes inside it move by as much, without arranging the
+    /// island again (`layout_scroll.zig`). It is laid out wherever it is.
+    pub fn offsetTo(isl: *Island, rel: u32, offset: types.Point) void {
+        // Not touched (`node`): what it paints moves with it, its ink too
+        // (`layout_scroll.zig`), and arranged again, all paint anew.
+        const nodes = isl.c.?.nodes.items;
+        const n = &nodes[isl.base + rel];
+        const from = n.style.offset;
+        if (std.meta.eql(from, offset)) return;
+        n.style.offset = offset;
+        var i = isl.base + rel;
+        if (offset.x != 0 or offset.y != 0) while (i != none and !nodes[i].pinned) : (i = nodes[i].parent) {
+            nodes[i].pinned = true;
+        };
+        if (!isl.built or isl.moved) return;
+        isl.offsets.append(isl.events.gpa, .{ .rel = rel, .dx = offset.x - from.x, .dy = offset.y - from.y }) catch {
+            isl.moved = true;
+        };
+    }
+
     /// Binds box `index`'s text to what `f` returns, which must live
     /// while it shows (state's, or static).
     pub fn bindText(isl: *Island, index: u32, ctx: anytype, comptime f: fn (@TypeOf(ctx)) []const u8) void {
@@ -300,6 +325,8 @@ pub const Island = struct {
         isl.refs.deinit(isl.events.gpa);
         isl.refs = .empty;
         isl.marks.deinit(isl.events.gpa);
+        isl.offsets.deinit(isl.events.gpa);
+        isl.offsets = .empty;
         isl.marks = .empty;
         isl.dead = 0;
         if (isl.c) |c| c.island.grids -= @intCast(isl.grids.items.len);
@@ -467,11 +494,16 @@ pub fn keptPlaces(c: *Context, rect: types.Rect) Kept {
     const isl = c.island.island orelse return .again;
     const now: Island.Places = .{ .rect = rect, .view = c.layout_view, .culling = cull.on(c) };
     const last = isl.places;
-    const still = !isl.moved and (!isl.scrolls or scrolled(c, isl)) and !@import("direction.zig").mirrors(c);
+    const mirrors = @import("direction.zig").mirrors(c);
+    const offsets = isl.offsets.items.len > 0;
+    const still = !isl.moved and !offsets and (!isl.scrolls or scrolled(c, isl)) and !mirrors;
+    // Only scrolled, or boxes offset: they move, without arranging.
+    const moves = !isl.moved and !mirrors and !isl.follows and (offsets or isl.marks.items.len > 0);
     isl.places = now;
     isl.moved = false;
-    const p = last orelse return .again;
-    if (!still or p.culling != now.culling) return .again;
+    const p = last orelse return again(isl);
+    if (!still and moves and std.meta.eql(p, now)) return .scrolled;
+    if (!still or p.culling != now.culling) return again(isl);
     if (std.meta.eql(p, now)) {
         c.island.placed = true;
         return .kept;
@@ -479,9 +511,15 @@ pub fn keptPlaces(c: *Context, rect: types.Rect) Kept {
     // Its box moved, as large: so do its boxes.
     const dx = rect.x - p.rect.x;
     const dy = rect.y - p.rect.y;
-    if (p.rect.w != rect.w or p.rect.h != rect.h or !(if (isl.shifter) |f| f.can(isl.reach, dx, dy) else false)) return .again;
+    if (p.rect.w != rect.w or p.rect.h != rect.h or !(if (isl.shifter) |f| f.can(isl.reach, dx, dy) else false)) return again(isl);
     c.island.shifted = true;
     return .{ .moved = .{ dx, dy } };
+}
+
+/// Arranged again: what `offsetTo` moved is arranged where it is.
+fn again(isl: *Island) Kept {
+    isl.offsets.clearRetainingCapacity();
+    return .again;
 }
 
 /// Whether its scrolling boxes are where it was last arranged with.
@@ -500,9 +538,9 @@ fn mark(c: *Context, isl: *Island, kept: bool) void {
     }
     isl.marks.clearRetainingCapacity();
     isl.follows = false;
-    for (c.nodes.items[isl.base..][0..isl.len]) |n| if (n.style.scroll and n.id != 0) {
+    for (c.nodes.items[isl.base..][0..isl.len], 0..) |n, rel| if (n.style.scroll and n.id != 0) {
         if (n.style.follow_end) isl.follows = true;
-        isl.marks.append(isl.events.gpa, .{ .id = n.id, .offset = c.scroll.get(n.id) orelse 0, .limit = c.scroll_limit.get(n.id) }) catch {
+        isl.marks.append(isl.events.gpa, .{ .id = n.id, .rel = @intCast(rel), .offset = c.scroll.get(n.id) orelse 0, .limit = c.scroll_limit.get(n.id) }) catch {
             isl.follows = true;
             return;
         };
@@ -510,8 +548,9 @@ fn mark(c: *Context, isl: *Island, kept: bool) void {
 }
 
 /// What becomes of the island's places (`keptPlaces`): kept where they
-/// were, moved by (dx, dy), or arranged again.
-pub const Kept = union(enum) { kept, moved: [2]f32, again };
+/// were, moved by (dx, dy), scrolled or offset within (`layout_scroll`),
+/// or arranged again.
+pub const Kept = union(enum) { kept, moved: [2]f32, scrolled, again };
 
 /// Each laid out box's place in `Context.rects`: boxes inside one out of
 /// view have none (`layout_cull.zig`), nor do the island's boxes when its

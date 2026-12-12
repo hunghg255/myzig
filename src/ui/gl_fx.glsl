@@ -8,6 +8,9 @@
 // `effect_color` and its entry follow this source). Textures of passes
 // hold their rows from the top, as the CPU's; the frame drawn into counts
 // them from the bottom, as GL does: `fx[11].z` says which a pass draws.
+// vk_fx.glsl includes this file for Vulkan, with `VK_BACKEND` defined: rows
+// count from the top everywhere there, `fx[11].z` is unused, and the
+// uniforms are push constants (an effect's params are not carried).
 
 precision highp float;
 precision highp int;
@@ -18,6 +21,20 @@ precision highp sampler2D;
 // texels; shape (pixels), shape2: its radius in pixels, pixels a point,
 // its clip's rounding; clip (points); params[4]; origin: the backdrop's
 // corner in the frame, its texels; target: size, drawn into the frame.
+#ifdef VK_BACKEND
+layout(push_constant) uniform Push { vec4 fx[8]; } pc;
+#define AREA pc.fx[0]
+#define INFO pc.fx[1]
+#define DIR pc.fx[2]
+#define SHAPE pc.fx[3]
+#define SHAPE2 pc.fx[4]
+#define CLIP pc.fx[5]
+#define ORIGIN pc.fx[6]
+#define TARGET pc.fx[7]
+#define SAMPLER(n) layout(set = 0, binding = n) uniform sampler2D
+#define FRAG_OUT layout(location = 0) out
+#define VERTEX_ID gl_VertexIndex
+#else
 uniform vec4 fx[12];
 #define AREA fx[0]
 #define INFO fx[1]
@@ -27,23 +44,35 @@ uniform vec4 fx[12];
 #define CLIP fx[5]
 #define ORIGIN fx[10]
 #define TARGET fx[11]
+#define SAMPLER(n) uniform sampler2D
+#define FRAG_OUT out
+#define VERTEX_ID gl_VertexID
+#endif
 
 #ifdef VERTEX
 void main() {
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec2 corner = vec2(float(VERTEX_ID & 1), float(VERTEX_ID >> 1));
     vec2 p = AREA.xy + AREA.zw * corner;
     vec2 n = p / TARGET.xy;
+#ifdef VK_BACKEND
+    gl_Position = vec4(n * 2.0 - 1.0, 0.0, 1.0);
+#else
     gl_Position = TARGET.z > 0.5 ? vec4(n * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0) : vec4(n * 2.0 - 1.0, 0.0, 1.0);
+#endif
 }
 #else
-uniform sampler2D src;
-out vec4 out_color;
+SAMPLER(0) src;
+FRAG_OUT vec4 out_color;
 
 // The pixel drawn, rows from the top.
 ivec2 texel_at() {
     int x = int(floor(gl_FragCoord.x));
     int y = int(floor(gl_FragCoord.y));
+#ifdef VK_BACKEND
+    return ivec2(x, y);
+#else
     return TARGET.z > 0.5 ? ivec2(x, int(TARGET.y) - 1 - y) : ivec2(x, y);
+#endif
 }
 
 vec4 fetch(ivec2 at) { return texelFetch(src, at, 0); }
@@ -250,10 +279,14 @@ EffectIn effect_in() {
     i.p = vec2(texel_at()) + 0.5;
     i.rect = SHAPE;
     i.radius = SHAPE2.x;
+#ifdef VK_BACKEND
+    for (int k = 0; k < 4; k++) i.params[k] = vec4(0.0);
+#else
     i.params[0] = fx[6];
     i.params[1] = fx[7];
     i.params[2] = fx[8];
     i.params[3] = fx[9];
+#endif
     return i;
 }
 

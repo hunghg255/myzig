@@ -1,6 +1,6 @@
 # RFC: a Vulkan renderer
 
-Status: phase 1 under way (2026-12-12).
+Status: phase 1 done (2026-12-12). Phases 2 and 3 remain.
 
 ## Why
 
@@ -42,7 +42,7 @@ surfaces take either:
 
 | Function | Does |
 |---|---|
-| `Renderer.init(gpa)` | instance, physical device (any, lavapipe included), device, queue, command pool, pipeline; `error.NoVulkan` when there is none |
+| `Renderer.init(gpa)` | instance, physical device (any, lavapipe included), device, queue, command pool, pipeline; `error.Unsupported` when there is none |
 | `deinit`, `name` | |
 | `syncAtlas(mask, generation, dirty)` | the glyph atlas, R8 |
 | `syncImages(images)` | the image atlas, BGRA bytes in RGBA8 |
@@ -71,15 +71,39 @@ How it draws:
   texels a row), each a combined image sampler with nearest filtering;
   the shaders filter by hand, as `gl.glsl` does.
 - Blending as OpenGL's: premultiplied output, `ONE, ONE_MINUS_SRC_ALPHA`.
-- The target is `R8G8B8A8_UNORM`, top row first. Vulkan's clip space has
+- The target is `B8G8R8A8_UNORM` (see Deviations), top row first. Vulkan's clip space has
   y down, so the vertex shader drops `gl.glsl`'s flip; the fragment
   shader's row count matches.
 - Draws are recorded into one command buffer per frame, submitted and
   waited on with a fence (offscreen phase 1 needs no swapchain).
 
+## Phase 1 as built
+
+Phase 1 is an offscreen renderer on Linux and Windows. `init` returns
+`error.Unsupported` on macOS, the web and where there is no driver.
+Nothing outside tests imports it, so apps do not grow.
+
+- The shaders share source with `gl.glsl` and `gl_fx.glsl` through
+  `VK_BACKEND`. SPIR-V is committed in `src/ui/vk_spv/`; `zig build
+  vk-shaders` makes it again and needs `glslangValidator` and `spirv-val`.
+- Effects and blurred layers work (`vk_fx.zig`).
+- Tests compare with the CPU on lavapipe and skip without a driver. They
+  ran under the Khronos validation layer, sync validation included, with
+  0 errors.
+- Not run on Windows or on a real GPU yet.
+
+### Deviations from the design
+
+| Design | Built | Why |
+|---|---|---|
+| target `R8G8B8A8_UNORM` | `B8G8R8A8_UNORM` | the CPU's pixels are BGRA, so readback needs no swizzle; also the usual swapchain format for phase 2 |
+| `drawPart(instances, scale, w, h, clear, part)` | `drawPart` also takes the target | as `gl.zig`'s does, so targets live across frames |
+| effects with their own GLSL | drawn as the plain effect, with effect params zero | todo: a uniform buffer and ahead-of-time SPIR-V |
+| effect passes clipped to the part | not clipped | matches OpenGL and the CPU |
+
 ## Phases
 
-1. **Offscreen renderer, Linux (and Windows compiling).** Loader,
+1. **Offscreen renderer, Linux (and Windows compiling). Done.** Loader,
    shaders, renderer, base instances (quads, borders, rounded clips,
    glyphs, pictures, shadows, transforms, gradients) matching the CPU in
    `gpu_fx_test.zig` and `vk_test.zig` on lavapipe; then effects and

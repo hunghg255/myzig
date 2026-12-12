@@ -4,7 +4,8 @@ How a view becomes pixels. This page covers:
 
 - the frame pipeline shared by windows and the Tester;
 - the instances every renderer draws;
-- the five renderers: Metal, Direct3D 11, OpenGL, WebGL 2 and the CPU;
+- the five renderers: Metal, Direct3D 11, OpenGL, WebGL 2 and the CPU,
+  and the offscreen Vulkan renderer;
 - the CPU twin that proves they agree;
 - text and atlases, and each platform's surface.
 
@@ -333,6 +334,52 @@ BGRA, premultiplied, sRGB-encoded values blended as the GPU blends them.
 - `raster_lanes.zig` computes eight pixels at a time.
 - Each fast path gives the exact value of the general one.
 
+### Vulkan (offscreen, experimental)
+
+`ui/vk.zig` draws the same frames through Vulkan. It is not a window
+renderer yet: only tests use it, so apps do not grow. See
+[the RFC](../rfc/vulkan.md) for the plan.
+
+- It has `gl.zig`'s API: `drawPart` takes the target, and
+  `drawOffscreen` returns the pixels.
+- Linux and Windows only. Vulkan is loaded at run time, with no C
+  (`vk_api.zig`). macOS, the web and a machine with no driver return
+  `error.Unsupported`.
+- The target is `B8G8R8A8_UNORM`, rows from the top, with no y flip.
+- Effects and blurred layers work. Effect passes are not clipped to the
+  part, as in OpenGL and on the CPU.
+
+| File | Holds |
+|---|---|
+| `ui/vk_api.zig`, `vk_types.zig`, `vk_structs.zig`, `vk_pipeline.zig` | the loader, and the Vulkan types and functions used |
+| `ui/vk.zig`, `vk_setup.zig`, `vk_mem.zig` | the renderer, its device and pipeline, buffers and images |
+| `ui/vk_fx.zig`, `vk_fx_setup.zig` | effects and blurred layers |
+| `ui/vk.glsl`, `vk_fx.glsl` | the shaders, sharing source with `gl.glsl` and `gl_fx.glsl` through `VK_BACKEND` |
+| `ui/vk_spv/*.spv`, `vk_shaders.zig` | the SPIR-V, committed and embedded |
+
+To change a shader, edit the GLSL and run `zig build vk-shaders`. It
+needs `glslangValidator` and `spirv-val` on the `PATH`. Normal builds do
+not, because they embed the committed SPIR-V.
+
+`ui/vk_test.zig` compares the renderer with the CPU, as `gl_test.zig`
+does. It runs on lavapipe, Mesa's CPU Vulkan driver, and skips where
+there is no driver.
+
+```sh
+apt-get install mesa-vulkan-drivers
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation zig build test   # optional
+```
+
+The second line turns on the Khronos validation layer, sync validation
+included. The tests ran with it and reported 0 errors.
+
+Limitations:
+
+- Effects with their own GLSL draw as the plain effect, and effect
+  params are zero. A uniform buffer and ahead-of-time SPIR-V are todo.
+- Not run on Windows or on a real GPU yet.
+- No swapchain: windows do not draw with it.
+
 ## The CPU twin
 
 The CPU renderer is the reference every GPU renderer is held to. Each
@@ -352,6 +399,7 @@ two of blending's rounding:
 | `ui/d3d11_test.zig` | Direct3D 11 offscreen (a texture read back) against the CPU; skipped without a GPU |
 | `ui/gl_test.zig` | OpenGL 3.3 and ES 3.0 offscreen (EGL without a surface, `gl_offscreen.zig`; Mesa's llvmpipe needs no GPU) against the CPU |
 | `ui/gl_gtk_test.zig` | the GtkGLArea path |
+| `ui/vk_test.zig` | Vulkan offscreen against the CPU on lavapipe, effects and parts included; skipped without a driver |
 | `ui/gpu_fx_test.zig` | every GPU renderer against the CPU on the general path: random transforms of every kind, gradients, backdrop effects plain and with a shader, blurred layers, in widget frames and random frames |
 | `ui/shader/tests_gpu.zig` | shaders of `ui.shader` on each GPU against their CPU twin |
 | `ui/damage_test.zig` | frames drawn in part against them drawn whole, byte for byte: the CPU, Direct3D 11 (a texture, and a hidden window's swap chain), OpenGL 3.3 and ES 3.0 |

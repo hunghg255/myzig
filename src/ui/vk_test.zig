@@ -336,3 +336,29 @@ test "a Vulkan target drawn in part draws the effects and layers in the part as 
     // The part changed something: the effect and the stripes moved.
     try testing.expect(!std.mem.eql(u8, whole.bytes, px.bytes));
 }
+
+test "Vulkan buffers and images share blocks of memory, and a freed range is reused" {
+    var r = try renderer();
+    defer r.deinit();
+    const mem = @import("vk_mem.zig");
+    const c = &r.ctx;
+    const before = c.heap.allocations;
+    var bufs: [64]mem.Buffer = undefined;
+    var made: usize = 0;
+    defer for (bufs[0..made]) |*b| b.deinit(c);
+    for (&bufs) |*b| {
+        b.* = try mem.Buffer.init(c, 1000, @import("vk_api.zig").types.BufferUsageFlags.vertex_buffer, false);
+        made += 1;
+    }
+    // Distinct, writable ranges of one block.
+    for (bufs[0..made], 0..) |b, i| @memset(b.map[0..b.size], @intCast(i));
+    for (bufs[0..made], 0..) |b, i| try testing.expectEqual(@as(u8, @intCast(i)), b.map[b.size - 1]);
+    try testing.expect(c.heap.allocations - before <= 1);
+    // Freed and made again: no new block.
+    bufs[5].deinit(c);
+    bufs[5] = try mem.Buffer.init(c, 1000, @import("vk_api.zig").types.BufferUsageFlags.vertex_buffer, false);
+    try testing.expect(c.heap.allocations - before <= 1);
+    // One over the limit has a block of its own.
+    var big = try mem.Buffer.init(c, @intCast(@import("vk_alloc.zig").dedicated_above + 1), @import("vk_api.zig").types.BufferUsageFlags.transfer_dst, false);
+    big.deinit(c);
+}

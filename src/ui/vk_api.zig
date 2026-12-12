@@ -60,7 +60,7 @@ pub const DeviceFns = struct {
     vkFreeCommandBuffers: *const fn (device: t.Device, pool: t.CommandPool, count: u32, buffers: [*]const t.CommandBuffer) callconv(cc) void,
     vkBeginCommandBuffer: *const fn (cb: t.CommandBuffer, info: *const s.CommandBufferBeginInfo) callconv(cc) Result,
     vkEndCommandBuffer: *const fn (cb: t.CommandBuffer) callconv(cc) Result,
-    vkResetCommandBuffer: *const fn (cb: t.CommandBuffer, flags: t.Flags) callconv(cc) Result,
+    vkResetCommandPool: *const fn (device: t.Device, pool: t.CommandPool, flags: t.Flags) callconv(cc) Result,
 
     vkCreateFence: *const fn (device: t.Device, info: *const s.FenceCreateInfo, alloc: Allocator, out: *t.Fence) callconv(cc) Result,
     vkDestroyFence: *const fn (device: t.Device, fence: t.Fence, alloc: Allocator) callconv(cc) void,

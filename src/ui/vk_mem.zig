@@ -1,10 +1,12 @@
 //! The Vulkan renderer's memory (`vk.zig`): buffers and images with the
 //! memory bound to them, image barriers, uploads through a staging buffer
-//! and one-shot command buffers. Host buffers are host-visible and coherent
-//! (Vulkan promises such a type), mapped while they live, so nothing is
-//! flushed by hand.
+//! and one-shot command buffers. Their memory is a range of a block
+//! (`vk_alloc.zig`). Host buffers are host-visible and coherent (Vulkan
+//! promises such a type), mapped while they live, so nothing is flushed by
+//! hand.
 const std = @import("std");
 const vk = @import("vk_api.zig");
+const alloc = @import("vk_alloc.zig");
 
 const t = vk.types;
 const s = vk.structs;
@@ -16,14 +18,18 @@ pub const Ctx = struct {
     device: t.Device,
     queue: t.Queue,
     mem: s.PhysicalDeviceMemoryProperties,
+    /// Where buffers and images live (`vk_alloc.zig`).
+    heap: *alloc.Heap,
     /// One command buffer and its fence, reused by every submission: the
-    /// renderer waits for each before recording the next.
+    /// renderer waits for each before recording the next. The pool is
+    /// reset as a whole, which resets the buffer.
+    pool: t.CommandPool = .null_handle,
     cb: t.CommandBuffer = .null_handle,
     fence: t.Fence = .null_handle,
 
     /// Resets and begins the command buffer.
     pub fn begin(c: *const Ctx) !void {
-        try vk.check(c.d.vkResetCommandBuffer(c.cb, 0));
+        try vk.check(c.d.vkResetCommandPool(c.device, c.pool, 0));
         const info: s.CommandBufferBeginInfo = .{ .flags = t.CommandBufferUsageFlags.one_time_submit };
         try vk.check(c.d.vkBeginCommandBuffer(c.cb, &info));
     }
@@ -47,14 +53,13 @@ pub fn memoryType(mem: *const s.PhysicalDeviceMemoryProperties, bits: u32, want:
     return null;
 }
 
-fn allocate(c: *const Ctx, req: t.MemoryRequirements, wants: []const t.Flags) !t.DeviceMemory {
+/// Memory for `req` of the first of `wants` the device has, a range of a
+/// block (`vk_alloc.zig`).
+fn allocate(c: *const Ctx, req: t.MemoryRequirements, wants: []const t.Flags, kind: alloc.Kind) !alloc.Allocation {
     const index = for (wants) |w| {
         if (memoryType(&c.mem, req.memory_type_bits, w)) |i| break i;
     } else return error.NoMemoryType;
-    const info: s.MemoryAllocateInfo = .{ .allocation_size = req.size, .memory_type_index = index };
-    var m: t.DeviceMemory = .null_handle;
-    try vk.check(c.d.vkAllocateMemory(c.device, &info, null, &m));
-    return m;
+    return c.heap.alloc(req, index, kind);
 }
 
 const host = t.MemoryPropertyFlags.host_visible | t.MemoryPropertyFlags.host_coherent;
@@ -63,8 +68,9 @@ const host = t.MemoryPropertyFlags.host_visible | t.MemoryPropertyFlags.host_coh
 /// way to the GPU, pixels on their way back.
 pub const Buffer = struct {
     buffer: t.Buffer = .null_handle,
-    memory: t.DeviceMemory = .null_handle,
+    memory: alloc.Allocation = .{},
     size: usize = 0,
+    /// The buffer's first byte.
     map: [*]u8 = undefined,
 
     /// `size` bytes for `usage`; `cached` prefers memory the CPU reads fast.
@@ -76,17 +82,15 @@ pub const Buffer = struct {
         var req: t.MemoryRequirements = undefined;
         c.d.vkGetBufferMemoryRequirements(c.device, b.buffer, &req);
         const wants: []const t.Flags = if (cached) &.{ host | t.MemoryPropertyFlags.host_cached, host } else &.{host};
-        b.memory = try allocate(c, req, wants);
-        try vk.check(c.d.vkBindBufferMemory(c.device, b.buffer, b.memory, 0));
-        var ptr: ?*anyopaque = null;
-        try vk.check(c.d.vkMapMemory(c.device, b.memory, 0, t.whole_size, 0, &ptr));
-        b.map = @ptrCast(ptr orelse return error.MemoryMapFailed);
+        b.memory = try allocate(c, req, wants, .buffer);
+        try vk.check(c.d.vkBindBufferMemory(c.device, b.buffer, b.memory.memory, b.memory.offset));
+        b.map = b.memory.map orelse return error.MemoryMapFailed;
         return b;
     }
 
     pub fn deinit(b: *Buffer, c: *const Ctx) void {
         if (b.buffer != .null_handle) c.d.vkDestroyBuffer(c.device, b.buffer, null);
-        if (b.memory != .null_handle) c.d.vkFreeMemory(c.device, b.memory, null);
+        c.heap.free(&b.memory);
         b.* = .{};
     }
 
@@ -103,7 +107,7 @@ pub const Buffer = struct {
 /// A 2D image in device memory with a view of its color.
 pub const Image = struct {
     image: t.Image = .null_handle,
-    memory: t.DeviceMemory = .null_handle,
+    memory: alloc.Allocation = .{},
     view: t.ImageView = .null_handle,
     w: u32 = 0,
     h: u32 = 0,
@@ -115,8 +119,8 @@ pub const Image = struct {
         try vk.check(c.d.vkCreateImage(c.device, &info, null, &im.image));
         var req: t.MemoryRequirements = undefined;
         c.d.vkGetImageMemoryRequirements(c.device, im.image, &req);
-        im.memory = try allocate(c, req, &.{ t.MemoryPropertyFlags.device_local, 0 });
-        try vk.check(c.d.vkBindImageMemory(c.device, im.image, im.memory, 0));
+        im.memory = try allocate(c, req, &.{ t.MemoryPropertyFlags.device_local, 0 }, .image);
+        try vk.check(c.d.vkBindImageMemory(c.device, im.image, im.memory.memory, im.memory.offset));
         const view: s.ImageViewCreateInfo = .{ .image = im.image, .format = format, .subresource_range = color_range };
         try vk.check(c.d.vkCreateImageView(c.device, &view, null, &im.view));
         return im;
@@ -125,7 +129,7 @@ pub const Image = struct {
     pub fn deinit(im: *Image, c: *const Ctx) void {
         if (im.view != .null_handle) c.d.vkDestroyImageView(c.device, im.view, null);
         if (im.image != .null_handle) c.d.vkDestroyImage(c.device, im.image, null);
-        if (im.memory != .null_handle) c.d.vkFreeMemory(c.device, im.memory, null);
+        c.heap.free(&im.memory);
         im.* = .{};
     }
 };

@@ -105,7 +105,7 @@ pub const Pipeline = struct {
     layout: t.PipelineLayout = .null_handle,
     /// Render passes into a target kept in `color_attachment_optimal`
     /// between frames: one clearing the render area first, one keeping what
-    /// the target holds (after effects, task D). Compatible, so one
+    /// the target holds (after effects, `vk_fx.zig`). Compatible, so one
     /// pipeline and one framebuffer serve both.
     clear_pass: t.RenderPass = .null_handle,
     load_pass: t.RenderPass = .null_handle,
@@ -146,7 +146,10 @@ pub const Pipeline = struct {
     }
 };
 
-fn renderPass(dev: *const vk.DeviceFns, device: t.Device, load: t.AttachmentLoadOp) !t.RenderPass {
+/// A render pass into a target in `color_attachment_optimal` before and
+/// after, `load` its load op (the effect passes' textures, `vk_fx_setup.zig`,
+/// take one too: render passes with one set of dependencies are compatible).
+pub fn renderPass(dev: *const vk.DeviceFns, device: t.Device, load: t.AttachmentLoadOp) !t.RenderPass {
     const attachment: p.AttachmentDescription = .{
         .format = target_format,
         .load_op = load,

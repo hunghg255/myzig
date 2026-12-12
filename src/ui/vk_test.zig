@@ -238,3 +238,101 @@ test "Vulkan atlases take their dirty rows, and grow" {
     r.syncAtlas(.{ .pixels = &big, .size = 32 }, 4, null);
     try testing.expectEqual(@as(u32, 32), r.atlas.w);
 }
+
+test "Vulkan's effects and layers keep their textures as their boxes move, and free them once frames stop drawing them" {
+    var r = try renderer();
+    defer r.deinit();
+    const gpa = testing.allocator;
+    const effect = @import("effect.zig");
+    var list: std.ArrayList(gpu.Instance) = .empty;
+    defer list.deinit(gpa);
+    const clear: types.Color = .{ .r = 1, .g = 1, .b = 1 };
+    for (0..40) |n| {
+        const x: f32 = 10 + @as(f32, @floatFromInt(n)) * 1.5;
+        list.clearRetainingCapacity();
+        try list.append(gpa, .{ .rect = .{ 0, 0, 200, 20 }, .color = .{ 1, 0, 0, 1 } });
+        try list.append(gpa, .{ .rect = .{ x, 4, 40, 30 }, .color = .{ 0, 0, 0, 0 }, .radius = 6, .kind = gpu.Kind.effect });
+        try list.append(gpa, .{ .rect = .{ x, 50, 40, 30 }, .color = .{ 0, 0, 0, 0 }, .border_width = 2, .kind = gpu.Kind.layer });
+        try list.append(gpa, .{ .rect = .{ x + 6, 56, 20, 10 }, .color = .{ 0, 0, 1, 1 } });
+        try list.append(gpa, .{ .rect = .{ x, 50, 40, 30 }, .color = .{ 0, 0, 0, 0 }, .border_width = 2, .kind = gpu.Kind.layer_end });
+        try gpu.appendRows(gpa, &list, &effect.encode(&.{ .blur = 4 }));
+        const p = try r.drawOffscreen(gpa, list.items, .{ .w = 200, .h = 100 }, 2, clear);
+        p.deinit(gpa);
+    }
+    // Made once each size, then kept, rather than the 240 of forty frames.
+    try testing.expect(r.fx.pool.made <= 16);
+    try testing.expect(r.fx.pool.count() > 0);
+    for (0..130) |_| {
+        const p = try r.drawOffscreen(gpa, list.items[0..1], .{ .w = 200, .h = 100 }, 2, clear);
+        p.deinit(gpa);
+    }
+    try testing.expectEqual(@as(usize, 0), r.fx.pool.count());
+}
+
+/// A frame of stripes under two backdrop effects and a blurred layer;
+/// `shift` moves the stripes and changes the left effect's blur.
+fn fxFrame(gpa: std.mem.Allocator, list: *std.ArrayList(gpu.Instance), shift: f32) !void {
+    const effect = @import("effect.zig");
+    // Whole levels (n / 255): no channel lands on a half level, which
+    // the CPU and a GPU may round either way.
+    list.clearRetainingCapacity();
+    for (0..25) |k| {
+        const x = @as(f32, @floatFromInt(k)) * 8 + shift;
+        const c: [4]f32 = switch (k % 3) {
+            0 => .{ 224.0 / 255.0, 64.0 / 255.0, 26.0 / 255.0, 1 },
+            1 => .{ 1, 1, 1, 1 },
+            else => .{ 26.0 / 255.0, 76.0 / 255.0, 224.0 / 255.0, 1 },
+        };
+        try list.append(gpa, .{ .rect = .{ x, 0, 4, 100 }, .color = c });
+    }
+    try list.append(gpa, .{ .rect = .{ 20, 20, 60, 30 }, .color = .{ 0, 0, 0, 0 }, .radius = 8, .kind = gpu.Kind.effect, .uv = .{ 0, 0, 0, 0 } });
+    try list.append(gpa, .{ .rect = .{ 130, 20, 50, 40 }, .color = .{ 0, 0, 0, 0 }, .radius = 4, .kind = gpu.Kind.effect, .uv = .{ effect.rows_per_effect, 0, 0, 0 } });
+    try list.append(gpa, .{ .rect = .{ 30, 60, 40, 24 }, .color = .{ 0, 0, 0, 0 }, .border_width = 2, .kind = gpu.Kind.layer });
+    try list.append(gpa, .{ .rect = .{ 36, 66, 20, 10 }, .color = .{ 51.0 / 255.0, 178.0 / 255.0, 77.0 / 255.0, 1 } });
+    try list.append(gpa, .{ .rect = .{ 30, 60, 40, 24 }, .color = .{ 0, 0, 0, 0 }, .border_width = 2, .kind = gpu.Kind.layer_end });
+    var rows: [2 * effect.rows_per_effect][4]f32 = undefined;
+    rows[0..effect.rows_per_effect].* = effect.encode(&.{ .blur = 3 + shift });
+    rows[effect.rows_per_effect..].* = effect.encode(&.{ .blur = 5 });
+    try gpu.appendRows(gpa, list, &rows);
+}
+
+test "a Vulkan target drawn in part draws the effects and layers in the part as the CPU does, and no others" {
+    var r = try renderer();
+    defer r.deinit();
+    const gpa = testing.allocator;
+    const scale: f32 = 1.5;
+    const w: u32 = 300;
+    const h: u32 = 150;
+    var tg = try r.newTarget(w, h);
+    defer r.freeTarget(&tg);
+    var list: std.ArrayList(gpu.Instance) = .empty;
+    defer list.deinit(gpa);
+    const clear: types.Color = .{ .r = 0.95, .g = 0.93, .b = 0.9 };
+    const cpu = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(cpu);
+    const out: gpu.Pixels = .{ .bytes = cpu, .width = w, .height = h };
+    try fxFrame(gpa, &list, 0);
+    try r.drawTarget(tg, list.items, scale, clear, null);
+    raster.draw(out, list.items, .{ .pixels = &.{0}, .size = 1 }, .{}, scale, clear);
+    const whole = try r.readTarget(gpa, tg);
+    defer whole.deinit(gpa);
+    try expectClose(whole.bytes, cpu, 0.05, 4);
+    // The part holds the left effect, its backdrop's reach and the layer;
+    // the right effect, outside it, is not drawn again (it would blur its
+    // own blur).
+    try fxFrame(gpa, &list, 3);
+    const part: [4]i32 = .{ 10, 10, 135, 140 };
+    try r.drawTarget(tg, list.items, scale, clear, part);
+    raster.drawPart(out, list.items, .{ .pixels = &.{0}, .size = 1 }, .{}, scale, clear, .{ 10, 10, 135, 140 });
+    const px = try r.readTarget(gpa, tg);
+    defer px.deinit(gpa);
+    try expectClose(px.bytes, cpu, 0.05, 4);
+    // Outside the part, the pixels are the first frame's.
+    for (0..h) |y| for (0..w) |x| {
+        if (x >= 10 and x < 135 and y >= 10 and y < 140) continue;
+        const at = (y * w + x) * 4;
+        try testing.expectEqualSlices(u8, whole.bytes[at..][0..4], px.bytes[at..][0..4]);
+    };
+    // The part changed something: the effect and the stripes moved.
+    try testing.expect(!std.mem.eql(u8, whole.bytes, px.bytes));
+}

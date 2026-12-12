@@ -17,6 +17,7 @@ const types = @import("types.zig");
 const raster = @import("raster.zig");
 const images_mod = @import("images.zig");
 const damage = @import("damage.zig");
+const fx_mod = @import("vk_fx.zig");
 
 pub const Instance = gpu.Instance;
 pub const Pixels = gpu.Pixels;
@@ -61,6 +62,8 @@ pub const Renderer = struct {
     pieces: std.ArrayList(Instance) = .empty,
     /// The frame being drawn (`prepare`): its instances and rows.
     frame: gpu.Frame = .{ .instances = &.{} },
+    /// The passes of effects and blurred layers, made when first needed.
+    fx: fx_mod.Passes = .{},
 
     /// A renderer on the first Vulkan device, or `error.Unsupported` where
     /// there is none (macOS, the web, no loader or driver): the caller
@@ -103,6 +106,7 @@ pub const Renderer = struct {
         const device = self.dev.device;
         _ = d.vkDeviceWaitIdle(device);
         if (self.offscreen) |*o| self.freeTarget(o);
+        self.fx.deinit(c);
         self.pieces.deinit(self.gpa);
         for ([_]*mem.Image{ &self.atlas, &self.images, &self.rows }) |im| im.deinit(c);
         for ([_]*mem.Buffer{ &self.rows_staging, &self.instances, &self.staging, &self.readback }) |b| b.deinit(c);
@@ -190,6 +194,7 @@ pub const Renderer = struct {
         try self.ctx.begin();
         try self.record(tg, scale, clear, part);
         try self.ctx.finish();
+        self.fx.endFrame(&self.ctx);
     }
 
     /// Draws into `t`, whole or only `part` (`drawPart`).
@@ -223,6 +228,7 @@ pub const Renderer = struct {
         try self.record(tg, scale, clear, null);
         self.recordRead(tg);
         try self.ctx.finish();
+        self.fx.endFrame(&self.ctx);
         return self.copyOut(gpa, tg);
     }
 
@@ -300,7 +306,7 @@ pub const Renderer = struct {
             .render_pass = render_pass,
             .framebuffer = pass.tg.fb,
             .render_area = pass.area,
-            .clear_value_count = 1,
+            .clear_value_count = @intFromBool(render_pass == self.pipe.clear_pass),
             .clear_values = @ptrCast(&value),
         };
         d.vkCmdBeginRenderPass(c.cb, &info, .@"inline");
@@ -326,16 +332,21 @@ pub const Renderer = struct {
         }
     }
 
-    /// The hook for effects and blurred layers (`gl_fx.zig`'s `apply`):
-    /// task D of `rfc/vulkan.md` puts `vk_fx.zig` here, ending the render
-    /// pass, running its passes over the target, then `begin`ning
-    /// `pipe.load_pass` again. Until then a marker draws nothing: effects
-    /// are left out, and a blurred layer's instances draw unblurred.
+    /// Draws an effect or a blurred layer's mark (`vk_fx.zig`, as
+    /// `gl.zig` calls `gl_fx.zig`'s `apply`): ends the render pass, records
+    /// the passes over the target, then begins `pipe.load_pass` again, the
+    /// part's render area and scissor as before. As on OpenGL and the CPU,
+    /// the passes are not cut to a frame's part: the effects and layers
+    /// that meet it lie in it (`damage.grow`), and `damage.Markers` leaves
+    /// out the others.
     fn applyFx(self: *Renderer, pass: Pass, marker: *const Instance, rows: []const [4]f32) void {
-        _ = self;
-        _ = pass;
-        _ = marker;
-        _ = rows;
+        // Turned with their box, they are not drawn (as on the CPU).
+        if (marker.kind >= 16) return;
+        const c = &self.ctx;
+        c.d.vkCmdEndRenderPass(c.cb);
+        var f: fx_mod.Frame = .{ .image = pass.tg.image.image, .fb = pass.tg.fb, .load_pass = self.pipe.load_pass, .w = pass.tg.w, .h = pass.tg.h, .scale = pass.scale };
+        self.fx.apply(c, self.sampler, &f, marker, rows);
+        self.begin(pass, self.pipe.load_pass, .{ .r = 0, .g = 0, .b = 0 });
     }
 
     /// Draws instances [from, to) of the frame.

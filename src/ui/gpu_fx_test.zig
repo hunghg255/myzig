@@ -72,11 +72,12 @@ const tint_shader: effect.Shader = .{
 
 const Scene = struct {
     turn: f32 = 17,
-    /// False leaves out the effects and the blurred layer: the scene for a
-    /// renderer without them yet (Vulkan until task D of `rfc/vulkan.md`).
-    fx: bool = true,
+    /// False draws the tinted pane as a plain effect: the scene for a
+    /// renderer without effect shaders of their own (Vulkan, `vk_fx.zig`).
+    shaders: bool = true,
     frost: effect.Effect = .{ .blur = 6 },
     tinted: effect.Effect = .{ .blur = 3, .shader = &tint_shader, .params = .{ .{ 0.8, 0.9, 1.1, 0.05 }, @splat(0), @splat(0), @splat(0) } },
+    plain: effect.Effect = .{ .blur = 3 },
     fn view(s: *Scene, c: *ui.Context) void {
         ui.column(c, .{ .padding = .all(16), .gap = 10, .width = .fill, .height = .fill });
         defer ui.end(c);
@@ -98,7 +99,7 @@ const Scene = struct {
             c.end();
             _ = c.open(.{ .width = .{ .px = 40 }, .height = .{ .px = 40 }, .gradient = &.{ .kind = .conic, .stops = &stops, .start = 30, .oklab = true }, .transform = .rotation(-20) }, null);
             c.end();
-            _ = c.open(.{ .width = .{ .px = 50 }, .height = .{ .px = 30 }, .background = blue, .radius = 6, .blur = if (s.fx) 2.5 else 0 }, null);
+            _ = c.open(.{ .width = .{ .px = 50 }, .height = .{ .px = 30 }, .background = blue, .radius = 6, .blur = 2.5 }, null);
             ui.text(c, "blur", .{ .size = 11, .color = .white });
             c.end();
         }
@@ -110,11 +111,10 @@ const Scene = struct {
                 _ = c.open(.{ .width = .{ .px = 5 }, .height = .fill, .background = if (k % 3 == 0) red else if (k % 3 == 1) types.Color.white else blue }, null);
                 c.end();
             }
-            if (!s.fx) return;
             _ = c.open(.{ .absolute = true, .offset = .{ .x = 10, .y = 10 }, .width = .{ .px = 80 }, .height = .{ .px = 50 }, .radius = 14, .effect = &s.frost, .padding = .all(8) }, null);
             ui.text(c, "frost", .{ .size = 12 });
             c.end();
-            _ = c.open(.{ .absolute = true, .offset = .{ .x = 110, .y = 10 }, .width = .{ .px = 80 }, .height = .{ .px = 50 }, .radius = 8, .effect = &s.tinted }, null);
+            _ = c.open(.{ .absolute = true, .offset = .{ .x = 110, .y = 10 }, .width = .{ .px = 80 }, .height = .{ .px = 50 }, .radius = 8, .effect = if (s.shaders) &s.tinted else &s.plain }, null);
             c.end();
         }
     }
@@ -126,9 +126,9 @@ pub fn widgets(d: Draw) !void {
     try compareView(d, .init(&s, Scene.view), 320, 260);
 }
 
-/// The widgets scene without its effects and blurred layer.
-pub fn baseWidgets(d: Draw) !void {
-    var s: Scene = .{ .fx = false };
+/// The widgets scene with its tinted pane drawn as a plain effect.
+pub fn plainWidgets(d: Draw) !void {
+    var s: Scene = .{ .shaders = false };
     try compareView(d, .init(&s, Scene.view), 320, 260);
 }
 
@@ -308,8 +308,8 @@ test "OpenGL ES draws random transformed instances and gradients as the CPU rend
 }
 
 // Vulkan, where there is a loader and a device (Mesa's lavapipe in the
-// container). Effects and blurred layers come with task D of
-// `rfc/vulkan.md`: until then the widgets scene is drawn without them.
+// container). It has no effect shaders of their own (`vk_fx.zig`): the
+// widgets scene's tinted pane is a plain effect there.
 const vk = @import("vk.zig");
 
 fn vkSync(ctx: *anyopaque, mask: raster.Mask, generation: u64, t: ?*ui.Tester) void {
@@ -330,8 +330,8 @@ pub fn withVk(comptime f: fn (Draw) anyerror!void) !void {
     try f(.{ .ctx = &r, .sync = vkSync, .draw = vkDraw, .name = "vulkan" });
 }
 
-test "Vulkan draws transforms and gradients as the CPU renderer does" {
-    try withVk(baseWidgets);
+test "Vulkan draws transforms, gradients, effects and blurred layers as the CPU renderer does" {
+    try withVk(plainWidgets);
 }
 
 test "Vulkan draws random transformed instances and gradients as the CPU renderer does" {

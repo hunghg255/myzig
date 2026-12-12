@@ -58,10 +58,20 @@ Direct3D 11, OpenGL, WebGL 2 and the CPU) does the same:
 3. The pane's children draw after, on the glass, unfrosted.
 
 The GPUs draw the glass's color with `src/glass.metal`, `src/glass.hlsl`
-and `src/glass.glsl`. The CPU renderer uses their twin,
-`pixels.glassColor`. Their pixels match within one level of 255:
+and `src/glass.glsl`. Vulkan draws it from `src/glass.spv`:
 
-- `ui.gpu_testing` compares each GPU renderer with the CPU one.
+- `zig build vk-shaders` makes it from `src/glass_vk.glsl`, which is
+  the GLSL plus myzig's `vk_effect.glsl`.
+- It needs `glslangValidator` and `spirv-val`. The file is committed, so
+  builds need neither.
+- Apps carry the SPIR-V only in Vulkan builds (`ui.effect.vulkan`).
+
+The CPU renderer uses their twin, `pixels.glassColor`. Their pixels match
+within one level of 255:
+
+- `ui.gpu_testing` compares each GPU renderer with the CPU one, and the
+  plugin's tests compare panes drawn on Vulkan (mean 0.0006, worst 1
+  level).
 - The tests compare a pane's frame with `pixels.glass` drawn over the
   frame without it.
 

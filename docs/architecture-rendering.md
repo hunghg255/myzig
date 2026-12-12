@@ -364,6 +364,10 @@ not grow. See [the RFC](../rfc/vulkan.md) for the plan.
   part, as in OpenGL and on the CPU.
 - An effect's shader draws from its SPIR-V, made ahead of time
   (`effect.Shader.spirv`). Without it, the effect draws plain.
+- `ui.effect.vulkan` says whether shaders carry SPIR-V: Vulkan builds on
+  Linux and tests. An effect of your own gates its words on it, so other
+  apps do not hold them. The glass plugin does (`glass.spv`, rebuilt with
+  `zig build vk-shaders` in `plugins/glass`).
 - ZSL shaders and shader boxes make their SPIR-V at Zig's compile time,
   in Vulkan builds and tests (`ui/shader/spirv.zig`). No external tool runs.
 - That module is the plain effect's (`vk_fx_effect.spv`) with its
@@ -402,7 +406,6 @@ included. The tests ran with it and reported 0 errors.
 
 Limitations:
 
-- The glass plugin's shader has no SPIR-V yet, so it draws plain.
 - Not run on Windows or on a real GPU yet.
 - No swapchain: windows do not draw with it.
 
@@ -433,7 +436,8 @@ two of blending's rounding:
 
 `ui.gpu_testing` exports `gpu_fx_test.zig`, so plugins hold their own
 effects to the same standard. The glass plugin's shader has a CPU twin
-that must draw the same pixels.
+that must draw the same pixels, and its tests draw panes on Vulkan and
+compare them with the CPU renderer (mean 0.0006, worst 1 level).
 
 Shaders apps write follow the same rule: `ui.shader`, files like
 `examples/*/*.zsl`. A small language in Zig's syntax

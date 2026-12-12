@@ -46,8 +46,6 @@
 //! Uniforms share the effect's sixteen floats: fifteen are theirs (a
 //! vec3 takes three), the last holds the pixels a point.
 const std = @import("std");
-const builtin = @import("builtin");
-const options = @import("build_options");
 const ir = @import("ir.zig");
 const check = @import("check.zig");
 const emit = @import("emit.zig");
@@ -70,10 +68,8 @@ pub const Shader = struct {
     }
 };
 
-/// Whether shaders carry SPIR-V (`spirv.zig`): only builds that may draw
-/// with Vulkan (`-Dvulkan=true` on Linux) and tests, so other apps neither
-/// make it nor hold it.
-const with_spirv = builtin.is_test or (builtin.os.tag == .linux and @hasDecl(options, "vulkan") and options.vulkan);
+/// Whether shaders carry SPIR-V (`spirv.zig`): `effect.vulkan`.
+const with_spirv = effect.vulkan;
 
 /// Compiles shader `src` at compile time; `name` tells it apart in logs.
 pub fn compile(comptime name: []const u8, comptime src: []const u8) Shader {

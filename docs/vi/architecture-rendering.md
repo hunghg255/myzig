@@ -240,6 +240,7 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
   - Windows vẫn dùng Direct3D 11. Hiện qua swap chain (Windows) và không đọc ngược (Linux) còn phải làm.
 - Hiệu ứng và layer bị blur chạy được. Các pass hiệu ứng không bị clip theo part, giống OpenGL và CPU.
 - Shader của hiệu ứng vẽ từ SPIR-V làm sẵn từ trước (`effect.Shader.spirv`). Không có nó, hiệu ứng được vẽ như hiệu ứng thường.
+- `ui.effect.vulkan` cho biết shader có mang SPIR-V không: bản build Vulkan trên Linux và test. Hiệu ứng của riêng bạn dùng nó để chỉ nhúng SPIR-V khi cần, nên app khác không phải giữ nó. Plugin glass làm vậy (`glass.spv`, build lại bằng `zig build vk-shaders` trong `plugins/glass`).
 - Shader ZSL và shader box sinh SPIR-V ngay lúc Zig compile, trong bản build Vulkan và test (`ui/shader/spirv.zig`). Không cần chạy công cụ ngoài nào.
 - Module đó là module của hiệu ứng thường (`vk_fx_effect.spv`), với `effect_color` được thay bằng các hàm của shader. Pass bao quanh chúng là output của glslang từ `gl_fx.glsl`, nên khớp với OpenGL.
 - Tham số hiệu ứng nằm trong một uniform buffer, set 1, vì push constant đã đầy.
@@ -268,7 +269,6 @@ Dòng thứ hai bật validation layer của Khronos, gồm cả sync validation
 
 Hạn chế:
 
-- Shader của plugin glass chưa có SPIR-V, nên được vẽ như hiệu ứng thường.
 - Chưa chạy trên Windows hay GPU thật.
 - Chưa có swapchain: cửa sổ chưa vẽ bằng nó.
 
@@ -296,7 +296,7 @@ Test render cùng các frame theo cả hai cách rồi so sánh, sai lệch ch�
 | `ui/shader/tests_spirv.zig` | SPIR-V của ZSL được `spirv-val` kiểm tra, và từng shader test trên Vulkan so với bản sao CPU của nó |
 | `ui/damage_test.zig` | frame vẽ một phần với frame vẽ toàn bộ, từng byte: CPU, Direct3D 11 (một texture, và swap chain của một cửa sổ ẩn), OpenGL 3.3 và ES 3.0 |
 
-`ui.gpu_testing` export `gpu_fx_test.zig`, để plugin giữ hiệu ứng của mình theo cùng chuẩn. Shader của plugin glass có bản sao CPU phải vẽ ra đúng các pixel đó.
+`ui.gpu_testing` export `gpu_fx_test.zig`, để plugin giữ hiệu ứng của mình theo cùng chuẩn. Shader của plugin glass có bản sao CPU phải vẽ ra đúng các pixel đó, và test của nó vẽ các tấm kính trên Vulkan rồi so với renderer CPU (trung bình 0,0006, lệch nhất 1 mức).
 
 Shader do app viết cũng theo quy tắc này: `ui.shader`, các file như `examples/*/*.zsl`. Một ngôn ngữ nhỏ theo cú pháp Zig (`ui/shader/parse.zig`) được biên dịch lúc compile time thành:
 

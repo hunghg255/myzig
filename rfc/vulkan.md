@@ -100,7 +100,7 @@ Nothing outside tests imports it, so apps do not grow.
 |---|---|---|
 | target `R8G8B8A8_UNORM` | `B8G8R8A8_UNORM` | the CPU's pixels are BGRA, so readback needs no swizzle; also the usual swapchain format for phase 2 |
 | `drawPart(instances, scale, w, h, clear, part)` | `drawPart` also takes the target | as `gl.zig`'s does, so targets live across frames |
-| effects with their own GLSL, compiled at run time | their SPIR-V, made ahead of time (`effect.Shader.spirv`); none draws the plain effect | no C, so no glslang in the app; ZSL makes its own at compile time (below); the glass plugin has none yet |
+| effects with their own GLSL, compiled at run time | their SPIR-V, made ahead of time (`effect.Shader.spirv`); none draws the plain effect | no C, so no glslang in the app; ZSL makes its own at compile time (below); the glass plugin ships one (`plugins/glass/src/glass.spv`), embedded only where `ui.effect.vulkan` |
 | effect params beside the other constants | a dynamic uniform buffer, set 1 | the 128 bytes of push constants are full |
 | effect passes clipped to the part | not clipped | matches OpenGL and the CPU |
 

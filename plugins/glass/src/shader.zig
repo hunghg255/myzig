@@ -1,8 +1,9 @@
 //! The glass as a backdrop effect of myzig's renderers (`Style.effect`):
 //! its material packed as the effect's parameters, its color on the GPU
-//! (`glass.hlsl`, `glass.glsl`, `glass.metal`) and on the CPU (`pixels.zig`,
-//! the twin), which each renderer draws from the backdrop it read and
-//! blurred under the pane, before the pane's children.
+//! (`glass.hlsl`, `glass.glsl`, `glass.metal`, and `glass.spv` for Vulkan)
+//! and on the CPU (`pixels.zig`, the twin), which each renderer draws from
+//! the backdrop it read and blurred under the pane, before the pane's
+//! children.
 const std = @import("std");
 const ui = @import("myzig").ui;
 const material = @import("material.zig");
@@ -19,6 +20,9 @@ pub const glass: Shader = .{
     .hlsl = @embedFile("glass.hlsl"),
     .glsl = @embedFile("glass.glsl"),
     .msl = @embedFile("glass.metal"),
+    // glass_vk.glsl's, compiled by `zig build vk-shaders`; only where
+    // Vulkan can draw, so other apps do not hold its words.
+    .spirv = if (ui.effect.vulkan) ui.effect.spirv(@embedFile("glass.spv")) else &.{},
 };
 
 /// The effect of material `m` (in pixels) at `scale` pixels a point: its

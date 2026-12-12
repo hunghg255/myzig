@@ -25,6 +25,8 @@
 //! (four float4s); `backdrop_at(i, p)` (Metal: `backdrop_at(i, backdrop,
 //! p)`) samples the backdrop there, premultiplied, as `Input.sample` does.
 const std = @import("std");
+const builtin = @import("builtin");
+const options = @import("build_options");
 const types = @import("types.zig");
 const gpu = @import("gpu.zig");
 const Backdrop = @import("backdrop.zig").Backdrop;
@@ -55,6 +57,12 @@ pub const Shader = struct {
     /// there without its shader; other renderers ignore it.
     spirv: []const u32 = &.{},
 };
+
+/// Whether shaders carry SPIR-V: only builds that may draw with Vulkan
+/// (`-Dvulkan=true` on Linux) and tests, so other apps neither make it nor
+/// hold it. Write `.spirv = if (ui.effect.vulkan) effect.spirv(@embedFile(
+/// "x.spv")) else &.{}` for a shader of your own, as the glass plugin does.
+pub const vulkan = builtin.is_test or (builtin.os.tag == .linux and @hasDecl(options, "vulkan") and options.vulkan);
 
 /// A SPIR-V file's bytes (`@embedFile`) as the aligned words
 /// `Shader.spirv` takes (glslangValidator writes them little-endian, as

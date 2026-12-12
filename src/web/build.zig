@@ -45,6 +45,7 @@ pub fn addSite(b: *std.Build, opts: Options) Site {
     const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
     const options = b.addOptions();
     options.addOption(bool, "portable", true);
+    options.addOption(bool, "vulkan", false);
     const myzig = b.createModule(.{
         .root_source_file = opts.myzig.path(b, "myzig.zig"),
         .target = target,

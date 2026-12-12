@@ -227,11 +227,17 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 
 ### Vulkan (offscreen, thử nghiệm)
 
-`ui/vk.zig` vẽ cùng các frame đó qua Vulkan. Nó chưa phải renderer của cửa sổ: chỉ test dùng nó, nên app không phình ra. Kế hoạch ở [RFC](../../rfc/vulkan.md).
+`ui/vk.zig` vẽ cùng các frame đó qua Vulkan. Chỉ test dùng nó, trừ khi app được build với `-Dvulkan=true` (bên dưới), nên app mặc định không phình ra. Kế hoạch ở [RFC](../../rfc/vulkan.md).
 
 - API giống `gl.zig`: `drawPart` nhận target, và `drawOffscreen` trả về pixel.
 - Chỉ Linux và Windows. Vulkan được nạp lúc chạy, không dùng C (`vk_api.zig`). macOS, web và máy không có driver trả về `error.Unsupported`.
 - Target là `B8G8R8A8_UNORM`, hàng từ trên xuống, không lật y.
+- `-Dvulkan=true` (mặc định false, `build_options.vulkan`) làm cửa sổ native UI trên Linux vẽ bằng nó (`linux/surface_vk.zig`):
+  - GTK không có surface Vulkan, nên cửa sổ là một GtkDrawingArea. Mỗi frame được vẽ vào một target rồi đọc ngược về, và cairo hiện các pixel đó, như với renderer CPU.
+  - Frame vẽ theo từng phần: target giữ frame trước và chỉ hình chữ nhật thay đổi được vẽ đè lên (`damage.zig`). Việc đọc ngược lấy cả target. Frame không đổi gì thì không được vẽ.
+  - Mỗi cửa sổ có một thiết bị Vulkan riêng. Không có driver thì cửa sổ vẽ như khi không có option (OpenGL, không thì CPU), quyết định lúc tạo cửa sổ.
+  - `MYZIG_RENDERER=cpu` hoặc `gl` giữ cửa sổ khỏi Vulkan.
+  - Windows vẫn dùng Direct3D 11. Hiện qua swap chain (Windows) và không đọc ngược (Linux) còn phải làm.
 - Hiệu ứng và layer bị blur chạy được. Các pass hiệu ứng không bị clip theo part, giống OpenGL và CPU.
 - Shader của hiệu ứng vẽ từ SPIR-V biên dịch trước (`effect.Shader.spirv`). Không có nó, hiệu ứng được vẽ như hiệu ứng thường.
 - Tham số hiệu ứng nằm trong một uniform buffer, set 1, vì push constant đã đầy.

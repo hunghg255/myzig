@@ -19,6 +19,13 @@ const Theme = @import("../ui/theme.zig").Theme;
 const Context = ctx_mod.Context;
 const Window = @import("window.zig").Window;
 const surface_access = @import("surface_access.zig");
+const options = @import("build_options");
+
+/// `-Dvulkan=true`: frames are drawn with Vulkan where a driver exists
+/// (`surface_vk.zig`); the default build does not reference it.
+const use_vulkan = @hasDecl(options, "vulkan") and options.vulkan;
+const surface_vk = if (use_vulkan) @import("surface_vk.zig") else struct {};
+const VkState = if (use_vulkan) ?*surface_vk.State else void;
 
 pub const Surface = struct {
     gpa: std.mem.Allocator,
@@ -59,19 +66,24 @@ pub const Surface = struct {
     /// AT-SPI's view of the frames, while assistive technology is on.
     access: ?*@import("atspi.zig").Link = null,
     access_tried: bool = false,
+    /// The Vulkan renderer, when this surface draws with it.
+    vkr: VkState = if (use_vulkan) null else {},
 
     pub fn create(window: *Window, view: ui.View, theme_override: ?Theme) !*Surface {
         const gpa = window.app.gpa;
         const self = try gpa.create(Surface);
         errdefer gpa.destroy(self);
         const g = &gtk.api;
-        const gl_area = gl_gtk.newArea();
+        const vkr: VkState = if (use_vulkan) surface_vk.State.create(gpa) else {};
+        const have_vk = if (use_vulkan) vkr != null else false;
+        const gl_area = if (have_vk) null else gl_gtk.newArea();
         const area = gl_area orelse g.gtk_drawing_area_new();
         self.* = .{
             .gpa = gpa,
             .window = window,
             .area = area,
             .gl_area = gl_area != null,
+            .vkr = vkr,
             .im = g.gtk_im_multicontext_new(),
             .text = .init(gpa),
             .ctx = undefined,
@@ -117,6 +129,7 @@ pub const Surface = struct {
             self.gpu.release(self.gpa, self.area);
             gl_gtk.disconnect(self.area, self);
         }
+        if (use_vulkan) if (self.vkr) |v| v.destroy(self.gpa);
         g.g_object_unref(self.im);
         if (self.cpu_damage) |*d| d.deinit();
         self.instances.deinit(self.gpa);
@@ -181,8 +194,20 @@ pub const Surface = struct {
         return 0;
     }
 
+    /// What draws this surface's frames: "vulkan <device>", "opengl" or "cpu".
+    pub fn rendererName(self: *const Surface) []const u8 {
+        if (use_vulkan) if (self.vkr) |v| return v.name();
+        return if (self.gl_area and gl_gtk.hasContext(self.area)) "opengl" else "cpu";
+    }
+
+    /// Draws the frame into the pixels now, for tests.
+    pub fn drawNow(self: *Surface) void {
+        self.render();
+    }
+
     /// Draws the instances into the pixels, sized to the widget.
     fn render(self: *Surface) void {
+        if (use_vulkan) if (self.vkr) |v| if (surface_vk.renderInto(v, self)) return;
         const w: usize = @intFromFloat(@max(1, @round(self.size.w * self.scale)));
         const h: usize = @intFromFloat(@max(1, @round(self.size.h * self.scale)));
         if (w != self.pixel_w or h != self.pixel_h) {

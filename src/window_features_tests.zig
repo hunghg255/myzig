@@ -32,6 +32,7 @@ test {
             std.testing.refAllDecls(@import("linux/app_extras.zig"));
             std.testing.refAllDecls(@import("linux/window_events.zig"));
             _ = @import("linux/window_tests.zig");
+            _ = @import("linux/surface_vk_test.zig");
         },
         .macos => {
             _ = @import("signal_unix.zig");

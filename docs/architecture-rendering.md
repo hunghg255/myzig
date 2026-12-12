@@ -336,9 +336,9 @@ BGRA, premultiplied, sRGB-encoded values blended as the GPU blends them.
 
 ### Vulkan (offscreen, experimental)
 
-`ui/vk.zig` draws the same frames through Vulkan. It is not a window
-renderer yet: only tests use it, so apps do not grow. See
-[the RFC](../rfc/vulkan.md) for the plan.
+`ui/vk.zig` draws the same frames through Vulkan. Only tests use it,
+unless an app is built with `-Dvulkan=true` (below), so default apps do
+not grow. See [the RFC](../rfc/vulkan.md) for the plan.
 
 - It has `gl.zig`'s API: `drawPart` takes the target, and
   `drawOffscreen` returns the pixels.
@@ -346,6 +346,20 @@ renderer yet: only tests use it, so apps do not grow. See
   (`vk_api.zig`). macOS, the web and a machine with no driver return
   `error.Unsupported`.
 - The target is `B8G8R8A8_UNORM`, rows from the top, with no y flip.
+- `-Dvulkan=true` (default false, `build_options.vulkan`) makes native UI
+  windows on Linux draw with it (`linux/surface_vk.zig`):
+  - GTK has no Vulkan surface, so the window is a GtkDrawingArea. Each
+    frame is drawn into a target and read back, and cairo shows the
+    pixels, as it shows the CPU renderer's.
+  - Frames draw in part: the target keeps the last frame and only the
+    changed rectangle is drawn over it (`damage.zig`). The readback is
+    the whole target. A frame that changed nothing is not drawn.
+  - Each window has its own Vulkan device. With no driver the window
+    draws as it does without the option (OpenGL, else the CPU), decided
+    when the window is made.
+  - `MYZIG_RENDERER=cpu` or `gl` keeps a window off Vulkan.
+  - Windows keeps Direct3D 11 for now. Presenting through a swap chain
+    (Windows) and without the readback (Linux) are still to do.
 - Effects and blurred layers work. Effect passes are not clipped to the
   part, as in OpenGL and on the CPU.
 - An effect's shader draws from its SPIR-V, compiled ahead of time

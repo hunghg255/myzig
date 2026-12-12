@@ -115,7 +115,14 @@ Nothing outside tests imports it, so apps do not grow.
    surface's window, chosen by an option, Direct3D 11 the default.
    Linux: GTK has no Vulkan surface to draw into; first frames read back
    into the CPU path's presenter, later dmabuf export into a GTK
-   texture. Chosen by `MYZIG_RENDERER=vulkan`.
+   texture.
+   - **Linux readback: done**, chosen at build time by `-Dvulkan=true`
+     (`linux/surface_vk.zig`): a GtkDrawingArea, frames drawn in part
+     into a kept target, read back whole and shown through cairo; no
+     driver falls back to OpenGL or the CPU. Tested on lavapipe under Xvfb
+     with the validation layer (`linux/surface_vk_test.zig`).
+   - Remaining: the Windows swapchain, and Linux zero-copy presentation
+     (dmabuf), with a run-time choice in place of the build option.
 3. **Compute.** Blurs and effects as compute passes, if they measure
    faster.
 

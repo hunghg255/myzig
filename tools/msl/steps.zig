@@ -20,6 +20,7 @@ pub fn add(b: *std.Build) void {
     const options = b.addOptions();
     options.addOption(bool, "portable", false);
     options.addOption(bool, "inspector", false);
+    options.addOption(bool, "vulkan", false);
     const myzig = b.createModule(.{
         .root_source_file = b.path("src/myzig.zig"),
         .target = host,

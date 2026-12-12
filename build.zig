@@ -13,6 +13,7 @@ pub fn build(b: *std.Build) void {
     const portable = b.option(bool, "portable", "Use myzig's own text and CPU renderer on macOS too (to test that path)") orelse false;
     const options = b.addOptions();
     options.addOption(bool, "portable", portable);
+    options.addOption(bool, "vulkan", b.option(bool, "vulkan", "Native UI windows on Linux draw with Vulkan (read back into cairo) where a driver exists") orelse false);
     options.addOption(bool, "inspector", b.option(bool, "inspector", "Native UI's inspector (F12): on in Debug builds") orelse std.ascii.eqlIgnoreCase(optimizeName(optimize), "debug"));
 
     const myzig = b.addModule("myzig", .{

@@ -121,6 +121,8 @@ twin (`Shader.cpu`) on the CPU.
     frame. These are the drivers of virtual machines and servers:
     `simpledrm`, `bochs`, `vboxvideo`, `hyperv_drm` and the like. Mesa's
     llvmpipe would be slower there than myzig's CPU renderer.
+  - Built with `-Dvulkan=true`, it draws with Vulkan instead, read back
+    into cairo, where a driver exists ([Vulkan](../architecture-rendering.md#vulkan-offscreen-experimental)).
   - `MYZIG_GPU=0` keeps frames on the CPU. `MYZIG_GPU=1` draws with
     OpenGL even where it would not.
   - Where frames stay on the CPU, GDK is told not to load OpenGL

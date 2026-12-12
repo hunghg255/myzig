@@ -4,7 +4,8 @@
 // its SPIR-V goes in `effect.Shader.spirv`. Vulkan has no compiler at run
 // time, so an app compiles each effect ahead of time, through a file of
 // its own that includes this one and then the effect's GLSL (the same
-// file `effect.Shader.glsl` embeds):
+// file `effect.Shader.glsl` embeds); ZSL shaders (`ui.shader.compile`)
+// need none of this, they make theirs at compile time (shader/spirv.zig):
 //
 //   // tint_vk.glsl
 //   #version 450

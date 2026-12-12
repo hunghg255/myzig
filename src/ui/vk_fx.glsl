@@ -13,7 +13,10 @@
 //                     shader, gl_fx.zig's `plain_color` and `effect_main`
 //
 // An effect with a shader of its own compiles through vk_effect.glsl
-// instead, ahead of time (`effect.Shader.spirv`).
+// instead, ahead of time (`effect.Shader.spirv`). A ZSL shader's module is
+// vk_fx_effect.spv with its `effect_color` replaced (shader/spirv.zig, at
+// Zig's compile time), found with `backdrop_at` by their debug names:
+// compile it without stripping them (glslangValidator -V keeps them).
 //
 // Interface:
 //

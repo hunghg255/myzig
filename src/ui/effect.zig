@@ -7,7 +7,8 @@
 //! shader or as it is, before drawing on. The CPU renderer runs the
 //! shader's CPU twin (`Shader.cpu`); the GPUs run its HLSL, GLSL or Metal
 //! source, which they compile once. Vulkan has no compiler at run time: it
-//! runs the GLSL compiled ahead of time (`Shader.spirv`, made through
+//! runs SPIR-V made ahead of time (`Shader.spirv`: ZSL shaders make theirs
+//! at compile time, `shader/spirv.zig`; hand-written GLSL compiles through
 //! `vk_effect.glsl`), or draws the effect without its shader.
 //!
 //!     const frost: ui.Effect = .{ .blur = 12 };
@@ -24,6 +25,8 @@
 //! (four float4s); `backdrop_at(i, p)` (Metal: `backdrop_at(i, backdrop,
 //! p)`) samples the backdrop there, premultiplied, as `Input.sample` does.
 const std = @import("std");
+const builtin = @import("builtin");
+const options = @import("build_options");
 const types = @import("types.zig");
 const gpu = @import("gpu.zig");
 const Backdrop = @import("backdrop.zig").Backdrop;
@@ -46,12 +49,20 @@ pub const Shader = struct {
     hlsl: []const u8 = "",
     glsl: []const u8 = "",
     msl: []const u8 = "",
-    /// `glsl` compiled ahead of time for Vulkan, a fragment module made
-    /// through `vk_effect.glsl` (its header has the command), as words:
+    /// The shader for Vulkan, a fragment module as words. ZSL shaders
+    /// (`ui.shader.compile`) fill it at compile time in builds that may
+    /// draw with Vulkan; hand-written GLSL compiles ahead of time through
+    /// `vk_effect.glsl` (its header has the command):
     /// `effect.spirv(@embedFile("tint.spv"))`. Empty draws the effect
     /// there without its shader; other renderers ignore it.
     spirv: []const u32 = &.{},
 };
+
+/// Whether shaders carry SPIR-V: only builds that may draw with Vulkan
+/// (`-Dvulkan=true` on Linux) and tests, so other apps neither make it nor
+/// hold it. Write `.spirv = if (ui.effect.vulkan) effect.spirv(@embedFile(
+/// "x.spv")) else &.{}` for a shader of your own, as the glass plugin does.
+pub const vulkan = builtin.is_test or (builtin.os.tag == .linux and @hasDecl(options, "vulkan") and options.vulkan);
 
 /// A SPIR-V file's bytes (`@embedFile`) as the aligned words
 /// `Shader.spirv` takes (glslangValidator writes them little-endian, as

@@ -52,9 +52,15 @@ Tấm kính là một box có hiệu ứng nền (`ui.Style.effect`; xem [Biến
 2. Nó vẽ kính từ đó, tại chỗ của tấm kính trong thứ tự vẽ.
 3. Các phần tử con của tấm kính vẽ sau, lên trên kính, không bị làm mờ.
 
-GPU vẽ màu của kính bằng `src/glass.metal`, `src/glass.hlsl` và `src/glass.glsl`. Renderer CPU dùng bản sinh đôi của chúng, `pixels.glassColor`. Pixel của chúng khớp nhau trong phạm vi một mức trên 255:
+GPU vẽ màu của kính bằng `src/glass.metal`, `src/glass.hlsl` và `src/glass.glsl`. Vulkan vẽ từ `src/glass.spv`:
 
-- `ui.gpu_testing` so từng renderer GPU với renderer CPU.
+- `zig build vk-shaders` tạo nó từ `src/glass_vk.glsl`, gồm GLSL cùng `vk_effect.glsl` của myzig.
+- Nó cần `glslangValidator` và `spirv-val`. File đã được commit, nên build không cần chúng.
+- App chỉ mang SPIR-V trong bản build Vulkan (`ui.effect.vulkan`).
+
+Renderer CPU dùng bản sinh đôi của chúng, `pixels.glassColor`. Pixel của chúng khớp nhau trong phạm vi một mức trên 255:
+
+- `ui.gpu_testing` so từng renderer GPU với renderer CPU, và test của plugin so các tấm kính vẽ trên Vulkan (trung bình 0,0006, lệch nhất 1 mức).
 - Các test so frame có tấm kính với `pixels.glass` vẽ lên frame không có nó.
 
 Xem [Render](../ui/rendering.md) để biết về bản sinh đôi CPU.

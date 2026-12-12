@@ -100,7 +100,7 @@ Nothing outside tests imports it, so apps do not grow.
 |---|---|---|
 | target `R8G8B8A8_UNORM` | `B8G8R8A8_UNORM` | the CPU's pixels are BGRA, so readback needs no swizzle; also the usual swapchain format for phase 2 |
 | `drawPart(instances, scale, w, h, clear, part)` | `drawPart` also takes the target | as `gl.zig`'s does, so targets live across frames |
-| effects with their own GLSL, compiled at run time | their SPIR-V, compiled ahead of time (`effect.Shader.spirv`); none draws the plain effect | no C, so no glslang in the app; ZSL shaders and the glass plugin have none yet |
+| effects with their own GLSL, compiled at run time | their SPIR-V, made ahead of time (`effect.Shader.spirv`); none draws the plain effect | no C, so no glslang in the app; ZSL makes its own at compile time (below); the glass plugin ships one (`plugins/glass/src/glass.spv`), embedded only where `ui.effect.vulkan` |
 | effect params beside the other constants | a dynamic uniform buffer, set 1 | the 128 bytes of push constants are full |
 | effect passes clipped to the part | not clipped | matches OpenGL and the CPU |
 
@@ -123,6 +123,15 @@ Nothing outside tests imports it, so apps do not grow.
      with the validation layer (`linux/surface_vk_test.zig`).
    - Remaining: the Windows swapchain, and Linux zero-copy presentation
      (dmabuf), with a run-time choice in place of the build option.
+   - **ZSL shaders: done.** `ui.shader.compile` makes SPIR-V at Zig's
+     compile time, with no external tool (`src/ui/shader/spirv*.zig`).
+     The module is `vk_fx_effect.spv` with its `effect_color` replaced by
+     the shader's functions, so the pass around them is glslang's output
+     of `gl_fx.glsl`. Only builds with `-Dvulkan=true` on Linux, and
+     tests, make it: other apps do not grow. Each module is about 26 KB
+     and a quarter of a second of compile time. Checked by `spirv-val`
+     and drawn against the CPU twin on lavapipe
+     (`src/ui/shader/tests_spirv.zig`).
 3. **Compute.** Blurs and effects as compute passes, if they measure
    faster.
 

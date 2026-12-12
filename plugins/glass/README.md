@@ -23,7 +23,8 @@ A pane is a box with a backdrop effect (myzig's `Style.effect`,
 and the CPU) reads what it drew under the pane and around it, blurs it,
 and draws the glass from it in the pane's place in paint order, before the
 pane's children, which draw on the glass unfrosted. The GPUs draw the
-glass's color with `glass.hlsl`, `glass.glsl` and `glass.metal`; the CPU
+glass's color with `glass.hlsl`, `glass.glsl` and `glass.metal` (Vulkan: `glass.spv`,
+made by `zig build vk-shaders`, carried only in Vulkan builds); the CPU
 renderer with its twin, `pixels.glassColor`. Their pixels match within a
 level of 255 (myzig's `gpu_fx_test.zig` compares them, and a pane's frame
 with `pixels.glass` drawn over the frame without it).

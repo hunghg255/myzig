@@ -7,6 +7,7 @@ Một view có thể tô một box bằng shader của riêng nó: một hàm nh
 - HLSL (Direct3D 11);
 - GLSL (OpenGL 3.3, OpenGL ES 3.0 và WebGL 2);
 - Metal;
+- SPIR-V cho Vulkan, trong các bản build có thể vẽ bằng Vulkan;
 - một bản song sinh chạy trên CPU bằng code Zig, vẽ ra đúng các pixel đó (sai khác do làm tròn), dùng ở nơi không có GPU vẽ: CPU renderer và `ui.Tester`.
 
 Vì vậy một shader chạy được trên mọi nền tảng và trong test, và một lỗi trong shader là lỗi compile của app.
@@ -186,8 +187,18 @@ Shader box là một backdrop effect ([Biến đổi và hiệu ứng](transform
 
 - Direct3D, OpenGL, WebGL và Metal compile mã nguồn đã sinh một lần cho mỗi shader, ở lần đầu vẽ nó.
 - CPU renderer chạy bản song sinh, một hàm sinh ra từ cùng chương trình đó lúc compile.
-- Mã nguồn đã sinh nằm trong `shader.effect` (`hlsl`, `glsl`, `msl`). Cách bố trí các uniform nằm trong `shader.uniforms`.
-- Renderer Vulkan thử nghiệm vẽ shader box mà không có shader: ZSL chưa sinh SPIR-V.
+- Mã nguồn đã sinh nằm trong `shader.effect` (`hlsl`, `glsl`, `msl`, `spirv`). Cách bố trí các uniform nằm trong `shader.uniforms`.
+- Renderer Vulkan thử nghiệm không compile gì lúc chạy. ZSL sinh SPIR-V ngay lúc compile, không cần công cụ ngoài.
+- Chỉ những bản build có thể vẽ bằng Vulkan mới sinh nó: `-Dvulkan=true` trên Linux, và test. Ở nơi khác `spirv` rỗng, nên các app khác không phải chờ sinh nó cũng không phải mang nó.
+
+<details>
+<summary>SPIR-V được sinh ra thế nào</summary>
+
+- Module bắt đầu từ SPIR-V của effect thường (`src/ui/vk_spv/vk_fx_effect.spv`). Pass của nó là pass của `gl_fx.glsl`, nên cách lấy mẫu, hình dạng, clip và làm tròn khớp với OpenGL.
+- ZSL thay `effect_color` của module đó bằng các hàm của shader (`src/ui/shader/spirv*.zig`). Các builtin toán học là của GLSL.std.450.
+- Mỗi module làm bản build Vulkan lớn thêm khoảng 26 KB. Nó tốn khoảng một phần tư giây compile.
+
+</details>
 
 Shader box để `time` theo đồng hồ sẽ xin mọi frame, nên app cứ vẽ liên tục khi nó đang hiện. Shader box không dùng đồng hồ thì được vẽ cùng những frame mà phần còn lại của view xin, như mọi box khác.
 
@@ -209,5 +220,6 @@ defer px.deinit(gpa);
 ```
 
 - View của các ví dụ được test theo cách này. `zig build test` chạy test trong `examples/blackhole`, `wind`, `chat-glow`, `effort-slider` và `mayoi`.
-- `src/ui/shader/tests_gpu.zig` vẽ các shader dùng mọi phần của ngôn ngữ bằng Direct3D 11 (trên Windows) và OpenGL (qua EGL, trên Linux). Nó kiểm tra kết quả khớp với bản song sinh CPU, sai khác không quá một hai mức.
+- `src/ui/shader/tests_gpu.zig` vẽ các shader dùng mọi phần của ngôn ngữ bằng Direct3D 11 (trên Windows), OpenGL (qua EGL, trên Linux) và Vulkan. Nó kiểm tra kết quả khớp với bản song sinh CPU, sai khác không quá một hai mức.
+- `src/ui/shader/tests_spirv.zig` kiểm tra từng module SPIR-V bằng `spirv-val`, ở nơi có cài nó.
 - `ui.gpu_testing` cung cấp phép so sánh này cho test của plugin.

@@ -1,6 +1,7 @@
 //! The glass's tests: its effect over pixels (frosting, toning, the lens,
 //! the rim, the plain blur), and panes in a view through `ui.Tester`,
-//! rendered offscreen by the CPU renderer, the effect drawn over them.
+//! rendered offscreen by the CPU renderer, the effect drawn over them, and
+//! the same panes on Vulkan (its SPIR-V) against the CPU renderer.
 const std = @import("std");
 const testing = std.testing;
 const glass = @import("glass");
@@ -150,4 +151,47 @@ test "a pane in a view is drawn by the renderer, as the effect over pixels draws
         for (0..3) |k| worst = @max(worst, if (a[k] > b[k]) a[k] - b[k] else b[k] - a[k]);
     };
     try testing.expect(worst <= 2);
+}
+
+/// Stripes and a bright block under a regular, a clear and a tinted pane,
+/// small and large, rounded and square: the lens, the rim and the tone.
+const Panes = struct {
+    fn build(_: *Panes, c: *ui.Context) void {
+        _ = c.open(.{ .direction = .row, .width = .fill, .height = .fill, .background = .hex(0x203040) }, null);
+        defer c.end();
+        for (0..40) |k| {
+            const colors = [_]ui.Color{ .hex(0xe0401a), .white, .hex(0x1a4ce0), .hex(0x20a050) };
+            _ = c.open(.{ .width = .{ .px = 8 }, .height = .fill, .background = colors[k % 4] }, null);
+            c.end();
+        }
+        const fixed: ui.Style = .{ .absolute = true, .width = .{ .px = 120 }, .height = .{ .px = 60 } };
+        var s = fixed;
+        s.offset = .{ .x = 20, .y = 20 };
+        _ = glass.pane(c, .{ .radius = 24 }, s);
+        c.end();
+        s.offset = .{ .x = 170, .y = 30 };
+        _ = glass.pane(c, .{ .style = .clear, .radius = 8 }, s);
+        c.end();
+        s.offset = .{ .x = 40, .y = 110 };
+        s.height = .{ .px = 70 };
+        _ = glass.pane(c, .{ .tint = .{ .r = 0.9, .g = 0.3, .b = 0.2, .a = 0.6 }, .radius = 35 }, s);
+        c.end();
+        s.offset = .{ .x = 200, .y = 120 };
+        s.width = .{ .px = 90 };
+        s.height = .{ .px = 90 };
+        _ = glass.pane(c, .{ .radius = 0 }, s);
+        c.end();
+    }
+};
+
+fn panesOn(d: ui.gpu_testing.Draw) !void {
+    var p: Panes = .{};
+    try ui.gpu_testing.compareView(d, .init(&p, Panes.build), 320, 240);
+}
+
+test "Vulkan draws panes of glass from the SPIR-V as the CPU renderer does" {
+    // The shader carries its SPIR-V in tests; without it Vulkan would
+    // draw the plain blur, which differs by far more than the bound.
+    try testing.expect(glass.shader.glass.spirv.len > 1000);
+    try ui.gpu_testing.withVk(panesOn);
 }

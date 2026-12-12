@@ -362,8 +362,17 @@ not grow. See [the RFC](../rfc/vulkan.md) for the plan.
     (Windows) and without the readback (Linux) are still to do.
 - Effects and blurred layers work. Effect passes are not clipped to the
   part, as in OpenGL and on the CPU.
-- An effect's shader draws from its SPIR-V, compiled ahead of time
+- An effect's shader draws from its SPIR-V, made ahead of time
   (`effect.Shader.spirv`). Without it, the effect draws plain.
+- `ui.effect.vulkan` says whether shaders carry SPIR-V: Vulkan builds on
+  Linux and tests. An effect of your own gates its words on it, so other
+  apps do not hold them. The glass plugin does (`glass.spv`, rebuilt with
+  `zig build vk-shaders` in `plugins/glass`).
+- ZSL shaders and shader boxes make their SPIR-V at Zig's compile time,
+  in Vulkan builds and tests (`ui/shader/spirv.zig`). No external tool runs.
+- That module is the plain effect's (`vk_fx_effect.spv`) with its
+  `effect_color` replaced by the shader's functions. The pass around them
+  is glslang's output of `gl_fx.glsl`, so it matches OpenGL.
 - Effect params go in a uniform buffer, set 1, because the push
   constants are full.
 
@@ -374,6 +383,7 @@ not grow. See [the RFC](../rfc/vulkan.md) for the plan.
 | `ui/vk_fx.zig`, `vk_fx_setup.zig` | effects and blurred layers |
 | `ui/vk.glsl`, `vk_fx.glsl` | the shaders, sharing source with `gl.glsl` and `gl_fx.glsl` through `VK_BACKEND` |
 | `ui/vk_effect.glsl` | the effect pass that an effect shader's GLSL compiles through |
+| `ui/shader/spirv.zig`, `spirv_fn.zig`, `spirv_expr.zig` | ZSL's SPIR-V: the plain effect's module read, and the shader's functions emitted into it |
 | `ui/vk_spv/*.spv`, `vk_shaders.zig` | the SPIR-V, committed and embedded |
 | `ui/testdata/tint*` | the test effect's GLSL and its SPIR-V |
 
@@ -396,8 +406,6 @@ included. The tests ran with it and reported 0 errors.
 
 Limitations:
 
-- ZSL shaders and the glass plugin have no SPIR-V yet, so they draw
-  plain.
 - Not run on Windows or on a real GPU yet.
 - No swapchain: windows do not draw with it.
 
@@ -423,11 +431,13 @@ two of blending's rounding:
 | `ui/vk_test.zig` | Vulkan offscreen against the CPU on lavapipe, effects and parts included; skipped without a driver |
 | `ui/gpu_fx_test.zig` | every GPU renderer against the CPU on the general path: random transforms of every kind, gradients, backdrop effects plain and with a shader, blurred layers, in widget frames and random frames |
 | `ui/shader/tests_gpu.zig` | shaders of `ui.shader` on each GPU against their CPU twin |
+| `ui/shader/tests_spirv.zig` | ZSL's SPIR-V checked by `spirv-val`, and each test shader on Vulkan against its CPU twin |
 | `ui/damage_test.zig` | frames drawn in part against them drawn whole, byte for byte: the CPU, Direct3D 11 (a texture, and a hidden window's swap chain), OpenGL 3.3 and ES 3.0 |
 
 `ui.gpu_testing` exports `gpu_fx_test.zig`, so plugins hold their own
 effects to the same standard. The glass plugin's shader has a CPU twin
-that must draw the same pixels.
+that must draw the same pixels, and its tests draw panes on Vulkan and
+compare them with the CPU renderer (mean 0.0006, worst 1 level).
 
 Shaders apps write follow the same rule: `ui.shader`, files like
 `examples/*/*.zsl`. A small language in Zig's syntax

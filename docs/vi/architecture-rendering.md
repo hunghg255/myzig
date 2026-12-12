@@ -233,6 +233,8 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 - Chỉ Linux và Windows. Vulkan được nạp lúc chạy, không dùng C (`vk_api.zig`). macOS, web và máy không có driver trả về `error.Unsupported`.
 - Target là `B8G8R8A8_UNORM`, hàng từ trên xuống, không lật y.
 - Hiệu ứng và layer bị blur chạy được. Các pass hiệu ứng không bị clip theo part, giống OpenGL và CPU.
+- Shader của hiệu ứng vẽ từ SPIR-V biên dịch trước (`effect.Shader.spirv`). Không có nó, hiệu ứng được vẽ như hiệu ứng thường.
+- Tham số hiệu ứng nằm trong một uniform buffer, set 1, vì push constant đã đầy.
 
 | File | Chứa |
 |---|---|
@@ -240,9 +242,11 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 | `ui/vk.zig`, `vk_setup.zig`, `vk_mem.zig` | renderer, device và pipeline của nó, buffer và image |
 | `ui/vk_fx.zig`, `vk_fx_setup.zig` | hiệu ứng và layer bị blur |
 | `ui/vk.glsl`, `vk_fx.glsl` | các shader, dùng chung mã nguồn với `gl.glsl` và `gl_fx.glsl` qua `VK_BACKEND` |
+| `ui/vk_effect.glsl` | pass hiệu ứng mà GLSL của shader hiệu ứng được biên dịch qua |
 | `ui/vk_spv/*.spv`, `vk_shaders.zig` | SPIR-V, được commit và nhúng vào |
+| `ui/testdata/tint*` | GLSL của hiệu ứng dùng trong test và SPIR-V của nó |
 
-Để đổi shader, sửa GLSL rồi chạy `zig build vk-shaders`. Lệnh cần `glslangValidator` và `spirv-val` trong `PATH`. Build thường không cần, vì nó nhúng SPIR-V đã commit.
+Để đổi shader, sửa GLSL rồi chạy `zig build vk-shaders`. Lệnh này cũng build lại SPIR-V của hiệu ứng dùng trong test. Lệnh cần `glslangValidator` và `spirv-val` trong `PATH`. Build thường không cần, vì nó nhúng SPIR-V đã commit.
 
 `ui/vk_test.zig` so renderer với CPU, như `gl_test.zig`. Test chạy trên lavapipe, driver Vulkan chạy bằng CPU của Mesa, và bỏ qua nếu không có driver.
 
@@ -255,7 +259,7 @@ Dòng thứ hai bật validation layer của Khronos, gồm cả sync validation
 
 Hạn chế:
 
-- Hiệu ứng có GLSL riêng được vẽ như hiệu ứng thường, và tham số hiệu ứng bằng 0. Uniform buffer và SPIR-V biên dịch trước còn phải làm.
+- Shader ZSL và plugin glass chưa có SPIR-V, nên được vẽ như hiệu ứng thường.
 - Chưa chạy trên Windows hay GPU thật.
 - Chưa có swapchain: cửa sổ chưa vẽ bằng nó.
 

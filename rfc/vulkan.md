@@ -86,7 +86,9 @@ Nothing outside tests imports it, so apps do not grow.
 - The shaders share source with `gl.glsl` and `gl_fx.glsl` through
   `VK_BACKEND`. SPIR-V is committed in `src/ui/vk_spv/`; `zig build
   vk-shaders` makes it again and needs `glslangValidator` and `spirv-val`.
-- Effects and blurred layers work (`vk_fx.zig`).
+- Effects and blurred layers work (`vk_fx.zig`). An effect's shader
+  draws from SPIR-V compiled ahead of time (`effect.Shader.spirv`, made
+  through `vk_effect.glsl`); effect params are a uniform buffer, set 1.
 - Tests compare with the CPU on lavapipe and skip without a driver. They
   ran under the Khronos validation layer, sync validation included, with
   0 errors.
@@ -98,7 +100,8 @@ Nothing outside tests imports it, so apps do not grow.
 |---|---|---|
 | target `R8G8B8A8_UNORM` | `B8G8R8A8_UNORM` | the CPU's pixels are BGRA, so readback needs no swizzle; also the usual swapchain format for phase 2 |
 | `drawPart(instances, scale, w, h, clear, part)` | `drawPart` also takes the target | as `gl.zig`'s does, so targets live across frames |
-| effects with their own GLSL | drawn as the plain effect, with effect params zero | todo: a uniform buffer and ahead-of-time SPIR-V |
+| effects with their own GLSL, compiled at run time | their SPIR-V, compiled ahead of time (`effect.Shader.spirv`); none draws the plain effect | no C, so no glslang in the app; ZSL shaders and the glass plugin have none yet |
+| effect params beside the other constants | a dynamic uniform buffer, set 1 | the 128 bytes of push constants are full |
 | effect passes clipped to the part | not clipped | matches OpenGL and the CPU |
 
 ## Phases

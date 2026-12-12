@@ -12,8 +12,8 @@
 //   vk_fx_effect.spv  -DEFFECT_PLAIN      `plain`: an effect without a
 //                     shader, gl_fx.zig's `plain_color` and `effect_main`
 //
-// An effect's own GLSL (`effect.Shader.glsl`) needs a compiler at run
-// time: Vulkan draws such an effect as the plain one.
+// An effect with a shader of its own compiles through vk_effect.glsl
+// instead, ahead of time (`effect.Shader.spirv`).
 //
 // Interface:
 //
@@ -35,7 +35,10 @@
 //     offset 112: target  the target's size in pixels (z unused)
 //
 //   Descriptor set 0 (its own pipeline layout, apart from vk.glsl's):
-//     binding 0 src  combined image sampler, nearest, the pass's source
+//     binding 0 src     combined image sampler, nearest, the pass's source
+//   Descriptor set 1 (the effect passes only):
+//     binding 0 params  uniform buffer, dynamic offset, the effect's
+//                       params, `vec4 params[4]` (64 bytes)
 //
 //   Every texture and the frame hold their rows from the top, and the
 //   viewport is (0, 0, target w, target h) with no flip, so no pass
@@ -45,24 +48,12 @@
 
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#define VK_BACKEND 1
 #ifdef EFFECT_PLAIN
-#define EFFECT 1
-#endif
-#include "gl_fx.glsl"
-#ifdef EFFECT_PLAIN
-#ifndef VERTEX
-// gl_fx.zig's `plain_color` and `effect_main`, as they are there.
+#include "vk_effect.glsl"
 
+// gl_fx.zig's `plain_color`, as it is there.
 vec3 effect_color(EffectIn i) { return backdrop_at(i, i.p); }
-
-void main() {
-    EffectIn i = effect_in();
-    float cov = effect_cover(i);
-    if (cov <= 0.0) discard;
-    // Rounded as the CPU rounds where the shape covers the pixel whole.
-    vec3 c = floor(clamp(effect_color(i), 0.0, 1.0) * 255.0 + 0.5) / 255.0;
-    out_color = vec4(c * cov, cov);
-}
-#endif
+#else
+#define VK_BACKEND 1
+#include "gl_fx.glsl"
 #endif

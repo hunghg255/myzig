@@ -6,7 +6,9 @@
 //! along rows and columns), and draws the box from it, with the effect's
 //! shader or as it is, before drawing on. The CPU renderer runs the
 //! shader's CPU twin (`Shader.cpu`); the GPUs run its HLSL, GLSL or Metal
-//! source, which they compile once.
+//! source, which they compile once. Vulkan has no compiler at run time: it
+//! runs the GLSL compiled ahead of time (`Shader.spirv`, made through
+//! `vk_effect.glsl`), or draws the effect without its shader.
 //!
 //!     const frost: ui.Effect = .{ .blur = 12 };
 //!     _ = c.open(.{ .effect = &frost, .radius = 16, .padding = .all(12) }, null);
@@ -44,7 +46,23 @@ pub const Shader = struct {
     hlsl: []const u8 = "",
     glsl: []const u8 = "",
     msl: []const u8 = "",
+    /// `glsl` compiled ahead of time for Vulkan, a fragment module made
+    /// through `vk_effect.glsl` (its header has the command), as words:
+    /// `effect.spirv(@embedFile("tint.spv"))`. Empty draws the effect
+    /// there without its shader; other renderers ignore it.
+    spirv: []const u32 = &.{},
 };
+
+/// A SPIR-V file's bytes (`@embedFile`) as the aligned words
+/// `Shader.spirv` takes (glslangValidator writes them little-endian, as
+/// the CPUs Vulkan runs on are).
+pub fn spirv(comptime bytes: []const u8) []const u32 {
+    if (bytes.len % 4 != 0) @compileError("SPIR-V is whole 4-byte words");
+    const Bytes = struct {
+        const data align(4) = bytes[0..bytes.len].*;
+    };
+    return @as([*]const u32, @ptrCast(&Bytes.data))[0 .. bytes.len / 4];
+}
 
 /// What a shader's CPU twin gets for a pixel.
 pub const Input = struct {
@@ -125,6 +143,11 @@ pub fn endLayer(p: anytype, sigma: f32, rect4: [4]f32, clip4: [4]f32) void {
         .kind = gpu.Kind.layer_end,
         .clip = clip4,
     }) catch {};
+}
+
+test "SPIR-V bytes become its words" {
+    const w = spirv(&.{ 0x03, 0x02, 0x23, 0x07, 1, 0, 0, 0 });
+    try std.testing.expectEqualSlices(u32, &.{ 0x07230203, 1 }, w);
 }
 
 test "an effect's shader rides in its rows" {

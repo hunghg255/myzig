@@ -1,9 +1,10 @@
 //! What the Vulkan renderer's effect passes (`vk_fx.zig`) draw with: the
 //! pipelines of `vk_fx.glsl` (one vertex shader and five fragment ones,
-//! `gl_fx.zig`'s programs) with their layout, the render pass into the
-//! passes' textures, and the textures, each with its framebuffer and the
-//! descriptor set that reads it, kept from frame to frame by their size
-//! (`Pool`, as `gl_fx.zig`'s and `d3d11_fx.zig`'s).
+//! `gl_fx.zig`'s programs) and of effect shaders (`vk_effect.glsl`) with
+//! their layout, the render pass into the passes' textures, the textures,
+//! each with its framebuffer and the descriptor set that reads it, kept
+//! from frame to frame by their size (`Pool`, as `gl_fx.zig`'s and
+//! `d3d11_fx.zig`'s), and the effects' params (`Params`).
 const std = @import("std");
 const vk = @import("vk_api.zig");
 const mem = @import("vk_mem.zig");
@@ -35,8 +36,13 @@ comptime {
 
 /// The passes' pipelines, their layout, and the render pass into textures.
 pub const Kit = struct {
+    /// Set 0: the pass's source.
     set_layout: t.DescriptorSetLayout = .null_handle,
+    /// Set 1, read by the effect passes: the effect's params.
+    params_layout: t.DescriptorSetLayout = .null_handle,
     layout: t.PipelineLayout = .null_handle,
+    /// Kept for the pipelines of effect shaders, made when first drawn.
+    vs: t.ShaderModule = .null_handle,
     /// Into a pass's texture, which the pass draws whole: what it held is
     /// not loaded. Compatible with the frame's render passes (one format,
     /// the same dependencies), so the pipelines draw into both; barriers
@@ -58,17 +64,21 @@ pub const Kit = struct {
         const binding: s.DescriptorSetLayoutBinding = .{ .binding = 0, .descriptor_type = .combined_image_sampler, .stage_flags = F.fragment };
         const set_info: s.DescriptorSetLayoutCreateInfo = .{ .binding_count = 1, .bindings = @ptrCast(&binding) };
         try vk.check(d.vkCreateDescriptorSetLayout(device, &set_info, null, &k.set_layout));
+        const params: s.DescriptorSetLayoutBinding = .{ .binding = 0, .descriptor_type = .uniform_buffer_dynamic, .stage_flags = F.fragment };
+        const params_info: s.DescriptorSetLayoutCreateInfo = .{ .binding_count = 1, .bindings = @ptrCast(&params) };
+        try vk.check(d.vkCreateDescriptorSetLayout(device, &params_info, null, &k.params_layout));
+        const sets = [2]t.DescriptorSetLayout{ k.set_layout, k.params_layout };
         const push: s.PushConstantRange = .{ .stage_flags = F.vertex | F.fragment, .offset = 0, .size = @sizeOf(Constants) };
         const layout_info: s.PipelineLayoutCreateInfo = .{
-            .set_layout_count = 1,
-            .set_layouts = @ptrCast(&k.set_layout),
+            .set_layout_count = sets.len,
+            .set_layouts = &sets,
             .push_constant_range_count = 1,
             .push_constant_ranges = @ptrCast(&push),
         };
         try vk.check(d.vkCreatePipelineLayout(device, &layout_info, null, &k.layout));
         k.tex_pass = try setup.renderPass(d, device, .dont_care);
-        const vs = try module(d, device, shaders.fx_vert);
-        defer d.vkDestroyShaderModule(device, vs, null);
+        k.vs = try module(d, device, shaders.fx_vert);
+        const vs = k.vs;
         k.down = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_down, false);
         k.blur = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_blur, false);
         k.layer = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_layer, true);
@@ -82,10 +92,91 @@ pub const Kit = struct {
         inline for (.{ "down", "blur", "layer", "clear", "plain" }) |f| {
             if (@field(k, f) != .null_handle) d.vkDestroyPipeline(c.device, @field(k, f), null);
         }
+        if (k.vs != .null_handle) d.vkDestroyShaderModule(c.device, k.vs, null);
         if (k.tex_pass != .null_handle) d.vkDestroyRenderPass(c.device, k.tex_pass, null);
         if (k.layout != .null_handle) d.vkDestroyPipelineLayout(c.device, k.layout, null);
         if (k.set_layout != .null_handle) d.vkDestroyDescriptorSetLayout(c.device, k.set_layout, null);
+        if (k.params_layout != .null_handle) d.vkDestroyDescriptorSetLayout(c.device, k.params_layout, null);
         k.* = .{};
+    }
+
+    /// The pipeline of an effect shader's SPIR-V (`effect.Shader.spirv`).
+    pub fn effectPipeline(k: *const Kit, c: *const mem.Ctx, spirv: []const u32) !t.Pipeline {
+        return pipeline(&c.d, c.device, k.layout, k.tex_pass, k.vs, spirv, true);
+    }
+};
+
+/// An effect's params as a pass binds them: set 1 at a dynamic offset.
+pub const Bound = struct { set: t.DescriptorSet, offset: u32 };
+
+/// The effects' params for set 1 (`vec4 params[4]`, 64 bytes an effect),
+/// in slots of a host buffer `slot` bytes apart (Vulkan's largest
+/// `minUniformBufferOffsetAlignment`), each effect pass at its slot's
+/// dynamic offset. A frame takes slots from the first; when they run out,
+/// a buffer twice as large takes over and the full one is freed once the
+/// frame has run (`reset`, after its submission was waited on).
+pub const Params = struct {
+    now: Block = .{},
+    used: u32 = 0,
+    full: std.ArrayList(Block) = .empty,
+    pub const slot = 256;
+
+    const Block = struct {
+        buf: mem.Buffer = .{},
+        pool: t.DescriptorPool = .null_handle,
+        set: t.DescriptorSet = .null_handle,
+        slots: u32 = 0,
+
+        fn init(c: *const mem.Ctx, k: *const Kit, slots: u32) !Block {
+            const d = &c.d;
+            var b: Block = .{ .slots = slots };
+            errdefer b.deinit(c);
+            b.buf = try mem.Buffer.init(c, @as(usize, slots) * slot, t.BufferUsageFlags.uniform_buffer, false);
+            const size: s.DescriptorPoolSize = .{ .descriptor_type = .uniform_buffer_dynamic, .descriptor_count = 1 };
+            const pool_info: s.DescriptorPoolCreateInfo = .{ .max_sets = 1, .pool_size_count = 1, .pool_sizes = @ptrCast(&size) };
+            try vk.check(d.vkCreateDescriptorPool(c.device, &pool_info, null, &b.pool));
+            const set_info: s.DescriptorSetAllocateInfo = .{ .descriptor_pool = b.pool, .descriptor_set_count = 1, .set_layouts = @ptrCast(&k.params_layout) };
+            try vk.check(d.vkAllocateDescriptorSets(c.device, &set_info, @ptrCast(&b.set)));
+            const info: s.DescriptorBufferInfo = .{ .buffer = b.buf.buffer, .offset = 0, .range = 64 };
+            const write: s.WriteDescriptorSet = .{ .dst_set = b.set, .dst_binding = 0, .descriptor_type = .uniform_buffer_dynamic, .buffer_info = @ptrCast(&info) };
+            d.vkUpdateDescriptorSets(c.device, 1, @ptrCast(&write), 0, null);
+            return b;
+        }
+
+        fn deinit(b: *Block, c: *const mem.Ctx) void {
+            if (b.pool != .null_handle) c.d.vkDestroyDescriptorPool(c.device, b.pool, null);
+            b.buf.deinit(c);
+            b.* = .{};
+        }
+    };
+
+    /// Writes `values` into the next slot: the set to bind and its offset.
+    pub fn put(ps: *Params, c: *const mem.Ctx, k: *const Kit, values: *const [4][4]f32) !Bound {
+        if (ps.used == ps.now.slots) {
+            var next = try Block.init(c, k, @max(16, ps.now.slots * 2));
+            errdefer next.deinit(c);
+            if (ps.now.slots > 0) try ps.full.append(gpa, ps.now);
+            ps.now = next;
+            ps.used = 0;
+        }
+        const offset = ps.used * slot;
+        @memcpy(ps.now.buf.map[offset..][0..64], std.mem.asBytes(values));
+        ps.used += 1;
+        return .{ .set = ps.now.set, .offset = offset };
+    }
+
+    /// A frame has run: its slots are free, and the buffers it filled go.
+    pub fn reset(ps: *Params, c: *const mem.Ctx) void {
+        for (ps.full.items) |*b| b.deinit(c);
+        ps.full.clearRetainingCapacity();
+        ps.used = 0;
+    }
+
+    pub fn deinit(ps: *Params, c: *const mem.Ctx) void {
+        ps.reset(c);
+        ps.full.deinit(gpa);
+        ps.now.deinit(c);
+        ps.* = .{};
     }
 };
 

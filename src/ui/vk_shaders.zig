@@ -17,7 +17,8 @@ pub const frag = words("vk_spv/vk_frag.spv");
 
 /// `gl_fx.glsl`'s passes: one vertex shader, and a fragment shader each
 /// for downsampling, blurring, copying a layer, clearing, and an effect
-/// without a shader of its own.
+/// without a shader of its own (one with a shader brings its SPIR-V,
+/// `effect.Shader.spirv`).
 pub const fx_vert = words("vk_spv/vk_fx_vert.spv");
 pub const fx_down = words("vk_spv/vk_fx_down.spv");
 pub const fx_blur = words("vk_spv/vk_fx_blur.spv");
@@ -42,9 +43,13 @@ test "the committed files are whole words" {
     }
 }
 
-test "the plain effect's entry in vk_fx.glsl is gl_fx.zig's" {
+test "the effect pass's entry in vk_effect.glsl and the plain effect are gl_fx.zig's" {
     const fx = @import("gl_fx.zig");
-    const src = @embedFile("vk_fx.glsl");
-    try std.testing.expect(std.mem.indexOf(u8, src, fx.effect_main) != null);
-    try std.testing.expect(std.mem.indexOf(u8, src, fx.plain_color) != null);
+    try std.testing.expect(std.mem.indexOf(u8, @embedFile("vk_effect.glsl"), fx.effect_main) != null);
+    try std.testing.expect(std.mem.indexOf(u8, @embedFile("vk_fx.glsl"), fx.plain_color) != null);
+}
+
+test "the test effect's SPIR-V is a module" {
+    const m = @import("effect.zig").spirv(@embedFile("testdata/tint.spv"));
+    try std.testing.expectEqual(@as(u32, 0x07230203), m[0]);
 }

@@ -221,6 +221,8 @@ A shader box is a backdrop effect ([Transforms and effects](transforms.md)):
   program at compile time.
 - The generated sources are in `shader.effect` (`hlsl`, `glsl`, `msl`).
   The uniforms' layout is in `shader.uniforms`.
+- The experimental Vulkan renderer draws a shader box without its
+  shader: ZSL makes no SPIR-V yet.
 
 A shader box whose `time` is left to the clock asks for every frame, so
 it keeps the app drawing while it is shown. One without it is drawn with

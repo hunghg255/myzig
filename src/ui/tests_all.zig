@@ -46,6 +46,7 @@ test {
     _ = @import("d3d11_test.zig");
     _ = @import("gl_test.zig");
     _ = @import("vk_api_test.zig");
+    _ = @import("vk_test.zig");
     _ = @import("vk_shaders.zig");
     _ = @import("gl_gtk_test.zig");
     _ = @import("rope.zig");

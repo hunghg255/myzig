@@ -1,0 +1,216 @@
+//! The Vulkan renderer's memory (`vk.zig`): buffers and images with the
+//! memory bound to them, image barriers, uploads through a staging buffer
+//! and one-shot command buffers. Host buffers are host-visible and coherent
+//! (Vulkan promises such a type), mapped while they live, so nothing is
+//! flushed by hand.
+const std = @import("std");
+const vk = @import("vk_api.zig");
+
+const t = vk.types;
+const s = vk.structs;
+const p = vk.pipeline;
+
+/// The device and what the helpers here need of it.
+pub const Ctx = struct {
+    d: vk.DeviceFns,
+    device: t.Device,
+    queue: t.Queue,
+    mem: s.PhysicalDeviceMemoryProperties,
+    /// One command buffer and its fence, reused by every submission: the
+    /// renderer waits for each before recording the next.
+    cb: t.CommandBuffer = .null_handle,
+    fence: t.Fence = .null_handle,
+
+    /// Resets and begins the command buffer.
+    pub fn begin(c: *const Ctx) !void {
+        try vk.check(c.d.vkResetCommandBuffer(c.cb, 0));
+        const info: s.CommandBufferBeginInfo = .{ .flags = t.CommandBufferUsageFlags.one_time_submit };
+        try vk.check(c.d.vkBeginCommandBuffer(c.cb, &info));
+    }
+
+    /// Ends the command buffer, submits it and waits until it has run.
+    pub fn finish(c: *const Ctx) !void {
+        try vk.check(c.d.vkEndCommandBuffer(c.cb));
+        try vk.check(c.d.vkResetFences(c.device, 1, @ptrCast(&c.fence)));
+        const submit: s.SubmitInfo = .{ .command_buffer_count = 1, .command_buffers = @ptrCast(&c.cb) };
+        try vk.check(c.d.vkQueueSubmit(c.queue, 1, @ptrCast(&submit), c.fence));
+        try vk.check(c.d.vkWaitForFences(c.device, 1, @ptrCast(&c.fence), 1, std.math.maxInt(u64)));
+    }
+};
+
+/// The first memory type among `bits` with all of `want`.
+pub fn memoryType(mem: *const s.PhysicalDeviceMemoryProperties, bits: u32, want: t.Flags) ?u32 {
+    for (0..mem.memory_type_count) |i| {
+        const ok = bits & (@as(u32, 1) << @intCast(i)) != 0;
+        if (ok and mem.memory_types[i].property_flags & want == want) return @intCast(i);
+    }
+    return null;
+}
+
+fn allocate(c: *const Ctx, req: t.MemoryRequirements, wants: []const t.Flags) !t.DeviceMemory {
+    const index = for (wants) |w| {
+        if (memoryType(&c.mem, req.memory_type_bits, w)) |i| break i;
+    } else return error.NoMemoryType;
+    const info: s.MemoryAllocateInfo = .{ .allocation_size = req.size, .memory_type_index = index };
+    var m: t.DeviceMemory = .null_handle;
+    try vk.check(c.d.vkAllocateMemory(c.device, &info, null, &m));
+    return m;
+}
+
+const host = t.MemoryPropertyFlags.host_visible | t.MemoryPropertyFlags.host_coherent;
+
+/// A buffer in host memory, mapped: instances, rows and uploads on their
+/// way to the GPU, pixels on their way back.
+pub const Buffer = struct {
+    buffer: t.Buffer = .null_handle,
+    memory: t.DeviceMemory = .null_handle,
+    size: usize = 0,
+    map: [*]u8 = undefined,
+
+    /// `size` bytes for `usage`; `cached` prefers memory the CPU reads fast.
+    pub fn init(c: *const Ctx, size: usize, usage: t.Flags, cached: bool) !Buffer {
+        var b: Buffer = .{ .size = size };
+        errdefer b.deinit(c);
+        const info: s.BufferCreateInfo = .{ .size = size, .usage = usage };
+        try vk.check(c.d.vkCreateBuffer(c.device, &info, null, &b.buffer));
+        var req: t.MemoryRequirements = undefined;
+        c.d.vkGetBufferMemoryRequirements(c.device, b.buffer, &req);
+        const wants: []const t.Flags = if (cached) &.{ host | t.MemoryPropertyFlags.host_cached, host } else &.{host};
+        b.memory = try allocate(c, req, wants);
+        try vk.check(c.d.vkBindBufferMemory(c.device, b.buffer, b.memory, 0));
+        var ptr: ?*anyopaque = null;
+        try vk.check(c.d.vkMapMemory(c.device, b.memory, 0, t.whole_size, 0, &ptr));
+        b.map = @ptrCast(ptr orelse return error.MemoryMapFailed);
+        return b;
+    }
+
+    pub fn deinit(b: *Buffer, c: *const Ctx) void {
+        if (b.buffer != .null_handle) c.d.vkDestroyBuffer(c.device, b.buffer, null);
+        if (b.memory != .null_handle) c.d.vkFreeMemory(c.device, b.memory, null);
+        b.* = .{};
+    }
+
+    /// At least `size` bytes, made anew (larger, by half again) when it is
+    /// smaller: nothing may be using it.
+    pub fn reserve(b: *Buffer, c: *const Ctx, size: usize, usage: t.Flags, cached: bool, least: usize) !void {
+        if (b.buffer != .null_handle and b.size >= size) return;
+        const want = @max(size * 3 / 2, least);
+        b.deinit(c);
+        b.* = try Buffer.init(c, want, usage, cached);
+    }
+};
+
+/// A 2D image in device memory with a view of its color.
+pub const Image = struct {
+    image: t.Image = .null_handle,
+    memory: t.DeviceMemory = .null_handle,
+    view: t.ImageView = .null_handle,
+    w: u32 = 0,
+    h: u32 = 0,
+
+    pub fn init(c: *const Ctx, w: u32, h: u32, format: t.Format, usage: t.Flags) !Image {
+        var im: Image = .{ .w = w, .h = h };
+        errdefer im.deinit(c);
+        const info: s.ImageCreateInfo = .{ .format = format, .extent = .{ .width = w, .height = h, .depth = 1 }, .usage = usage };
+        try vk.check(c.d.vkCreateImage(c.device, &info, null, &im.image));
+        var req: t.MemoryRequirements = undefined;
+        c.d.vkGetImageMemoryRequirements(c.device, im.image, &req);
+        im.memory = try allocate(c, req, &.{ t.MemoryPropertyFlags.device_local, 0 });
+        try vk.check(c.d.vkBindImageMemory(c.device, im.image, im.memory, 0));
+        const view: s.ImageViewCreateInfo = .{ .image = im.image, .format = format, .subresource_range = color_range };
+        try vk.check(c.d.vkCreateImageView(c.device, &view, null, &im.view));
+        return im;
+    }
+
+    pub fn deinit(im: *Image, c: *const Ctx) void {
+        if (im.view != .null_handle) c.d.vkDestroyImageView(c.device, im.view, null);
+        if (im.image != .null_handle) c.d.vkDestroyImage(c.device, im.image, null);
+        if (im.memory != .null_handle) c.d.vkFreeMemory(c.device, im.memory, null);
+        im.* = .{};
+    }
+};
+
+pub const color_range: t.ImageSubresourceRange = .{ .aspect_mask = t.ImageAspectFlags.color, .base_mip_level = 0, .level_count = 1, .base_array_layer = 0, .layer_count = 1 };
+const color_layers: t.ImageSubresourceLayers = .{ .aspect_mask = t.ImageAspectFlags.color, .mip_level = 0, .base_array_layer = 0, .layer_count = 1 };
+
+/// A layout and what reads or writes the image in it: one end of a barrier.
+pub const Use = struct {
+    layout: t.ImageLayout,
+    access: t.Flags,
+    stages: t.Flags,
+
+    const S = t.PipelineStageFlags;
+    const A = t.AccessFlags;
+    pub const none: Use = .{ .layout = .undefined, .access = 0, .stages = S.top_of_pipe };
+    pub const copy_to: Use = .{ .layout = .transfer_dst_optimal, .access = A.transfer_write, .stages = S.transfer };
+    pub const copy_from: Use = .{ .layout = .transfer_src_optimal, .access = A.transfer_read, .stages = S.transfer };
+    /// Sampled by both stages (`rows` is read by the vertex shader too).
+    pub const sampled: Use = .{ .layout = .shader_read_only_optimal, .access = A.shader_read, .stages = S.vertex_shader | S.fragment_shader };
+    pub const target: Use = .{ .layout = .color_attachment_optimal, .access = A.color_attachment_read | A.color_attachment_write, .stages = S.color_attachment_output };
+};
+
+/// Records a barrier moving `image` from one use to another.
+pub fn barrier(c: *const Ctx, image: t.Image, from: Use, to: Use) void {
+    const b: p.ImageMemoryBarrier = .{
+        .src_access_mask = from.access,
+        .dst_access_mask = to.access,
+        .old_layout = from.layout,
+        .new_layout = to.layout,
+        .image = image,
+        .subresource_range = color_range,
+    };
+    c.d.vkCmdPipelineBarrier(c.cb, from.stages, to.stages, 0, 0, null, 0, null, 1, @ptrCast(&b));
+}
+
+/// Records a copy of `w` × `h` texels, tightly packed at `offset` in
+/// `from`, to (`x`, `y`) of `to` (in `transfer_dst_optimal`).
+pub fn copyToImage(c: *const Ctx, from: t.Buffer, offset: usize, to: t.Image, x: u32, y: u32, w: u32, h: u32) void {
+    const region: t.BufferImageCopy = .{
+        .buffer_offset = offset,
+        .buffer_row_length = 0,
+        .buffer_image_height = 0,
+        .image_subresource = color_layers,
+        .image_offset = .{ .x = @intCast(x), .y = @intCast(y), .z = 0 },
+        .image_extent = .{ .width = w, .height = h, .depth = 1 },
+    };
+    c.d.vkCmdCopyBufferToImage(c.cb, from, to, .transfer_dst_optimal, 1, @ptrCast(&region));
+}
+
+/// Records a copy of all of `from` (in `transfer_src_optimal`) into `to`,
+/// rows from the top, tightly packed.
+pub fn copyFromImage(c: *const Ctx, from: Image, to: t.Buffer) void {
+    const region: t.BufferImageCopy = .{
+        .buffer_offset = 0,
+        .buffer_row_length = 0,
+        .buffer_image_height = 0,
+        .image_subresource = color_layers,
+        .image_offset = .{ .x = 0, .y = 0, .z = 0 },
+        .image_extent = .{ .width = from.w, .height = from.h, .depth = 1 },
+    };
+    c.d.vkCmdCopyImageToBuffer(c.cb, from.image, .transfer_src_optimal, to, 1, @ptrCast(&region));
+}
+
+/// Uploads rows [y0, y1) of `bytes` (`texel` bytes a texel, `im.w` texels a
+/// row) into `im`, sampled before and after (`fresh`: its contents are
+/// undefined before, and all of it is written), through `staging`, and
+/// waits until it is done.
+pub fn upload(c: *const Ctx, staging: *Buffer, im: Image, bytes: []const u8, texel: usize, y0: u32, y1: u32, fresh: bool) !void {
+    if (y1 <= y0) return;
+    const row = @as(usize, im.w) * texel;
+    const part = bytes[@as(usize, y0) * row .. @as(usize, y1) * row];
+    try staging.reserve(c, part.len, t.BufferUsageFlags.transfer_src, false, 64 * 1024);
+    @memcpy(staging.map[0..part.len], part);
+    try c.begin();
+    barrier(c, im.image, if (fresh) Use.none else Use.sampled, Use.copy_to);
+    copyToImage(c, staging.buffer, 0, im.image, 0, y0, im.w, y1 - y0);
+    barrier(c, im.image, Use.copy_to, Use.sampled);
+    try c.finish();
+}
+
+/// Clears `im` to zeros and leaves it in `to`'s layout, recorded.
+pub fn clearImage(c: *const Ctx, im: Image, to: Use) void {
+    barrier(c, im.image, Use.none, Use.copy_to);
+    const zero: t.ClearColorValue = .{ .float32 = .{ 0, 0, 0, 0 } };
+    c.d.vkCmdClearColorImage(c.cb, im.image, .transfer_dst_optimal, &zero, 1, @ptrCast(&color_range));
+    barrier(c, im.image, Use.copy_to, to);
+}

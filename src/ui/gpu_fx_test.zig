@@ -72,6 +72,9 @@ const tint_shader: effect.Shader = .{
 
 const Scene = struct {
     turn: f32 = 17,
+    /// False leaves out the effects and the blurred layer: the scene for a
+    /// renderer without them yet (Vulkan until task D of `rfc/vulkan.md`).
+    fx: bool = true,
     frost: effect.Effect = .{ .blur = 6 },
     tinted: effect.Effect = .{ .blur = 3, .shader = &tint_shader, .params = .{ .{ 0.8, 0.9, 1.1, 0.05 }, @splat(0), @splat(0), @splat(0) } },
     fn view(s: *Scene, c: *ui.Context) void {
@@ -95,7 +98,7 @@ const Scene = struct {
             c.end();
             _ = c.open(.{ .width = .{ .px = 40 }, .height = .{ .px = 40 }, .gradient = &.{ .kind = .conic, .stops = &stops, .start = 30, .oklab = true }, .transform = .rotation(-20) }, null);
             c.end();
-            _ = c.open(.{ .width = .{ .px = 50 }, .height = .{ .px = 30 }, .background = blue, .radius = 6, .blur = 2.5 }, null);
+            _ = c.open(.{ .width = .{ .px = 50 }, .height = .{ .px = 30 }, .background = blue, .radius = 6, .blur = if (s.fx) 2.5 else 0 }, null);
             ui.text(c, "blur", .{ .size = 11, .color = .white });
             c.end();
         }
@@ -107,6 +110,7 @@ const Scene = struct {
                 _ = c.open(.{ .width = .{ .px = 5 }, .height = .fill, .background = if (k % 3 == 0) red else if (k % 3 == 1) types.Color.white else blue }, null);
                 c.end();
             }
+            if (!s.fx) return;
             _ = c.open(.{ .absolute = true, .offset = .{ .x = 10, .y = 10 }, .width = .{ .px = 80 }, .height = .{ .px = 50 }, .radius = 14, .effect = &s.frost, .padding = .all(8) }, null);
             ui.text(c, "frost", .{ .size = 12 });
             c.end();
@@ -119,6 +123,12 @@ const Scene = struct {
 /// The widgets scene on `d` and on the CPU.
 pub fn widgets(d: Draw) !void {
     var s: Scene = .{};
+    try compareView(d, .init(&s, Scene.view), 320, 260);
+}
+
+/// The widgets scene without its effects and blurred layer.
+pub fn baseWidgets(d: Draw) !void {
+    var s: Scene = .{ .fx = false };
     try compareView(d, .init(&s, Scene.view), 320, 260);
 }
 
@@ -189,7 +199,7 @@ pub fn random(d: Draw) !void {
                 .uv = .{ 0, 0, 1, 1 },
             };
             if (kind == gpu.Kind.gradient) {
-                const g: types.Gradient = .{ .kind = @enumFromInt(rnd.uintLessThan(u8, 3)), .stops = &stops, .angle = f(rnd, 0, 360), .start = f(rnd, 0, 360), .oklab = rnd.boolean() };
+                const g: types.Gradient = .{ .kind = @fromBackingInt(@intCast(rnd.uintLessThan(u8, 3))), .stops = &stops, .angle = f(rnd, 0, 360), .start = f(rnd, 0, 360), .oklab = rnd.boolean() };
                 i.uv = .{ @floatFromInt(rows.items.len), 0, 0, 0 };
                 try @import("gradient.zig").rows(&rows, gpa, g, .{ .x = i.rect[0], .y = i.rect[1], .w = i.rect[2], .h = i.rect[3] }, 1);
             }
@@ -295,6 +305,37 @@ test "OpenGL draws random transformed instances and gradients as the CPU rendere
 
 test "OpenGL ES draws random transformed instances and gradients as the CPU renderer does" {
     try withGl(true, random);
+}
+
+// Vulkan, where there is a loader and a device (Mesa's lavapipe in the
+// container). Effects and blurred layers come with task D of
+// `rfc/vulkan.md`: until then the widgets scene is drawn without them.
+const vk = @import("vk.zig");
+
+fn vkSync(ctx: *anyopaque, mask: raster.Mask, generation: u64, t: ?*ui.Tester) void {
+    const r: *vk.Renderer = @ptrCast(@alignCast(ctx));
+    r.syncAtlas(mask, generation, null);
+    if (t) |x| r.syncImages(&x.text.images);
+}
+
+fn vkDraw(ctx: *anyopaque, gpa: std.mem.Allocator, instances: []const gpu.Instance, size: types.Size, scale: f32, clear: types.Color) anyerror!gpu.Pixels {
+    const r: *vk.Renderer = @ptrCast(@alignCast(ctx));
+    return r.drawOffscreen(gpa, instances, size, scale, clear);
+}
+
+pub fn withVk(comptime f: fn (Draw) anyerror!void) !void {
+    if (!@import("vk_api.zig").supported) return error.SkipZigTest;
+    var r = vk.Renderer.init(testing.allocator) catch |e| return if (e == error.Unsupported) error.SkipZigTest else e;
+    defer r.deinit();
+    try f(.{ .ctx = &r, .sync = vkSync, .draw = vkDraw, .name = "vulkan" });
+}
+
+test "Vulkan draws transforms and gradients as the CPU renderer does" {
+    try withVk(baseWidgets);
+}
+
+test "Vulkan draws random transformed instances and gradients as the CPU renderer does" {
+    try withVk(random);
 }
 
 // Metal, where text is the system's (macOS): the widgets scene against the

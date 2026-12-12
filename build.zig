@@ -273,6 +273,38 @@ pub fn build(b: *std.Build) void {
     // Metal's sources, type-checked by clang against a stand-in metal_stdlib
     // (no Mac needed): `zig build check-msl`.
     @import("tools/msl/steps.zig").add(b);
+
+    addVkShaders(b);
+}
+
+/// The Vulkan shaders' SPIR-V (`src/ui/vk_spv`, committed): `zig build
+/// vk-shaders` makes it again from `vk.glsl` and `vk_fx.glsl` and checks
+/// it. Not part of any other step: apps embed the committed files.
+fn addVkShaders(b: *std.Build) void {
+    const step = b.step("vk-shaders", "Compile the Vulkan GLSL to SPIR-V (glslangValidator) and validate it (spirv-val)");
+    const need = b.addSystemCommand(&.{ "sh", "-c", "command -v glslangValidator >/dev/null && command -v spirv-val >/dev/null || { echo 'vk-shaders needs glslangValidator and spirv-val on PATH (glslang-tools, spirv-tools); the SPIR-V in src/ui/vk_spv is committed, so builds do not need them' >&2; exit 1; }" });
+    const modules = [_]struct { out: []const u8, stage: []const u8, define: []const u8, source: []const u8 }{
+        .{ .out = "vk_vert", .stage = "vert", .define = "VERTEX", .source = "vk.glsl" },
+        .{ .out = "vk_frag", .stage = "frag", .define = "FRAGMENT", .source = "vk.glsl" },
+        .{ .out = "vk_fx_vert", .stage = "vert", .define = "VERTEX", .source = "vk_fx.glsl" },
+        .{ .out = "vk_fx_down", .stage = "frag", .define = "DOWN", .source = "vk_fx.glsl" },
+        .{ .out = "vk_fx_blur", .stage = "frag", .define = "BLUR", .source = "vk_fx.glsl" },
+        .{ .out = "vk_fx_layer", .stage = "frag", .define = "LAYER", .source = "vk_fx.glsl" },
+        .{ .out = "vk_fx_clear", .stage = "frag", .define = "CLEAR", .source = "vk_fx.glsl" },
+        .{ .out = "vk_fx_effect", .stage = "frag", .define = "EFFECT_PLAIN", .source = "vk_fx.glsl" },
+    };
+    for (modules) |m| {
+        const spv = b.fmt("vk_spv/{s}.spv", .{m.out});
+        const compile = b.addSystemCommand(&.{ "glslangValidator", "-V", "--target-env", "vulkan1.0", "-S", m.stage });
+        compile.addArg(b.fmt("-D{s}", .{m.define}));
+        compile.addArgs(&.{ "-o", spv, m.source });
+        compile.setCwd(b.path("src/ui"));
+        compile.step.dependOn(&need.step);
+        const check = b.addSystemCommand(&.{ "spirv-val", "--target-env", "vulkan1.0", spv });
+        check.setCwd(b.path("src/ui"));
+        check.step.dependOn(&compile.step);
+        step.dependOn(&check.step);
+    }
 }
 
 /// The optimize mode's name (optional in newer Zig, where null is Debug).

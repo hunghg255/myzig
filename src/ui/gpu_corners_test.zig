@@ -168,6 +168,12 @@ test "OpenGL ES draws continuous corners as the CPU renderer does" {
     try fx_test.withGl(true, random);
 }
 
+test "Vulkan draws continuous corners as the CPU renderer does" {
+    try fx_test.withVk(shadows);
+    try fx_test.withVk(widgets);
+    try fx_test.withVk(random);
+}
+
 test "Metal draws continuous corners as the CPU renderer does" {
     if (@import("text.zig").portable) return error.SkipZigTest;
     try metal();

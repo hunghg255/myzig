@@ -8,6 +8,9 @@
 //
 // gl.zig puts `#version 330 core` (OpenGL 3.3) or `#version 300 es`
 // (OpenGL ES 3.0) and `#define VERTEX` or `#define FRAGMENT` first.
+// vk.glsl includes this file for Vulkan, with `VK_BACKEND` defined: the macros
+// below are the only places the two differ (declarations, and which way
+// rows count), the arithmetic is one.
 //
 // Each pixel is what the CPU renderer (raster.zig) finds for it, by the
 // same arithmetic as d3d11.hlsl: the pixels drawn are the instance's
@@ -15,13 +18,26 @@
 // than finite differences, and textures are filtered by hand, from the
 // texels. Rows are counted from the top, as raster.zig counts them: the
 // vertex shader flips y, and the fragment shader counts back from the
-// target's height.
+// target's height (Vulkan's rows start at the top: it does neither).
 
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 
+#ifdef VK_BACKEND
+layout(push_constant) uniform Push { vec4 frame; } pc; // size in pixels, pixels a point
+#define frame pc.frame.xyz
+#define VARYING(n) layout(location = n) flat
+#define SAMPLER(n) layout(set = 0, binding = n) uniform sampler2D
+#define FRAG_OUT layout(location = 0) out
+#define VERTEX_ID gl_VertexIndex
+#else
 uniform vec3 frame; // the target's size in pixels, and pixels a point
+#define VARYING(n) flat
+#define SAMPLER(n) uniform sampler2D
+#define FRAG_OUT out
+#define VERTEX_ID gl_VertexID
+#endif
 
 #ifdef VERTEX
 layout(location = 0) in vec4 a_rect;          // x, y, w, h in points
@@ -30,20 +46,20 @@ layout(location = 2) in vec4 a_border_color;
 layout(location = 3) in vec4 a_uv;            // atlas u0, v0, u1, v1
 layout(location = 4) in vec4 a_clip;          // x0, y0, x1, y1
 layout(location = 5) in vec4 a_params;        // radius, border width (blur for shadows), kind, clip_round
-#define VARYING flat out
+#define VARYING_DIR out
 #else
-#define VARYING flat in
+#define VARYING_DIR in
 #endif
 
-VARYING vec4 v_rect;
-VARYING vec4 v_color;
-VARYING vec4 v_border_color;
-VARYING vec4 v_uv;
-VARYING vec4 v_clip;
-VARYING vec4 v_params;
+VARYING(0) VARYING_DIR vec4 v_rect;
+VARYING(1) VARYING_DIR vec4 v_color;
+VARYING(2) VARYING_DIR vec4 v_border_color;
+VARYING(3) VARYING_DIR vec4 v_uv;
+VARYING(4) VARYING_DIR vec4 v_clip;
+VARYING(5) VARYING_DIR vec4 v_params;
 
 // The frame's rows (gpu.Frame): transforms and gradients, 1024 a row.
-uniform sampler2D rows;
+SAMPLER(2) rows;
 
 vec4 row_at(int r) {
     return texelFetch(rows, ivec2(r % 1024, r / 1024), 0);
@@ -80,7 +96,7 @@ vec4 quad_of(vec4 rect, vec4 clip, float bw, float kind, float pix) {
 void main() {
     vec2 target = frame.xy;
     float scale = frame.z;
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec2 corner = vec2(float(VERTEX_ID & 1), float(VERTEX_ID >> 1));
     float kind = kind_of(a_params.z);
     float grow = a_params.z == 2.0 ? a_params.y * 3.0 : 0.0;
     vec2 lo = max(a_rect.xy - grow, a_clip.xy);
@@ -107,7 +123,12 @@ void main() {
     vec2 p1 = clamp(floor(hi * scale + 0.5), vec2(0.0), target);
     p1 = max(p1, p0);
     vec2 p = mix(p0, p1, corner);
+#ifdef VK_BACKEND
+    // Clip space's y is down, as the rows are.
+    gl_Position = vec4(p / target * 2.0 - 1.0, 0.0, 1.0);
+#else
     gl_Position = vec4(p / target * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+#endif
     v_rect = a_rect;
     v_color = a_color;
     v_border_color = a_border_color;
@@ -118,9 +139,18 @@ void main() {
 #endif
 
 #ifdef FRAGMENT
-uniform sampler2D atlas;  // R8
-uniform sampler2D images; // BGRA bytes, uploaded as RGBA
-out vec4 out_color;
+SAMPLER(0) atlas;  // R8
+SAMPLER(1) images; // BGRA bytes, uploaded as RGBA
+FRAG_OUT vec4 out_color;
+
+// The pixel being drawn, rows from the top.
+vec2 frag_px() {
+#ifdef VK_BACKEND
+    return floor(gl_FragCoord.xy);
+#else
+    return vec2(floor(gl_FragCoord.x), floor(frame.y - gl_FragCoord.y));
+#endif
+}
 
 const float pi = 3.14159265358979;
 
@@ -497,7 +527,7 @@ vec4 shade() {
     float scale = frame.z;
     float inv = 1.0 / scale;
     // The pixel's center, rows from the top.
-    vec2 world = (vec2(floor(gl_FragCoord.x), floor(frame.y - gl_FragCoord.y)) + 0.5) * inv;
+    vec2 world = (frag_px() + 0.5) * inv;
     if (v_params.z >= 16.0 || v_params.z == 5.0) {
         return general(world, inv);
     }
@@ -549,7 +579,6 @@ vec4 shade() {
 }
 
 void main() {
-    vec2 px = vec2(floor(gl_FragCoord.x), floor(frame.y - gl_FragCoord.y));
-    out_color = dithered(shade(), kind_of(v_params.z), px);
+    out_color = dithered(shade(), kind_of(v_params.z), frag_px());
 }
 #endif

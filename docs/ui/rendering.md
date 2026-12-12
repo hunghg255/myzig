@@ -59,6 +59,8 @@ blending's rounding:
   without Direct3D on a GPU).
 - `src/ui/gl_test.zig`: OpenGL 3.3 and OpenGL ES 3.0 through EGL without a
   surface (skipped without EGL); `gl_gtk_test.zig` the GtkGLArea path.
+- `src/ui/vk_test.zig`: Vulkan (offscreen, experimental, no window uses it
+  yet) on Mesa's lavapipe (skipped without a driver).
 - `src/ui/gpu_fx_test.zig`: what draws on the general path and between a
   frame's parts (random transforms of every kind, gradients, backdrop
   effects plain and with a shader, blurred layers), on every GPU renderer

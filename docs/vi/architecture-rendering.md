@@ -6,7 +6,7 @@ Một view trở thành pixel như thế nào. Trang này gồm:
 
 - pipeline dựng frame, dùng chung cho cửa sổ và `ui.Tester`;
 - các instance mà mọi renderer vẽ;
-- năm renderer: Metal, Direct3D 11, OpenGL, WebGL 2 và CPU;
+- năm renderer: Metal, Direct3D 11, OpenGL, WebGL 2 và CPU, cùng renderer Vulkan offscreen;
 - bản sao CPU (CPU twin) chứng minh chúng cho cùng kết quả;
 - chữ và atlas, và surface của từng nền tảng.
 
@@ -223,6 +223,42 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 - `raster_lanes.zig` tính tám pixel một lúc.
 - Mỗi đường tắt cho đúng giá trị của đường tổng quát.
 
+<a id="vulkan-offscreen-experimental"></a>
+
+### Vulkan (offscreen, thử nghiệm)
+
+`ui/vk.zig` vẽ cùng các frame đó qua Vulkan. Nó chưa phải renderer của cửa sổ: chỉ test dùng nó, nên app không phình ra. Kế hoạch ở [RFC](../../rfc/vulkan.md).
+
+- API giống `gl.zig`: `drawPart` nhận target, và `drawOffscreen` trả về pixel.
+- Chỉ Linux và Windows. Vulkan được nạp lúc chạy, không dùng C (`vk_api.zig`). macOS, web và máy không có driver trả về `error.Unsupported`.
+- Target là `B8G8R8A8_UNORM`, hàng từ trên xuống, không lật y.
+- Hiệu ứng và layer bị blur chạy được. Các pass hiệu ứng không bị clip theo part, giống OpenGL và CPU.
+
+| File | Chứa |
+|---|---|
+| `ui/vk_api.zig`, `vk_types.zig`, `vk_structs.zig`, `vk_pipeline.zig` | bộ nạp, cùng các type và hàm Vulkan được dùng |
+| `ui/vk.zig`, `vk_setup.zig`, `vk_mem.zig` | renderer, device và pipeline của nó, buffer và image |
+| `ui/vk_fx.zig`, `vk_fx_setup.zig` | hiệu ứng và layer bị blur |
+| `ui/vk.glsl`, `vk_fx.glsl` | các shader, dùng chung mã nguồn với `gl.glsl` và `gl_fx.glsl` qua `VK_BACKEND` |
+| `ui/vk_spv/*.spv`, `vk_shaders.zig` | SPIR-V, được commit và nhúng vào |
+
+Để đổi shader, sửa GLSL rồi chạy `zig build vk-shaders`. Lệnh cần `glslangValidator` và `spirv-val` trong `PATH`. Build thường không cần, vì nó nhúng SPIR-V đã commit.
+
+`ui/vk_test.zig` so renderer với CPU, như `gl_test.zig`. Test chạy trên lavapipe, driver Vulkan chạy bằng CPU của Mesa, và bỏ qua nếu không có driver.
+
+```sh
+apt-get install mesa-vulkan-drivers
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation zig build test   # optional
+```
+
+Dòng thứ hai bật validation layer của Khronos, gồm cả sync validation. Test đã chạy với nó và báo 0 lỗi.
+
+Hạn chế:
+
+- Hiệu ứng có GLSL riêng được vẽ như hiệu ứng thường, và tham số hiệu ứng bằng 0. Uniform buffer và SPIR-V biên dịch trước còn phải làm.
+- Chưa chạy trên Windows hay GPU thật.
+- Chưa có swapchain: cửa sổ chưa vẽ bằng nó.
+
 <a id="the-cpu-twin"></a>
 
 ## Bản sao CPU
@@ -241,6 +277,7 @@ Test render cùng các frame theo cả hai cách rồi so sánh, sai lệch ch�
 | `ui/d3d11_test.zig` | Direct3D 11 offscreen (đọc ngược một texture) với CPU; bỏ qua nếu không có GPU |
 | `ui/gl_test.zig` | OpenGL 3.3 và ES 3.0 offscreen (EGL không có surface, `gl_offscreen.zig`; llvmpipe của Mesa không cần GPU) với CPU |
 | `ui/gl_gtk_test.zig` | nhánh GtkGLArea |
+| `ui/vk_test.zig` | Vulkan offscreen với CPU trên lavapipe, gồm hiệu ứng và part; bỏ qua nếu không có driver |
 | `ui/gpu_fx_test.zig` | mọi renderer GPU với CPU trên đường tổng quát: transform ngẫu nhiên mọi loại, gradient, backdrop effect thường và có shader, layer bị blur, trong frame widget và frame ngẫu nhiên |
 | `ui/shader/tests_gpu.zig` | shader của `ui.shader` trên từng GPU với bản sao CPU của chúng |
 | `ui/damage_test.zig` | frame vẽ một phần với frame vẽ toàn bộ, từng byte: CPU, Direct3D 11 (một texture, và swap chain của một cửa sổ ẩn), OpenGL 3.3 và ES 3.0 |

@@ -244,11 +244,16 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 - Shader ZSL và shader box sinh SPIR-V ngay lúc Zig compile, trong bản build Vulkan và test (`ui/shader/spirv.zig`). Không cần chạy công cụ ngoài nào.
 - Module đó là module của hiệu ứng thường (`vk_fx_effect.spv`), với `effect_color` được thay bằng các hàm của shader. Pass bao quanh chúng là output của glslang từ `gl_fx.glsl`, nên khớp với OpenGL.
 - Tham số hiệu ứng nằm trong một uniform buffer, set 1, vì push constant đã đầy.
+- Bộ nhớ được cấp phát con (`vk_alloc.zig`): buffer hoặc image lấy một đoạn của block 16 MiB, nên không bao giờ chạm giới hạn số lần cấp phát của thiết bị (thường 4096).
+  - Buffer và image có block riêng, nên `bufferImageGranularity` không bao giờ áp dụng. Block host là coherent và được map liên tục.
+  - Tài nguyên lớn hơn 4 MiB có block riêng. Block rỗng được giải phóng, trừ một block cho mỗi loại bộ nhớ và mỗi kiểu.
+  - Command pool được reset cả pool, không reset từng buffer.
 
 | File | Chứa |
 |---|---|
 | `ui/vk_api.zig`, `vk_types.zig`, `vk_structs.zig`, `vk_pipeline.zig` | bộ nạp, cùng các type và hàm Vulkan được dùng |
 | `ui/vk.zig`, `vk_setup.zig`, `vk_mem.zig` | renderer, device và pipeline của nó, buffer và image |
+| `ui/vk_alloc.zig` | bộ nhớ thiết bị theo block, một đoạn cho mỗi buffer và image |
 | `ui/vk_fx.zig`, `vk_fx_setup.zig` | hiệu ứng và layer bị blur |
 | `ui/vk.glsl`, `vk_fx.glsl` | các shader, dùng chung mã nguồn với `gl.glsl` và `gl_fx.glsl` qua `VK_BACKEND` |
 | `ui/vk_effect.glsl` | pass hiệu ứng mà GLSL của shader hiệu ứng được biên dịch qua |

@@ -375,11 +375,20 @@ not grow. See [the RFC](../rfc/vulkan.md) for the plan.
   is glslang's output of `gl_fx.glsl`, so it matches OpenGL.
 - Effect params go in a uniform buffer, set 1, because the push
   constants are full.
+- Memory is sub-allocated (`vk_alloc.zig`): a buffer or an image takes a
+  range of a 16 MiB block, so the device's cap on allocations (often 4096)
+  is never near.
+  - Buffers and images have blocks apart, so `bufferImageGranularity`
+    never applies. Host blocks are coherent and stay mapped.
+  - A resource over 4 MiB has a block of its own. An empty block is
+    freed, except one per memory type and kind.
+  - The command pool is reset as a whole, not buffer by buffer.
 
 | File | Holds |
 |---|---|
 | `ui/vk_api.zig`, `vk_types.zig`, `vk_structs.zig`, `vk_pipeline.zig` | the loader, and the Vulkan types and functions used |
 | `ui/vk.zig`, `vk_setup.zig`, `vk_mem.zig` | the renderer, its device and pipeline, buffers and images |
+| `ui/vk_alloc.zig` | device memory in blocks, a range for each buffer and image |
 | `ui/vk_fx.zig`, `vk_fx_setup.zig` | effects and blurred layers |
 | `ui/vk.glsl`, `vk_fx.glsl` | the shaders, sharing source with `gl.glsl` and `gl_fx.glsl` through `VK_BACKEND` |
 | `ui/vk_effect.glsl` | the effect pass that an effect shader's GLSL compiles through |

@@ -11,6 +11,7 @@
 const std = @import("std");
 const vk = @import("vk_api.zig");
 const mem = @import("vk_mem.zig");
+const alloc = @import("vk_alloc.zig");
 const setup = @import("vk_setup.zig");
 const gpu = @import("gpu.zig");
 const types = @import("types.zig");
@@ -32,7 +33,6 @@ pub const Renderer = struct {
     gpa: std.mem.Allocator = std.heap.page_allocator,
     dev: setup.Device = .{},
     ctx: mem.Ctx = undefined,
-    pool: t.CommandPool = .null_handle,
     pipe: setup.Pipeline = .{},
     sampler: t.Sampler = .null_handle,
     desc_pool: t.DescriptorPool = .null_handle,
@@ -72,13 +72,17 @@ pub const Renderer = struct {
         if (!vk.supported) return error.Unsupported;
         var self: Renderer = .{ .gpa = gpa };
         self.dev = try setup.Device.init(gpa);
+        const heap = alloc.Heap.create(gpa, self.dev.d, self.dev.device) catch |e| {
+            self.dev.deinit();
+            return e;
+        };
+        self.ctx = .{ .d = self.dev.d, .device = self.dev.device, .queue = self.dev.queue, .mem = self.dev.mem, .heap = heap };
         errdefer self.deinit();
-        self.ctx = .{ .d = self.dev.d, .device = self.dev.device, .queue = self.dev.queue, .mem = self.dev.mem };
         const d = &self.ctx.d;
         const device = self.dev.device;
-        const pool_info: s.CommandPoolCreateInfo = .{ .flags = t.CommandPoolCreateFlags.reset_command_buffer, .queue_family_index = self.dev.family };
-        try vk.check(d.vkCreateCommandPool(device, &pool_info, null, &self.pool));
-        const cb_info: s.CommandBufferAllocateInfo = .{ .command_pool = self.pool, .command_buffer_count = 1 };
+        const pool_info: s.CommandPoolCreateInfo = .{ .queue_family_index = self.dev.family };
+        try vk.check(d.vkCreateCommandPool(device, &pool_info, null, &self.ctx.pool));
+        const cb_info: s.CommandBufferAllocateInfo = .{ .command_pool = self.ctx.pool, .command_buffer_count = 1 };
         try vk.check(d.vkAllocateCommandBuffers(device, &cb_info, @ptrCast(&self.ctx.cb)));
         try vk.check(d.vkCreateFence(device, &.{}, null, &self.ctx.fence));
         self.pipe = try setup.Pipeline.init(d, device);
@@ -114,7 +118,8 @@ pub const Renderer = struct {
         if (self.sampler != .null_handle) d.vkDestroySampler(device, self.sampler, null);
         self.pipe.deinit(d, device);
         if (c.fence != .null_handle) d.vkDestroyFence(device, c.fence, null);
-        if (self.pool != .null_handle) d.vkDestroyCommandPool(device, self.pool, null);
+        if (c.pool != .null_handle) d.vkDestroyCommandPool(device, c.pool, null);
+        c.heap.destroy();
         self.dev.deinit();
         self.* = .{};
     }

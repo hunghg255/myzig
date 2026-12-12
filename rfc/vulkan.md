@@ -58,7 +58,8 @@ Files (each under 600 lines):
 | `src/ui/vk.glsl`, `src/ui/vk_fx.glsl` | Vulkan GLSL 450: `gl.glsl` and `gl_fx.glsl` with bindings and push constants, kept as close to them as the language allows |
 | `src/ui/vk_spv/*.spv` | the SPIR-V, committed, embedded with `@embedFile`; `zig build vk-shaders` makes it again with `glslangValidator -V` and checks it with `spirv-val` |
 | `src/ui/vk.zig` | the renderer: device, buffers, images, descriptor set, render pass, pipeline, draw, targets, readback |
-| `src/ui/vk_mem.zig` | buffers and images with their memory, uploads through a staging buffer, one-shot command buffers |
+| `src/ui/vk_mem.zig` | buffers and images, uploads through a staging buffer, one-shot command buffers |
+| `src/ui/vk_alloc.zig` | device memory in 16 MiB blocks per memory type and kind, a range for each buffer and image (below) |
 | `src/ui/vk_fx.zig` | effects and blurred layers, as `gl_fx.zig` makes them |
 | `src/ui/vk_test.zig` | the renderer against the CPU, as `gl_test.zig` |
 
@@ -92,6 +93,19 @@ Nothing outside tests imports it, so apps do not grow.
 - Tests compare with the CPU on lavapipe and skip without a driver. They
   ran under the Khronos validation layer, sync validation included, with
   0 errors.
+- Memory is sub-allocated (`vk_alloc.zig`), not one `vkAllocateMemory`
+  for each resource: drivers cap allocations (often 4096) and the
+  best-practices layer warns on small ones. A block is 16 MiB of one
+  memory type; ranges are first-fit with merging on free (`Ranges`, tested
+  without a GPU). Buffers and images never share a block, so
+  `bufferImageGranularity` needs no padding (buffers are linear, images
+  optimal). Host blocks are coherent and mapped once, so
+  `nonCoherentAtomSize` is not needed. Resources over 4 MiB get a block of
+  their own, freed with them; an empty block is freed unless it is its
+  pool's last. The "Vulkan" tests made 233 allocations before and 30 now,
+  and the layer's best-practices warnings (small allocation, small
+  dedicated allocation, command pool reset) are gone: 0 errors, 0 sync
+  hazards, 0 warnings. The command pool is reset as a whole.
 - Not run on Windows or on a real GPU yet.
 
 ### Deviations from the design

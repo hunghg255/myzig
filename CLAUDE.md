@@ -62,7 +62,7 @@ cd docs && npm run prose      # the docs' style rules (docs/WRITING.md): short p
 
 `zig build test` has no filter option. To run one test, compile the module
 directly with `--test-filter` (a `build_options` module must be supplied;
-write one with `pub const portable: bool = false; pub const inspector: bool = false;`,
+write one with `pub const portable: bool = false; pub const inspector: bool = false; pub const vulkan: bool = false;`,
 and the `signals` module, which `ui.reactive` imports):
 
 ```sh

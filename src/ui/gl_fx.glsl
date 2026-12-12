@@ -8,9 +8,10 @@
 // `effect_color` and its entry follow this source). Textures of passes
 // hold their rows from the top, as the CPU's; the frame drawn into counts
 // them from the bottom, as GL does: `fx[11].z` says which a pass draws.
-// vk_fx.glsl includes this file for Vulkan, with `VK_BACKEND` defined: rows
-// count from the top everywhere there, `fx[11].z` is unused, and the
-// uniforms are push constants (an effect's params are not carried).
+// vk_fx.glsl and vk_effect.glsl include this file for Vulkan, with
+// `VK_BACKEND` defined: rows count from the top everywhere there,
+// `fx[11].z` is unused, the uniforms are push constants, and an effect's
+// params (which do not fit beside them) are a uniform buffer, set 1.
 
 precision highp float;
 precision highp int;
@@ -63,6 +64,9 @@ void main() {
 #else
 SAMPLER(0) src;
 FRAG_OUT vec4 out_color;
+#ifdef VK_BACKEND
+layout(set = 1, binding = 0) uniform Params { vec4 params[4]; } up;
+#endif
 
 // The pixel drawn, rows from the top.
 ivec2 texel_at() {
@@ -280,7 +284,7 @@ EffectIn effect_in() {
     i.rect = SHAPE;
     i.radius = SHAPE2.x;
 #ifdef VK_BACKEND
-    for (int k = 0; k < 4; k++) i.params[k] = vec4(0.0);
+    for (int k = 0; k < 4; k++) i.params[k] = up.params[k];
 #else
     i.params[0] = fx[6];
     i.params[1] = fx[7];

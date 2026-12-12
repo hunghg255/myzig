@@ -13,6 +13,7 @@ pub fn build(b: *std.Build) void {
     const portable = b.option(bool, "portable", "Use myzig's own text and CPU renderer on macOS too (to test that path)") orelse false;
     const options = b.addOptions();
     options.addOption(bool, "portable", portable);
+    options.addOption(bool, "vulkan", b.option(bool, "vulkan", "Native UI windows on Linux draw with Vulkan (read back into cairo) where a driver exists") orelse false);
     options.addOption(bool, "inspector", b.option(bool, "inspector", "Native UI's inspector (F12): on in Debug builds") orelse std.ascii.eqlIgnoreCase(optimizeName(optimize), "debug"));
 
     const myzig = b.addModule("myzig", .{
@@ -277,9 +278,9 @@ pub fn build(b: *std.Build) void {
     addVkShaders(b);
 }
 
-/// The Vulkan shaders' SPIR-V (`src/ui/vk_spv`, committed): `zig build
-/// vk-shaders` makes it again from `vk.glsl` and `vk_fx.glsl` and checks
-/// it. Not part of any other step: apps embed the committed files.
+/// The Vulkan shaders' SPIR-V (`src/ui/vk_spv`, and the test effect's in
+/// `src/ui/testdata`, committed): `zig build vk-shaders` makes it again
+/// from `vk.glsl`, `vk_fx.glsl` and `testdata/tint_vk.glsl` and checks it. Not part of any other step: apps embed the committed files.
 fn addVkShaders(b: *std.Build) void {
     const step = b.step("vk-shaders", "Compile the Vulkan GLSL to SPIR-V (glslangValidator) and validate it (spirv-val)");
     const need = b.addSystemCommand(&.{ "sh", "-c", "command -v glslangValidator >/dev/null && command -v spirv-val >/dev/null || { echo 'vk-shaders needs glslangValidator and spirv-val on PATH (glslang-tools, spirv-tools); the SPIR-V in src/ui/vk_spv is committed, so builds do not need them' >&2; exit 1; }" });
@@ -292,11 +293,14 @@ fn addVkShaders(b: *std.Build) void {
         .{ .out = "vk_fx_layer", .stage = "frag", .define = "LAYER", .source = "vk_fx.glsl" },
         .{ .out = "vk_fx_clear", .stage = "frag", .define = "CLEAR", .source = "vk_fx.glsl" },
         .{ .out = "vk_fx_effect", .stage = "frag", .define = "EFFECT_PLAIN", .source = "vk_fx.glsl" },
+        // An effect shader's, as vk_effect.glsl says apps make theirs: the
+        // tint effect of gpu_fx_test.zig.
+        .{ .out = "../testdata/tint", .stage = "frag", .define = "", .source = "testdata/tint_vk.glsl" },
     };
     for (modules) |m| {
         const spv = b.fmt("vk_spv/{s}.spv", .{m.out});
-        const compile = b.addSystemCommand(&.{ "glslangValidator", "-V", "--target-env", "vulkan1.0", "-S", m.stage });
-        compile.addArg(b.fmt("-D{s}", .{m.define}));
+        const compile = b.addSystemCommand(&.{ "glslangValidator", "-V", "--target-env", "vulkan1.0", "-S", m.stage, "-I." });
+        if (m.define.len > 0) compile.addArg(b.fmt("-D{s}", .{m.define}));
         compile.addArgs(&.{ "-o", spv, m.source });
         compile.setCwd(b.path("src/ui"));
         compile.step.dependOn(&need.step);

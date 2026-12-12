@@ -197,6 +197,7 @@ anywhere, as a lens bends what shows through it.
 |---|---|
 | `name` | each renderer compiles a shader once |
 | `hlsl`, `glsl`, `msl` | its sources for the GPUs |
+| `spirv` | its GLSL compiled ahead of time, for Vulkan |
 | `cpu` | its CPU twin, which must draw the same pixels |
 
 The twin gets a `ui.effect.Input`:
@@ -217,6 +218,40 @@ Metal:       float3 effect_color(EffectIn i, texture2d<float> backdrop)
 
 They sample with `backdrop_at(i, p)`, in Metal with
 `backdrop_at(i, backdrop, p)`.
+
+#### Vulkan
+
+```glsl
+// tint_vk.glsl
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "vk_effect.glsl"
+#include "tint.glsl"
+```
+
+```sh
+glslangValidator -V --target-env vulkan1.0 -S frag -I<myzig>/src/ui -o tint.spv tint_vk.glsl
+```
+
+```zig
+const tint: ui.effect.Shader = .{
+    .name = "tint",
+    .cpu = tintColor,
+    .glsl = @embedFile("tint.glsl"),
+    .spirv = ui.effect.spirv(@embedFile("tint.spv")),
+};
+```
+
+Vulkan compiles no shaders at run time. An effect brings its GLSL
+compiled to SPIR-V instead:
+
+- A small file includes myzig's `src/ui/vk_effect.glsl`, then the
+  effect's GLSL file.
+- `glslangValidator` compiles it to a fragment module.
+- `ui.effect.spirv` turns the file's bytes into the words `spirv` takes.
+- The shader gets `params` as on the other GPUs.
+- Without `spirv`, Vulkan draws the blurred backdrop without the shader.
+- The other renderers ignore `spirv`.
 
 Writing the same effect three times, and once more in Zig, is a lot:
 

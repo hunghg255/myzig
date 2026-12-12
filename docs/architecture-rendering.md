@@ -336,9 +336,9 @@ BGRA, premultiplied, sRGB-encoded values blended as the GPU blends them.
 
 ### Vulkan (offscreen, experimental)
 
-`ui/vk.zig` draws the same frames through Vulkan. It is not a window
-renderer yet: only tests use it, so apps do not grow. See
-[the RFC](../rfc/vulkan.md) for the plan.
+`ui/vk.zig` draws the same frames through Vulkan. Only tests use it,
+unless an app is built with `-Dvulkan=true` (below), so default apps do
+not grow. See [the RFC](../rfc/vulkan.md) for the plan.
 
 - It has `gl.zig`'s API: `drawPart` takes the target, and
   `drawOffscreen` returns the pixels.
@@ -346,8 +346,26 @@ renderer yet: only tests use it, so apps do not grow. See
   (`vk_api.zig`). macOS, the web and a machine with no driver return
   `error.Unsupported`.
 - The target is `B8G8R8A8_UNORM`, rows from the top, with no y flip.
+- `-Dvulkan=true` (default false, `build_options.vulkan`) makes native UI
+  windows on Linux draw with it (`linux/surface_vk.zig`):
+  - GTK has no Vulkan surface, so the window is a GtkDrawingArea. Each
+    frame is drawn into a target and read back, and cairo shows the
+    pixels, as it shows the CPU renderer's.
+  - Frames draw in part: the target keeps the last frame and only the
+    changed rectangle is drawn over it (`damage.zig`). The readback is
+    the whole target. A frame that changed nothing is not drawn.
+  - Each window has its own Vulkan device. With no driver the window
+    draws as it does without the option (OpenGL, else the CPU), decided
+    when the window is made.
+  - `MYZIG_RENDERER=cpu` or `gl` keeps a window off Vulkan.
+  - Windows keeps Direct3D 11 for now. Presenting through a swap chain
+    (Windows) and without the readback (Linux) are still to do.
 - Effects and blurred layers work. Effect passes are not clipped to the
   part, as in OpenGL and on the CPU.
+- An effect's shader draws from its SPIR-V, compiled ahead of time
+  (`effect.Shader.spirv`). Without it, the effect draws plain.
+- Effect params go in a uniform buffer, set 1, because the push
+  constants are full.
 
 | File | Holds |
 |---|---|
@@ -355,9 +373,12 @@ renderer yet: only tests use it, so apps do not grow. See
 | `ui/vk.zig`, `vk_setup.zig`, `vk_mem.zig` | the renderer, its device and pipeline, buffers and images |
 | `ui/vk_fx.zig`, `vk_fx_setup.zig` | effects and blurred layers |
 | `ui/vk.glsl`, `vk_fx.glsl` | the shaders, sharing source with `gl.glsl` and `gl_fx.glsl` through `VK_BACKEND` |
+| `ui/vk_effect.glsl` | the effect pass that an effect shader's GLSL compiles through |
 | `ui/vk_spv/*.spv`, `vk_shaders.zig` | the SPIR-V, committed and embedded |
+| `ui/testdata/tint*` | the test effect's GLSL and its SPIR-V |
 
 To change a shader, edit the GLSL and run `zig build vk-shaders`. It
+also rebuilds the test effect's SPIR-V. It
 needs `glslangValidator` and `spirv-val` on the `PATH`. Normal builds do
 not, because they embed the committed SPIR-V.
 
@@ -375,8 +396,8 @@ included. The tests ran with it and reported 0 errors.
 
 Limitations:
 
-- Effects with their own GLSL draw as the plain effect, and effect
-  params are zero. A uniform buffer and ahead-of-time SPIR-V are todo.
+- ZSL shaders and the glass plugin have no SPIR-V yet, so they draw
+  plain.
 - Not run on Windows or on a real GPU yet.
 - No swapchain: windows do not draw with it.
 

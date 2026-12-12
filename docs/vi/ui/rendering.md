@@ -75,6 +75,7 @@ GPU làm việc này qua nhiều lượt trên texture (`metal_fx.zig`, `d3d11_f
   - Không có thiết bị (không có thiết bị phần cứng, hoặc không có swap chain), hoặc khi mất thiết bị, cửa sổ vẽ trên CPU và GDI sao chép frame lên nó. Log cho biết lý do (`myzig: no Direct3D (...)`).
 - **Linux** vẽ bằng OpenGL trong một GtkGLArea (GTK 3.16 trở lên) khi có GPU.
   - Với driver DRM chỉ để hiển thị, nó vẽ trên CPU và cairo hiện frame. Đây là driver của máy ảo và server: `simpledrm`, `bochs`, `vboxvideo`, `hyperv_drm` và tương tự. Ở đó llvmpipe của Mesa sẽ chậm hơn renderer CPU của myzig.
+  - Khi build với `-Dvulkan=true`, nó vẽ bằng Vulkan thay vào đó, đọc ngược về cairo, ở nơi có driver ([Vulkan](../architecture-rendering.md#vulkan-offscreen-experimental)).
   - `MYZIG_GPU=0` giữ frame trên CPU. `MYZIG_GPU=1` vẽ bằng OpenGL kể cả ở nơi bình thường nó không làm vậy.
   - Khi frame ở trên CPU, GDK được báo không nạp OpenGL (`GDK_GL=disable`, trừ khi đã đặt sẵn). llvmpipe và LLVM của Mesa không vào process: ít hơn khoảng 50 MiB cho một cửa sổ.
 - **Trình duyệt** vẽ bằng WebGL 2, hoặc trên CPU vào một canvas 2D khi trình duyệt không có WebGL 2 (`start({ webgl: false })` ép dùng cách này). Context WebGL bị mất sẽ vẽ lại khi trình duyệt khôi phục nó.

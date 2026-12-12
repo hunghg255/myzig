@@ -11,12 +11,12 @@
 //! a copy's source or destination in between, and a color attachment
 //! again when `apply` returns.
 //!
-//! Only the plain effect is compiled ahead of time (`vk_fx.glsl`): an
-//! effect with a shader of its own (`effect.Shader.glsl`) draws as the
-//! plain one, its backdrop blurred but not changed, and effects' params
-//! are not passed (the push constants have no room for them).
-//! TODO: pass params in a uniform buffer, and compile the effect shaders
-//! an app uses to SPIR-V ahead of time.
+//! Vulkan compiles no GLSL at run time: an effect's shader draws from its
+//! SPIR-V (`effect.Shader.spirv`, compiled ahead of time through
+//! `vk_effect.glsl`), a pipeline made when it first draws; one without
+//! draws as the plain effect, its backdrop blurred but not changed. The
+//! effect's params do not fit beside the push constants: they go in a
+//! uniform buffer (`kit.Params`, set 1).
 const std = @import("std");
 const vk = @import("vk_api.zig");
 const mem = @import("vk_mem.zig");
@@ -54,11 +54,17 @@ pub const Frame = struct {
 
 const Saved = struct { tex: Tex, area: [4]usize };
 
+const Bound = kit.Bound;
+
 pub const Passes = struct {
     state: enum { unmade, made, failed } = .unmade,
     kit: kit.Kit = .{},
     layers: std.ArrayList(Saved) = .empty,
     pool: Pool = .{},
+    params: kit.Params = .{},
+    /// Effect shaders' pipelines by the shader's address (null: it failed,
+    /// and draws as the plain effect), as `gl_fx.zig`'s programs.
+    effects: std.AutoHashMapUnmanaged(usize, ?t.Pipeline) = .empty,
 
     /// A frame has run (its submission waited on): layers it left open
     /// give their textures back, and textures no frame used for a while go.
@@ -69,12 +75,17 @@ pub const Passes = struct {
             ps.pool.give(&x);
         }
         ps.pool.sweep(c);
+        ps.params.reset(c);
     }
 
     pub fn deinit(ps: *Passes, c: *const mem.Ctx) void {
         for (ps.layers.items) |*l| l.tex.deinit(c);
         ps.layers.deinit(gpa);
         ps.pool.deinit(c);
+        ps.params.deinit(c);
+        var it = ps.effects.valueIterator();
+        while (it.next()) |x| if (x.*) |pipe| c.d.vkDestroyPipeline(c.device, pipe, null);
+        ps.effects.deinit(gpa);
         ps.kit.deinit(c);
         ps.* = .{};
     }
@@ -129,8 +140,8 @@ pub const Passes = struct {
             ps.pass(c, k.blur, &t0, &t1, .{ .area = whole, .info = info, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } });
             ps.pass(c, k.blur, &t1, &t0, .{ .area = whole, .info = info, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } });
         }
-        // An effect's own shader and its params are not carried (above).
-        ps.passInto(c, f, k.plain, &t0, a, .{
+        const params = try ps.params.put(c, k, effect.paramsOf(rows, row));
+        ps.passInto(c, f, ps.pipelineFor(c, effect.shaderOf(rows, row)), &t0, a, params, .{
             .area = areaOf(a),
             .info = info,
             .shape = shape,
@@ -146,7 +157,7 @@ pub const Passes = struct {
         errdefer ps.pool.give(&kept);
         if (a[2] > a[0] and a[3] > a[1]) {
             copyFrom(c, f, &kept, a);
-            ps.passInto(c, f, ps.kit.clear, null, a, .{ .area = areaOf(a) });
+            ps.passInto(c, f, ps.kit.clear, null, a, null, .{ .area = areaOf(a) });
         }
         try ps.layers.append(gpa, .{ .tex = kept, .area = a });
     }
@@ -175,7 +186,19 @@ pub const Passes = struct {
         }
         // What was under it, then the layer over it.
         copyTo(c, f, &l.tex, a);
-        ps.passInto(c, f, k.layer, &layer, a, .{ .area = areaOf(a) });
+        ps.passInto(c, f, k.layer, &layer, a, null, .{ .area = areaOf(a) });
+    }
+
+    /// The pipeline of an effect's shader, made the first time it draws.
+    fn pipelineFor(ps: *Passes, c: *const mem.Ctx, s: ?*const effect.Shader) t.Pipeline {
+        const shader = s orelse return ps.kit.plain;
+        if (shader.spirv.len == 0) return ps.kit.plain;
+        const gop = ps.effects.getOrPut(gpa, @intFromPtr(shader)) catch return ps.kit.plain;
+        if (!gop.found_existing) gop.value_ptr.* = ps.kit.effectPipeline(c, shader.spirv) catch |e| blk: {
+            std.log.warn("myzig: Vulkan effect {s}: {s}", .{ shader.name, @errorName(e) });
+            break :blk null;
+        };
+        return gop.value_ptr.* orelse ps.kit.plain;
     }
 
     /// A pass of `pipe` reading `src` into all of texture `dst`.
@@ -183,22 +206,22 @@ pub const Passes = struct {
         src.to(c, Use.sampled);
         dst.to(c, Use.target);
         const all: t.Rect2D = .{ .offset = .{ .x = 0, .y = 0 }, .extent = .{ .width = dst.w, .height = dst.h } };
-        ps.run(c, pipe, src, ps.kit.tex_pass, dst.fb, dst.w, dst.h, all, k);
+        ps.run(c, pipe, src, null, ps.kit.tex_pass, dst.fb, dst.w, dst.h, all, k);
         dst.to(c, Use.sampled);
     }
 
-    /// A pass of `pipe` reading `src` (none for `clear`) into pixels `a`
-    /// of the frame, keeping the rest.
-    fn passInto(ps: *Passes, c: *const mem.Ctx, f: *Frame, pipe: t.Pipeline, src: ?*Tex, a: [4]usize, k: Constants) void {
+    /// A pass of `pipe` reading `src` (none for `clear`) and an effect's
+    /// `params` into pixels `a` of the frame, keeping the rest.
+    fn passInto(ps: *Passes, c: *const mem.Ctx, f: *Frame, pipe: t.Pipeline, src: ?*Tex, a: [4]usize, params: ?Bound, k: Constants) void {
         if (src) |x| x.to(c, Use.sampled);
         f.to(c, Use.target);
         const area: t.Rect2D = .{ .offset = .{ .x = @intCast(a[0]), .y = @intCast(a[1]) }, .extent = .{ .width = @intCast(a[2] - a[0]), .height = @intCast(a[3] - a[1]) } };
-        ps.run(c, pipe, src, f.load_pass, f.fb, f.w, f.h, area, k);
+        ps.run(c, pipe, src, params, f.load_pass, f.fb, f.w, f.h, area, k);
     }
 
     /// Records one render pass drawing the four vertices of `area` with
     /// `pipe` into a `w` × `h` framebuffer.
-    fn run(ps: *Passes, c: *const mem.Ctx, pipe: t.Pipeline, src: ?*const Tex, render_pass: t.RenderPass, fb: t.Framebuffer, w: u32, h: u32, area: t.Rect2D, k_in: Constants) void {
+    fn run(ps: *Passes, c: *const mem.Ctx, pipe: t.Pipeline, src: ?*const Tex, params: ?Bound, render_pass: t.RenderPass, fb: t.Framebuffer, w: u32, h: u32, area: t.Rect2D, k_in: Constants) void {
         const d = &c.d;
         var k = k_in;
         k.target = .{ @floatFromInt(w), @floatFromInt(h), 0, 0 };
@@ -210,6 +233,7 @@ pub const Passes = struct {
         d.vkCmdSetScissor(c.cb, 0, 1, @ptrCast(&area));
         d.vkCmdBindPipeline(c.cb, .graphics, pipe);
         if (src) |x| d.vkCmdBindDescriptorSets(c.cb, .graphics, ps.kit.layout, 0, 1, @ptrCast(&x.set), 0, null);
+        if (params) |b| d.vkCmdBindDescriptorSets(c.cb, .graphics, ps.kit.layout, 1, 1, @ptrCast(&b.set), 1, @ptrCast(&b.offset));
         d.vkCmdPushConstants(c.cb, ps.kit.layout, t.ShaderStageFlags.vertex | t.ShaderStageFlags.fragment, 0, @sizeOf(Constants), &k);
         d.vkCmdDraw(c.cb, 4, 1, 0, 0);
         d.vkCmdEndRenderPass(c.cb);

@@ -188,6 +188,7 @@ Một effect cũng có thể tô màu vùng của nó bằng shader: một hàm 
 |---|---|
 | `name` | mỗi renderer chỉ biên dịch một shader một lần |
 | `hlsl`, `glsl`, `msl` | mã nguồn cho các GPU |
+| `spirv` | GLSL của nó đã biên dịch trước, cho Vulkan |
 | `cpu` | bản song sinh chạy trên CPU, phải vẽ ra đúng các pixel đó |
 
 Bản song sinh nhận một `ui.effect.Input`:
@@ -207,6 +208,40 @@ Metal:       float3 effect_color(EffectIn i, texture2d<float> backdrop)
 ```
 
 Chúng lấy mẫu bằng `backdrop_at(i, p)`, trên Metal bằng `backdrop_at(i, backdrop, p)`.
+
+<a id="vulkan"></a>
+
+#### Vulkan
+
+```glsl
+// tint_vk.glsl
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "vk_effect.glsl"
+#include "tint.glsl"
+```
+
+```sh
+glslangValidator -V --target-env vulkan1.0 -S frag -I<myzig>/src/ui -o tint.spv tint_vk.glsl
+```
+
+```zig
+const tint: ui.effect.Shader = .{
+    .name = "tint",
+    .cpu = tintColor,
+    .glsl = @embedFile("tint.glsl"),
+    .spirv = ui.effect.spirv(@embedFile("tint.spv")),
+};
+```
+
+Vulkan không biên dịch shader lúc chạy. Thay vào đó, effect mang theo GLSL của nó đã biên dịch sang SPIR-V:
+
+- Một file nhỏ include `src/ui/vk_effect.glsl` của myzig, rồi đến file GLSL của effect.
+- `glslangValidator` biên dịch file đó thành một module fragment.
+- `ui.effect.spirv` biến các byte của file thành các word mà `spirv` nhận.
+- Shader nhận `params` như trên các GPU khác.
+- Không có `spirv`, Vulkan vẽ nền phía sau đã làm mờ mà không có shader.
+- Các renderer khác bỏ qua `spirv`.
 
 Viết cùng một effect ba lần, rồi thêm một lần bằng Zig, là khá nhiều:
 

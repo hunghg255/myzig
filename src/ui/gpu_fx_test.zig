@@ -56,12 +56,9 @@ const tint_shader: effect.Shader = .{
     \\    return b * i.params[0].xyz + i.params[0].w;
     \\}
     ,
-    .glsl =
-    \\vec3 effect_color(EffectIn i) {
-    \\    vec3 b = backdrop_at(i, i.p + vec2(3.0, 0.0));
-    \\    return b * i.params[0].xyz + i.params[0].w;
-    \\}
-    ,
+    .glsl = @embedFile("testdata/tint.glsl"),
+    // testdata/tint_vk.glsl's, compiled by `zig build vk-shaders`.
+    .spirv = effect.spirv(@embedFile("testdata/tint.spv")),
     .msl =
     \\float3 effect_color(EffectIn i, texture2d<float> backdrop) {
     \\    float3 b = backdrop_at(i, backdrop, i.p + float2(3, 0));
@@ -72,12 +69,8 @@ const tint_shader: effect.Shader = .{
 
 const Scene = struct {
     turn: f32 = 17,
-    /// False draws the tinted pane as a plain effect: the scene for a
-    /// renderer without effect shaders of their own (Vulkan, `vk_fx.zig`).
-    shaders: bool = true,
     frost: effect.Effect = .{ .blur = 6 },
     tinted: effect.Effect = .{ .blur = 3, .shader = &tint_shader, .params = .{ .{ 0.8, 0.9, 1.1, 0.05 }, @splat(0), @splat(0), @splat(0) } },
-    plain: effect.Effect = .{ .blur = 3 },
     fn view(s: *Scene, c: *ui.Context) void {
         ui.column(c, .{ .padding = .all(16), .gap = 10, .width = .fill, .height = .fill });
         defer ui.end(c);
@@ -114,7 +107,7 @@ const Scene = struct {
             _ = c.open(.{ .absolute = true, .offset = .{ .x = 10, .y = 10 }, .width = .{ .px = 80 }, .height = .{ .px = 50 }, .radius = 14, .effect = &s.frost, .padding = .all(8) }, null);
             ui.text(c, "frost", .{ .size = 12 });
             c.end();
-            _ = c.open(.{ .absolute = true, .offset = .{ .x = 110, .y = 10 }, .width = .{ .px = 80 }, .height = .{ .px = 50 }, .radius = 8, .effect = if (s.shaders) &s.tinted else &s.plain }, null);
+            _ = c.open(.{ .absolute = true, .offset = .{ .x = 110, .y = 10 }, .width = .{ .px = 80 }, .height = .{ .px = 50 }, .radius = 8, .effect = &s.tinted }, null);
             c.end();
         }
     }
@@ -126,14 +119,45 @@ pub fn widgets(d: Draw) !void {
     try compareView(d, .init(&s, Scene.view), 320, 260);
 }
 
-/// The widgets scene with its tinted pane drawn as a plain effect.
-pub fn plainWidgets(d: Draw) !void {
-    var s: Scene = .{ .shaders = false };
-    try compareView(d, .init(&s, Scene.view), 320, 260);
+/// Stripes under a pane tinted by the effect's params.
+const Tinted = struct {
+    pane: effect.Effect,
+    fn view(s: *Tinted, c: *ui.Context) void {
+        _ = c.open(.{ .direction = .row, .width = .fill, .height = .fill }, null);
+        defer c.end();
+        for (0..24) |k| {
+            _ = c.open(.{ .width = .{ .px = 5 }, .height = .fill, .background = if (k % 3 == 0) red else if (k % 3 == 1) types.Color.white else blue }, null);
+            c.end();
+        }
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = 12, .y = 10 }, .width = .{ .px = 90 }, .height = .{ .px = 40 }, .radius = 10, .effect = &s.pane }, null);
+        c.end();
+    }
+};
+
+/// The tinted pane with two sets of params: each as the CPU draws it, and
+/// the two apart (the shader reads its params).
+pub fn params(d: Draw) !void {
+    const gpa = testing.allocator;
+    var a: Tinted = .{ .pane = .{ .blur = 2, .shader = &tint_shader, .params = .{ .{ 0.8, 0.9, 1.1, 0.05 }, @splat(0), @splat(0), @splat(0) } } };
+    var b: Tinted = .{ .pane = .{ .blur = 2, .shader = &tint_shader, .params = .{ .{ 0.3, 1.0, 0.5, 0.2 }, @splat(0), @splat(0), @splat(0) } } };
+    const fa = try viewFrame(d, .init(&a, Tinted.view), 120, 60);
+    defer fa.deinit(gpa);
+    const fb = try viewFrame(d, .init(&b, Tinted.view), 120, 60);
+    defer fb.deinit(gpa);
+    var apart: usize = 0;
+    for (fa.bytes, fb.bytes) |x, y| apart += @intFromBool((if (x > y) x - y else y - x) > 8);
+    // The pane covers about half the frame's pixels.
+    try testing.expect(apart > fa.bytes.len / 8);
 }
 
 /// A view's frame on `d` and on the CPU: within a level or two.
 pub fn compareView(d: Draw, view: ui.View, w: f32, h: f32) !void {
+    const frame = try viewFrame(d, view, w, h);
+    frame.deinit(testing.allocator);
+}
+
+/// `compareView`, returning `d`'s frame.
+fn viewFrame(d: Draw, view: ui.View, w: f32, h: f32) !gpu.Pixels {
     const gpa = testing.allocator;
     var t: ui.Tester = undefined;
     try t.init(gpa, view, .{ .width = w, .height = h });
@@ -141,7 +165,7 @@ pub fn compareView(d: Draw, view: ui.View, w: f32, h: f32) !void {
     t.settle(1);
     d.sync(d.ctx, t.text.atlas.mask(), t.text.atlas.generation, &t);
     const frame = try d.draw(d.ctx, gpa, t.instances.items, t.size, t.scale, t.theme.background);
-    defer frame.deinit(gpa);
+    errdefer frame.deinit(gpa);
     const cpu = try gpa.alloc(u8, frame.bytes.len);
     defer gpa.free(cpu);
     raster.draw(.{ .bytes = cpu, .width = frame.width, .height = frame.height }, t.instances.items, t.text.atlas.mask(), t.text.images.pictures(), t.scale, t.theme.background);
@@ -156,6 +180,7 @@ pub fn compareView(d: Draw, view: ui.View, w: f32, h: f32) !void {
         std.debug.print("by rows: {any}\n", .{bands});
         return e;
     };
+    return frame;
 }
 
 /// Random frames of transformed instances of every kind and gradients.
@@ -260,6 +285,10 @@ test "Direct3D draws transforms, gradients, effects and blurred layers as the CP
     try withD3d(widgets);
 }
 
+test "Direct3D draws an effect's params as the CPU renderer does" {
+    try withD3d(params);
+}
+
 test "Direct3D draws random transformed instances and gradients as the CPU renderer does" {
     try withD3d(random);
 }
@@ -299,6 +328,10 @@ test "OpenGL ES draws transforms, gradients, effects and blurred layers as the C
     try withGl(true, widgets);
 }
 
+test "OpenGL draws an effect's params as the CPU renderer does" {
+    try withGl(false, params);
+}
+
 test "OpenGL draws random transformed instances and gradients as the CPU renderer does" {
     try withGl(false, random);
 }
@@ -308,8 +341,7 @@ test "OpenGL ES draws random transformed instances and gradients as the CPU rend
 }
 
 // Vulkan, where there is a loader and a device (Mesa's lavapipe in the
-// container). It has no effect shaders of their own (`vk_fx.zig`): the
-// widgets scene's tinted pane is a plain effect there.
+// container): the tint effect from its SPIR-V (`tint_shader.spirv`).
 const vk = @import("vk.zig");
 
 fn vkSync(ctx: *anyopaque, mask: raster.Mask, generation: u64, t: ?*ui.Tester) void {
@@ -331,7 +363,11 @@ pub fn withVk(comptime f: fn (Draw) anyerror!void) !void {
 }
 
 test "Vulkan draws transforms, gradients, effects and blurred layers as the CPU renderer does" {
-    try withVk(plainWidgets);
+    try withVk(widgets);
+}
+
+test "Vulkan draws an effect's params as the CPU renderer does" {
+    try withVk(params);
 }
 
 test "Vulkan draws random transformed instances and gradients as the CPU renderer does" {

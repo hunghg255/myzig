@@ -187,6 +187,7 @@ Shader box là một backdrop effect ([Biến đổi và hiệu ứng](transform
 - Direct3D, OpenGL, WebGL và Metal compile mã nguồn đã sinh một lần cho mỗi shader, ở lần đầu vẽ nó.
 - CPU renderer chạy bản song sinh, một hàm sinh ra từ cùng chương trình đó lúc compile.
 - Mã nguồn đã sinh nằm trong `shader.effect` (`hlsl`, `glsl`, `msl`). Cách bố trí các uniform nằm trong `shader.uniforms`.
+- Renderer Vulkan thử nghiệm vẽ shader box mà không có shader: ZSL chưa sinh SPIR-V.
 
 Shader box để `time` theo đồng hồ sẽ xin mọi frame, nên app cứ vẽ liên tục khi nó đang hiện. Shader box không dùng đồng hồ thì được vẽ cùng những frame mà phần còn lại của view xin, như mọi box khác.
 

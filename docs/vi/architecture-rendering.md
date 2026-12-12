@@ -239,7 +239,9 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
   - `MYZIG_RENDERER=cpu` hoặc `gl` giữ cửa sổ khỏi Vulkan.
   - Windows vẫn dùng Direct3D 11. Hiện qua swap chain (Windows) và không đọc ngược (Linux) còn phải làm.
 - Hiệu ứng và layer bị blur chạy được. Các pass hiệu ứng không bị clip theo part, giống OpenGL và CPU.
-- Shader của hiệu ứng vẽ từ SPIR-V biên dịch trước (`effect.Shader.spirv`). Không có nó, hiệu ứng được vẽ như hiệu ứng thường.
+- Shader của hiệu ứng vẽ từ SPIR-V làm sẵn từ trước (`effect.Shader.spirv`). Không có nó, hiệu ứng được vẽ như hiệu ứng thường.
+- Shader ZSL và shader box sinh SPIR-V ngay lúc Zig compile, trong bản build Vulkan và test (`ui/shader/spirv.zig`). Không cần chạy công cụ ngoài nào.
+- Module đó là module của hiệu ứng thường (`vk_fx_effect.spv`), với `effect_color` được thay bằng các hàm của shader. Pass bao quanh chúng là output của glslang từ `gl_fx.glsl`, nên khớp với OpenGL.
 - Tham số hiệu ứng nằm trong một uniform buffer, set 1, vì push constant đã đầy.
 
 | File | Chứa |
@@ -249,6 +251,7 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 | `ui/vk_fx.zig`, `vk_fx_setup.zig` | hiệu ứng và layer bị blur |
 | `ui/vk.glsl`, `vk_fx.glsl` | các shader, dùng chung mã nguồn với `gl.glsl` và `gl_fx.glsl` qua `VK_BACKEND` |
 | `ui/vk_effect.glsl` | pass hiệu ứng mà GLSL của shader hiệu ứng được biên dịch qua |
+| `ui/shader/spirv.zig`, `spirv_fn.zig`, `spirv_expr.zig` | SPIR-V của ZSL: đọc module của hiệu ứng thường, rồi sinh các hàm của shader vào đó |
 | `ui/vk_spv/*.spv`, `vk_shaders.zig` | SPIR-V, được commit và nhúng vào |
 | `ui/testdata/tint*` | GLSL của hiệu ứng dùng trong test và SPIR-V của nó |
 
@@ -265,7 +268,7 @@ Dòng thứ hai bật validation layer của Khronos, gồm cả sync validation
 
 Hạn chế:
 
-- Shader ZSL và plugin glass chưa có SPIR-V, nên được vẽ như hiệu ứng thường.
+- Shader của plugin glass chưa có SPIR-V, nên được vẽ như hiệu ứng thường.
 - Chưa chạy trên Windows hay GPU thật.
 - Chưa có swapchain: cửa sổ chưa vẽ bằng nó.
 
@@ -290,6 +293,7 @@ Test render cùng các frame theo cả hai cách rồi so sánh, sai lệch ch�
 | `ui/vk_test.zig` | Vulkan offscreen với CPU trên lavapipe, gồm hiệu ứng và part; bỏ qua nếu không có driver |
 | `ui/gpu_fx_test.zig` | mọi renderer GPU với CPU trên đường tổng quát: transform ngẫu nhiên mọi loại, gradient, backdrop effect thường và có shader, layer bị blur, trong frame widget và frame ngẫu nhiên |
 | `ui/shader/tests_gpu.zig` | shader của `ui.shader` trên từng GPU với bản sao CPU của chúng |
+| `ui/shader/tests_spirv.zig` | SPIR-V của ZSL được `spirv-val` kiểm tra, và từng shader test trên Vulkan so với bản sao CPU của nó |
 | `ui/damage_test.zig` | frame vẽ một phần với frame vẽ toàn bộ, từng byte: CPU, Direct3D 11 (một texture, và swap chain của một cửa sổ ẩn), OpenGL 3.3 và ES 3.0 |
 
 `ui.gpu_testing` export `gpu_fx_test.zig`, để plugin giữ hiệu ứng của mình theo cùng chuẩn. Shader của plugin glass có bản sao CPU phải vẽ ra đúng các pixel đó.

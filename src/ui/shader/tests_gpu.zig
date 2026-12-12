@@ -116,3 +116,7 @@ test "OpenGL draws shader boxes as the CPU twin does" {
 test "OpenGL ES draws shader boxes as the CPU twin does" {
     try fx.withGl(true, compare);
 }
+
+test "Vulkan draws shader boxes as the CPU twin does" {
+    try fx.withVk(compare);
+}

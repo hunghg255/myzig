@@ -1,7 +1,8 @@
 //! Shaders written once, drawn by every renderer: a small language in
 //! Zig's syntax (`parse.zig`), compiled at compile time into HLSL
-//! (Direct3D 11), GLSL (OpenGL 3.3, OpenGL ES 3.0 and WebGL 2), Metal and
-//! a CPU twin of Zig code (`cpu.zig`) that draws the same pixels, within
+//! (Direct3D 11), GLSL (OpenGL 3.3, OpenGL ES 3.0 and WebGL 2), Metal,
+//! SPIR-V for Vulkan (`spirv.zig`, in builds that may use it) and a CPU
+//! twin of Zig code (`cpu.zig`) that draws the same pixels, within
 //! rounding, where no GPU draws (the CPU renderer, `ui.Tester`). A shader
 //! fills a box, through the renderers' backdrop effects (`effect.zig`):
 //!
@@ -45,9 +46,12 @@
 //! Uniforms share the effect's sixteen floats: fifteen are theirs (a
 //! vec3 takes three), the last holds the pixels a point.
 const std = @import("std");
+const builtin = @import("builtin");
+const options = @import("build_options");
 const ir = @import("ir.zig");
 const check = @import("check.zig");
 const emit = @import("emit.zig");
+const spirv = @import("spirv.zig");
 const effect = @import("../effect.zig");
 const types = @import("../types.zig");
 
@@ -66,11 +70,23 @@ pub const Shader = struct {
     }
 };
 
+/// Whether shaders carry SPIR-V (`spirv.zig`): only builds that may draw
+/// with Vulkan (`-Dvulkan=true` on Linux) and tests, so other apps neither
+/// make it nor hold it.
+const with_spirv = builtin.is_test or (builtin.os.tag == .linux and @hasDecl(options, "vulkan") and options.vulkan);
+
 /// Compiles shader `src` at compile time; `name` tells it apart in logs.
 pub fn compile(comptime name: []const u8, comptime src: []const u8) Shader {
     const B = Built(name, src);
     return .{
-        .effect = .{ .name = name, .cpu = B.Twin.color, .hlsl = &B.hlsl, .glsl = &B.glsl, .msl = &B.msl },
+        .effect = .{
+            .name = name,
+            .cpu = B.Twin.color,
+            .hlsl = &B.hlsl,
+            .glsl = &B.glsl,
+            .msl = &B.msl,
+            .spirv = if (with_spirv) &B.Spirv.words else &.{},
+        },
         .uniforms = &B.uniforms,
     };
 }
@@ -96,6 +112,17 @@ fn Built(comptime name: []const u8, comptime src: []const u8) type {
                 out.* = .{ .name = program.text(u.name), .ty = u.ty, .offset = u.offset };
             }
             break :blk list;
+        };
+
+        const Spirv = struct {
+            const out: spirv.Out = o: {
+                @setEvalBranchQuota(400_000_000);
+                var m: spirv.Module = undefined;
+                var o: spirv.Out = .{};
+                if (spirv.build(&program, &spirv.base, &m, &o)) |e| @compileError("shader '" ++ name ++ "': SPIR-V: " ++ e);
+                break :o o;
+            };
+            const words = out.array();
         };
 
         fn Text(comptime d: emit.Dialect) type {

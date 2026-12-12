@@ -8,6 +8,7 @@ time into:
 - HLSL (Direct3D 11);
 - GLSL (OpenGL 3.3, OpenGL ES 3.0 and WebGL 2);
 - Metal;
+- SPIR-V for Vulkan, in builds that may draw with it;
 - a CPU twin of Zig code that draws the same pixels, within rounding,
   where no GPU draws: the CPU renderer and `ui.Tester`.
 
@@ -219,10 +220,26 @@ A shader box is a backdrop effect ([Transforms and effects](transforms.md)):
   shader, the first time they draw it.
 - The CPU renderer runs the twin, a function generated from the same
   program at compile time.
-- The generated sources are in `shader.effect` (`hlsl`, `glsl`, `msl`).
-  The uniforms' layout is in `shader.uniforms`.
-- The experimental Vulkan renderer draws a shader box without its
-  shader: ZSL makes no SPIR-V yet.
+- The generated sources are in `shader.effect` (`hlsl`, `glsl`, `msl`,
+  `spirv`). The uniforms' layout is in `shader.uniforms`.
+- The experimental Vulkan renderer compiles nothing at run time. ZSL
+  makes the SPIR-V at compile time, with no external tools.
+- Only builds that may draw with Vulkan make it: `-Dvulkan=true` on Linux,
+  and tests. Elsewhere `spirv` is empty, so other apps neither wait for it
+  nor carry it.
+
+<details>
+<summary>How the SPIR-V is made</summary>
+
+- The module starts from the plain effect's SPIR-V
+  (`src/ui/vk_spv/vk_fx_effect.spv`). Its pass is `gl_fx.glsl`'s, so
+  sampling, shape, clip and rounding match OpenGL.
+- ZSL replaces that module's `effect_color` with the shader's functions
+  (`src/ui/shader/spirv*.zig`). Math builtins are GLSL.std.450's.
+- Each module adds about 26 KB to a Vulkan build. It costs about a quarter
+  of a second of compile time.
+
+</details>
 
 A shader box whose `time` is left to the clock asks for every frame, so
 it keeps the app drawing while it is shown. One without it is drawn with
@@ -248,6 +265,8 @@ defer px.deinit(gpa);
   tests in `examples/blackhole`, `wind`, `chat-glow`, `effort-slider` and
   `mayoi`.
 - `src/ui/shader/tests_gpu.zig` draws shaders that use every part of the
-  language with Direct3D 11 (on Windows) and OpenGL (through EGL, on
-  Linux). It checks that they match the CPU twin within a level or two.
+  language with Direct3D 11 (on Windows), OpenGL (through EGL, on Linux)
+  and Vulkan. It checks that they match the CPU twin within a level or two.
+- `src/ui/shader/tests_spirv.zig` checks each SPIR-V module with
+  `spirv-val`, where it is installed.
 - `ui.gpu_testing` offers the same comparison to plugins' tests.

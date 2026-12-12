@@ -12,7 +12,8 @@
 //! again when `apply` returns.
 //!
 //! Vulkan compiles no GLSL at run time: an effect's shader draws from its
-//! SPIR-V (`effect.Shader.spirv`, compiled ahead of time through
+//! SPIR-V (`effect.Shader.spirv`: a ZSL shader's made at compile time by
+//! `shader/spirv.zig`, other GLSL compiled ahead of time through
 //! `vk_effect.glsl`), a pipeline made when it first draws; one without
 //! draws as the plain effect, its backdrop blurred but not changed. The
 //! effect's params do not fit beside the push constants: they go in a

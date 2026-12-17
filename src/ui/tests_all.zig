@@ -201,6 +201,9 @@ test {
     if (!@import("text.zig").portable) _ = @import("shaper.zig");
     _ = @import("raster.zig");
     _ = @import("raster_lanes.zig");
+    _ = @import("raster_shadow.zig");
+    _ = @import("raster_test.zig");
+    _ = @import("raster_sched_test.zig");
     _ = @import("raster_fill.zig");
     _ = @import("raster_picture_test.zig");
     _ = @import("tests_raster.zig");

@@ -83,12 +83,38 @@ pub const QuadRow = struct {
 /// border, where no clip rounds its corners (the general path of
 /// `raster.quad`, whose cut is then 1).
 pub fn quadEdges(bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void {
+    edges(false, bytes, row, x0, x1, q);
+}
+
+/// `quadEdges`, but a run of lanes between the corners, where the pixel is
+/// the same all along, takes the first such run's (`raster_sched.fast`).
+pub fn quadEdgesFlat(bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void {
+    edges(true, bytes, row, x0, x1, q);
+}
+
+inline fn edges(comptime flats: bool, bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void {
+    const qy_s = @abs(q.py) - q.hh + q.r;
+    // Where `qx` is at most `qy` and 0, the distance is `qy`'s alone (no
+    // lane of `mx`, nor of `max(qx, qy)`, then differs): the pixel is the
+    // same all along, found once.
+    const lim = splat(@min(qy_s, 0));
+    var same: ?[4]V = null;
+    var fill: ?u32 = null;
     var x = x0;
     while (x < x1) : (x += lanes) {
         const pxl = centers(x, q.inv) - splat(q.cx);
         // raster.roundedBox, lane by lane.
         const qx = @abs(pxl) - splat(q.hw) + splat(q.r);
-        const qy = splat(@abs(q.py) - q.hh + q.r);
+        const flat = flats and @reduce(.And, qx <= lim);
+        if (flat) if (same) |src| {
+            const n = @min(lanes, x1 - x);
+            // Opaque, it is what blending gives over any pixel.
+            if (fill) |px| {
+                @memset(@as([*]align(1) u32, @ptrCast(bytes[row + x * 4 ..].ptr))[0..n], px);
+            } else blendRun(bytes, row + x * 4, src, n);
+            continue;
+        };
+        const qy = splat(qy_s);
         const mx = @max(qx, splat(0));
         const my = @max(qy, splat(0));
         const len = @sqrt(mx * mx + my * my);
@@ -102,7 +128,16 @@ pub fn quadEdges(bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void
         const ba = splat(q.bc[3]) * t * coverage;
         var col: [3]V = undefined;
         for (0..3) |k| col[k] = splat(q.c[k]) * fa + splat(q.bc[k]) * ba;
-        blendRun(bytes, row + x * 4, .{ col[2], col[1], col[0], fa + ba }, @min(lanes, x1 - x));
+        const src: [4]V = .{ col[2], col[1], col[0], fa + ba };
+        if (flat) {
+            same = src;
+            if (@reduce(.And, src[3] == splat(1))) {
+                var px: [lanes * 4]u8 = @splat(0);
+                blendRun(&px, 0, src, lanes);
+                fill = @bitCast(px[0..4].*);
+            }
+        }
+        blendRun(bytes, row + x * 4, src, @min(lanes, x1 - x));
     }
 }
 
@@ -141,6 +176,45 @@ test "quads and shadows drawn lanes at a time are what the per-pixel path draws"
         }
         raster.draw(.{ .bytes = a, .width = w, .height = h }, &plain, .{ .pixels = &.{}, .size = 0 }, .{}, 2, .{ .r = 0.2, .g = 0.5, .b = 0.9 });
         raster.draw(.{ .bytes = b, .width = w, .height = h }, &cut, .{ .pixels = &.{}, .size = 0 }, .{}, 2, .{ .r = 0.2, .g = 0.5, .b = 0.9 });
+        try std.testing.expectEqualSlices(u8, b, a);
+    }
+}
+
+test "a quad's row between its corners, the same all along, is what the per-pixel path draws" {
+    const gpu = @import("gpu.zig");
+    const gpa = std.testing.allocator;
+    var prng: std.Random.DefaultPrng = .init(0x9111);
+    const rnd = prng.random();
+    const w = 320;
+    const h = 160;
+    const a = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(a);
+    const b = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(b);
+    for (0..80) |_| {
+        // Pills and boxes whose corners take most of their height, as
+        // stripes: whole rows go through their corners' arcs.
+        var plain: [16]gpu.Instance = undefined;
+        var cut: [16]gpu.Instance = undefined;
+        for (&plain, &cut) |*p, *q| {
+            const ht = 0.5 + rnd.float(f32) * 30;
+            const r = if (rnd.boolean()) ht / 2 else rnd.float(f32) * ht;
+            p.* = .{
+                .rect = .{ rnd.float(f32) * 60 - 10, rnd.float(f32) * 70 - 5, 1 + rnd.float(f32) * 150, ht },
+                .color = .{ rnd.float(f32), rnd.float(f32), rnd.float(f32), if (rnd.boolean()) 1 else rnd.float(f32) },
+                .border_color = .{ rnd.float(f32), rnd.float(f32), rnd.float(f32), if (rnd.boolean()) 1 else rnd.float(f32) },
+                .radius = r,
+                .border_width = if (rnd.boolean()) 0 else rnd.float(f32) * 4,
+                .kind = gpu.Kind.quad,
+            };
+            q.* = p.*;
+            q.clip_round = gpu.clipRound(8, 15);
+        }
+        const scale: f32 = if (rnd.boolean()) 2 else 1 + rnd.float(f32) * 2;
+        // The fast way (`raster_sched.fast`), and the per-pixel one.
+        const sched = @import("raster_sched.zig");
+        sched.drawFast(.{ .bytes = a, .width = w, .height = h }, &plain, scale);
+        sched.drawFast(.{ .bytes = b, .width = w, .height = h }, &cut, scale);
         try std.testing.expectEqualSlices(u8, b, a);
     }
 }

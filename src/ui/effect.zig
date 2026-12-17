@@ -70,7 +70,24 @@ pub const Shader = struct {
     /// `vec4 params[8]`). A ZSL shader is wide when its uniforms take more
     /// than fifteen floats.
     wide: bool = false,
+    /// How the CPU renderer draws a frame with this shader's effect: as one
+    /// job its cores share (`raster_sched.zig`, a `raster_sched.OneJob`).
+    /// Only apps with a shader carry that code; leave it as it is.
+    cpu_frame: ?*const anyopaque = one_job,
 };
+
+/// `Shader.cpu_frame`, where the CPU renderer draws apps' windows (not on
+/// macOS but in tests: the Tester draws there, without it).
+const one_job: ?*const anyopaque = if (builtin.os.tag == .macos and !builtin.is_test) null else @ptrCast(&@import("raster_sched.zig").draw);
+
+/// The first `Shader.cpu_frame` of the frame's effects, if any.
+pub fn oneJob(instances: []const gpu.Instance, rows: []const [4]f32) ?*const anyopaque {
+    for (instances) |*i| if (i.kind == gpu.Kind.effect) {
+        const s = shaderOf(rows, @intFromFloat(i.uv[0])) orelse continue;
+        if (s.cpu_frame) |f| return f;
+    };
+    return null;
+}
 
 /// Whether shaders carry SPIR-V: only builds that may draw with Vulkan
 /// (`-Dvulkan=true` on Linux) and tests, so other apps neither make it nor

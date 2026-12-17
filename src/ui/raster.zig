@@ -14,6 +14,7 @@ const builtin = @import("builtin");
 const types = @import("types.zig");
 const gpu = @import("gpu.zig");
 const shadow = @import("raster_shadow.zig").shadow;
+const effect = @import("effect.zig");
 const lanes = @import("raster_lanes.zig");
 const xf = @import("raster_xf.zig");
 const fx = @import("raster_fx.zig");
@@ -40,11 +41,12 @@ const band_rows = 64;
 /// worth waking a thread of the pool (`raster_pool.zig`) for.
 const work_per_core = 1 << 18;
 const pool = @import("raster_pool.zig");
+const sched = @import("raster_sched.zig");
 const max_workers = pool.max;
 
 /// About how much drawing a frame is: clearing it, and the pixels its
 /// instances cover, a shadow's costing more.
-fn work(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f32, scale: f32, part: [4]usize) usize {
+pub fn work(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f32, scale: f32, part: [4]usize) usize {
     var total = (part[2] - part[0]) * (part[3] - part[1]) / 4;
     for (instances) |*i| {
         const b = boundsOf(out, i, rows, scale) orelse continue;
@@ -59,7 +61,7 @@ fn work(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f32, 
     return total;
 }
 
-const Frame = struct {
+pub const Frame = struct {
     out: gpu.Pixels,
     instances: []const gpu.Instance,
     rows: []const [4]f32,
@@ -70,6 +72,8 @@ const Frame = struct {
     clear: ?u32,
     /// The pixels drawn (x0, y0, x1, y1): the frame's, or a part of it.
     part: [4]usize,
+    /// Faster ways to the same pixels, which only `raster_sched` sets.
+    fast: ?*const sched.Fast = null,
     next: std.atomic.Value(usize) = .init(0),
 
     fn shared(ctx: *anyopaque) void {
@@ -87,7 +91,8 @@ const Frame = struct {
         }
     }
 
-    fn bandRows(f: *const Frame, y0: usize, y1: usize) void {
+    /// Draws rows [y0, y1) of the part.
+    pub fn bandRows(f: *const Frame, y0: usize, y1: usize) void {
         const p = f.part;
         if (f.clear) |px| f.clearRows(px, y0, y1);
         for (f.instances, 0..) |*i, k| {
@@ -103,8 +108,8 @@ const Frame = struct {
                 // A box's shadow comes just before the box: under its
                 // opaque fill the shadow is not seen.
                 const next = if (k + 1 < f.instances.len) &f.instances[k + 1] else null;
-                shadow(f.out, i, f.scale, b, coverOf(f.out, next, f.scale));
-            } else drawOne(f.out, i, f.mask, f.pictures, f.scale, b);
+                (if (f.fast) |x| x.shadow else &shadow)(f.out, i, f.scale, b, coverOf(f.out, next, f.scale));
+            } else drawOne(f, i, b);
         }
     }
 
@@ -120,7 +125,7 @@ const Frame = struct {
         for (y0..y1) |y| {
             const at = y * f.out.width;
             var span: [2]usize = .{ p[2], p[2] };
-            if (lb) |b| if (y >= b[1] and y < b[3]) {
+            if (lb) |b| if (y >= b[1] and y < b[3] and @max(b[0], p[0]) < @min(b[2], p[2])) {
                 span = inner.span(@max(b[0], p[0]), @min(b[2], p[2]), y);
             };
             if (span[0] == span[1]) {
@@ -146,6 +151,15 @@ pub fn draw(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictur
 /// effects and layers that meet the part must lie in it (`damage.grow`),
 /// and those outside are not drawn.
 pub fn drawPart(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictures: Pictures, scale: f32, clear: types.Color, part_in: [4]usize) void {
+    drawWith(true, out, instances, mask, pictures, scale, clear, part_in);
+}
+
+/// `drawPart` part by part, as a frame with no shader effect: for tests.
+pub fn drawPartByPart(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictures: Pictures, scale: f32, clear: types.Color, part_in: [4]usize) void {
+    drawWith(false, out, instances, mask, pictures, scale, clear, part_in);
+}
+
+fn drawWith(comptime one_job: bool, out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictures: Pictures, scale: f32, clear: types.Color, part_in: [4]usize) void {
     const part: [4]usize = .{ @min(part_in[0], out.width), @min(part_in[1], out.height), @min(part_in[2], out.width), @min(part_in[3], out.height) };
     if (part[2] <= part[0] or part[3] <= part[1]) return;
     const px: [4]u8 = .{ unit(clear.b), unit(clear.g), unit(clear.r), 255 };
@@ -156,6 +170,8 @@ pub fn drawPart(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pi
     var first = true;
     var layers: fx.Layers = .{};
     defer layers.deinit();
+    // With a shader effect, one job for all the cores (`Shader.cpu_frame`).
+    if (one_job) if (effect.oneJob(fr.instances, fr.rows)) |p| if (@as(*const sched.OneJob, @ptrCast(@alignCast(p)))(out, fr, mask, pictures, scale, @bitCast(px), part, &markers, &layers.scratch)) return;
     var k: usize = 0;
     while (k < fr.instances.len) {
         if (!fx.marker(fr.instances[k].kind)) {
@@ -190,7 +206,7 @@ fn segment(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f3
 }
 
 /// The pixels an instance covers, whichever path draws it.
-fn boundsOf(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale: f32) ?[4]usize {
+pub fn boundsOf(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale: f32) ?[4]usize {
     if (xf.general(i)) return xf.bounds(out.width, out.height, i, rows, scale);
     return bounds(out, i, scale);
 }
@@ -223,10 +239,10 @@ fn bounds(out: gpu.Pixels, i: *const gpu.Instance, scale: f32) ?[4]usize {
     return .{ @intFromFloat(px0), @intFromFloat(py0), @intFromFloat(px1), @intFromFloat(py1) };
 }
 
-fn drawOne(out: gpu.Pixels, i: *const gpu.Instance, mask: Mask, pictures: Pictures, scale: f32, b: [4]usize) void {
-    if (i.kind == gpu.Kind.text) return glyph(out, i, mask, scale, b);
-    if (i.kind == gpu.Kind.image) return picture(out, i, pictures, scale, b);
-    quad(out, i, scale, b);
+fn drawOne(f: *const Frame, i: *const gpu.Instance, b: [4]usize) void {
+    if (i.kind == gpu.Kind.text) return glyph(f.out, i, f.mask, f.scale, b);
+    if (i.kind == gpu.Kind.image) return picture(f.out, i, f.pictures, f.scale, b);
+    quad(f.out, i, f.scale, b, if (f.fast) |x| x.edges else &lanes.quadEdges);
 }
 
 /// The pixels `next` sets to its fill whatever is under them, when it is
@@ -328,7 +344,7 @@ pub inline fn centerOf(x: usize, inv: f32) f32 {
     return (@as(f32, @floatFromInt(x)) + 0.5) * inv;
 }
 
-fn quad(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize) void {
+fn quad(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, quad_edges: *const @TypeOf(lanes.quadEdges)) void {
     const inner: Inner = .of(i, scale);
     const hw = inner.hw;
     const hh = inner.hh;
@@ -364,7 +380,7 @@ fn quad(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize) void {
             // The clear (`Frame.clearRows`) leaves this span to the first quad.
             const span = inner.span(b[0], b[2], y);
             // Continuous corners' edges are drawn a pixel at a time.
-            const edges = if (cont) &quadPixels else &lanes.quadEdges;
+            const edges = if (cont) &quadPixels else quad_edges;
             if (span[0] == span[1]) {
                 edges(out.bytes, row, b[0], b[2], q);
                 continue;
@@ -544,51 +560,4 @@ pub fn pictureEach(out: gpu.Pixels, i: *const gpu.Instance, p: Pictures, scale: 
             blend(out.bytes, row + x * 4, t[2] * k, t[1] * k, t[0] * k, t[3] * k);
         }
     }
-}
-
-test "rounded boxes, borders, glyphs and shadows" {
-    const gpa = std.testing.allocator;
-    const bytes = try gpa.alloc(u8, 40 * 40 * 4);
-    defer gpa.free(bytes);
-    const out: gpu.Pixels = .{ .bytes = bytes, .width = 40, .height = 40 };
-    var texels: [4]u8 = .{ 255, 255, 255, 255 };
-    draw(out, &.{
-        .{ .rect = .{ 2, 2, 16, 16 }, .color = .{ 1, 0, 0, 1 }, .radius = 4 },
-        .{ .rect = .{ 0, 0, 10, 10 }, .color = .{ 0, 0, 1, 1 }, .uv = .{ 0, 0, 1, 1 }, .kind = gpu.Kind.text, .clip = .{ 0, 0, 5, 20 } },
-    }, .{ .pixels = &texels, .size = 2 }, .{}, 2, .{ .r = 1, .g = 1, .b = 1 });
-    const at = struct {
-        fn f(o: gpu.Pixels, x: usize, y: usize) [4]u8 {
-            return o.bytes[(y * o.width + x) * 4 ..][0..4].*;
-        }
-    }.f;
-    // The middle of the box is red (BGRA); its rounded corner is not.
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 20, 20));
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 4, 34));
-    // The glyph is blue where its clip lets it be.
-    try std.testing.expectEqual([4]u8{ 255, 0, 0, 255 }, at(out, 2, 2));
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 15, 2));
-}
-
-test "a clip's rounded corners cut what it clips, only where asked" {
-    const gpa = std.testing.allocator;
-    const bytes = try gpa.alloc(u8, 40 * 40 * 4);
-    defer gpa.free(bytes);
-    const out: gpu.Pixels = .{ .bytes = bytes, .width = 40, .height = 40 };
-    // A square filling its clip, whose left corners round by 8.
-    draw(out, &.{
-        .{ .rect = .{ 0, 0, 20, 20 }, .color = .{ 1, 0, 0, 1 }, .clip = .{ 0, 0, 20, 20 }, .clip_round = gpu.clipRound(8, 1 | 8) },
-    }, .{ .pixels = &.{}, .size = 0 }, .{}, 2, .{ .r = 1, .g = 1, .b = 1 });
-    const at = struct {
-        fn f(o: gpu.Pixels, x: usize, y: usize) [4]u8 {
-            return o.bytes[(y * o.width + x) * 4 ..][0..4].*;
-        }
-    }.f;
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 0, 0));
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 0, 39));
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 39, 0));
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 39, 39));
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 20, 20));
-    const unpacked = gpu.clipCorners(gpu.clipRound(8, 1 | 8));
-    try std.testing.expectEqual(@as(f32, 8), unpacked.radius);
-    try std.testing.expectEqual(@as(u4, 9), unpacked.corners);
 }

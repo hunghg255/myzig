@@ -30,6 +30,15 @@ pub const State = struct {
             s.demos.show.turn = null;
             s.switchTheme(c, at);
         }
+        // The action button's sweep: the page stays in its look.
+        if (s.demos.action.turn) {
+            s.demos.action.turn = false;
+            if (s.demos.action.rect) |r| s.sweep.turn(c, s.sweep.look, liquid.sweepFrom(c, r, .top), .{
+                .tune = liquid.action_sweep,
+                .old_bg = theme.of(s.sweep.look).background,
+                .new_bg = theme.of(s.sweep.look).background,
+            });
+        }
     }
 
     /// The theme's switch was pressed at `center`: the page turns.

@@ -12,22 +12,25 @@
 // spiral.
 // The point, in the box's points.
 uniform o: vec2;
-// The length the lean is measured by, and where the field ends.
+// The length the lean is measured by: the field ends 1.15 of it from the
+// point, and the page moves by span / 600 of GATHER's numbers (0.25 to 1).
 uniform span: f32;
-uniform reach: f32;
-// How hard the page moves, by the span (0.25 to 1).
-uniform scale: f32;
 uniform gather: f32;
 uniform haze: f32;
-// The crest, in points from the point; its half-width; its strength.
+// The crest, in points from the point, and its strength.
 uniform front: f32;
-uniform width: f32;
 uniform ring: f32;
+// The ring of blur around the point, in points (GATHER.haze: a toast's
+// is wider).
+uniform haze_px: f32;
+// What is left as it is, live: its centre and half size in the box's
+// points (no size: nothing is), and its corner radius.
+uniform keep: vec4;
+uniform keep_r: f32;
 
-// GATHER's pull, falloff, haze, crest, trough, wake and split.
+// GATHER's pull, falloff, crest, trough, wake and split.
 const pull = 0.16;
 const falloff = 0.45;
-const haze_px = 16.0;
 const crest_px = 22.0;
 const trough_px = 8.0;
 const wake_px = 14.0;
@@ -70,6 +73,10 @@ fn soft(p: vec2, r: f32) vec3 {
 }
 
 pub fn fragment(pos: vec2) vec4 {
+    const reach = span * 1.15;
+    const scale = clamp(span / 600, 0.25, 1);
+    // The crest's half-width: half the reach over the root of GATHER.tight.
+    const width = 0.5 * reach / sqrt(28.0);
     const d = pos - o;
     const dist = length(d);
     var dir = vec2(0);
@@ -94,7 +101,11 @@ pub fn fragment(pos: vec2) vec4 {
 
     move *= within;
     blur *= within;
-    const shown = smoothstep(0.2, 1.2, length(move) + blur);
+    var shown = smoothstep(0.2, 1.2, length(move) + blur);
+    if (keep.z > 0) {
+        const q = abs(pos - keep.xy) - keep.zw + keep_r;
+        shown *= smoothstep(-0.5, 0.5, length(max(q, vec2(0))) + min(max(q.x, q.y), 0) - keep_r);
+    }
     if (shown <= 0) {
         return vec4(0);
     }

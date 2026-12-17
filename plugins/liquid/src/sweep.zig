@@ -29,12 +29,11 @@ pub const Palette = time.Palette;
 pub const Side = time.Side;
 pub const Frame = time.Frame;
 
-const cpu = @import("sweep_cpu.zig");
 const field = @import("sweep_field.zig");
+const gather = @import("gather.zig");
 
-const lean_zsl = ui.shader.compile("liquid.lean", @embedFile("sweep_lean.zsl"));
-/// The lean: compiled for the GPUs, written out for the CPU.
-pub const lean_shader = cpu.with(&lean_zsl, cpu.Lean(&lean_zsl).color);
+/// The lean (`gather.zig`).
+pub const lean_shader = gather.lean_shader;
 
 /// What `turn` takes besides the new look.
 pub const Options = struct {
@@ -43,6 +42,9 @@ pub const Options = struct {
     /// towards the other's.
     old_bg: ui.Color = .white,
     new_bg: ui.Color = .black,
+    /// What is left as it is, live, while the old page leans in around
+    /// it (the button that turns the page).
+    keep: ?gather.Keep = null,
 };
 
 /// A page drawn in looks of type `Look` (a theme), which turns from one to
@@ -216,32 +218,7 @@ pub fn Sweep(comptime Look: type) type {
 
         /// The lean of the old page, over the field around the point.
         fn lean(s: *Self, c: *ui.Context, f: Frame) void {
-            if (f.gather <= 0 and f.haze <= 0 and f.ring <= 0) return;
-            const span = @max(120, @min(c.size.w, c.size.h));
-            const reach = span * 1.15;
-            const scale = std.math.clamp(span / 600, 0.25, 1);
-            const front = f.along * reach;
-            const width = 0.5 * reach / @sqrt(28.0);
-            // Past `out` the page moves by less than a fifth of a point,
-            // where the shader leaves it as it is: the box ends there.
-            const out = moves(f, span, reach, scale, front, width) + 16;
-            const x0 = @max(0, @floor(s.point.x - out));
-            const y0 = @max(0, @floor(s.point.y - out));
-            const x1 = @min(c.size.w, @ceil(s.point.x + out));
-            const y1 = @min(c.size.h, @ceil(s.point.y + out));
-            if (x1 - x0 < 8 or y1 - y0 < 8) return;
-            const fx = ui.shaderEffect(c, &lean_shader, .{
-                .o = [2]f32{ s.point.x - x0, s.point.y - y0 },
-                .span = span,
-                .reach = reach,
-                .scale = scale,
-                .gather = f.gather,
-                .haze = f.haze,
-                .front = front,
-                .width = width,
-                .ring = f.ring,
-            }, null, .{});
-            _ = c.leaf(.{ .absolute = true, .offset = .{ .x = x0, .y = y0 }, .width = .{ .px = x1 - x0 }, .height = .{ .px = y1 - y0 }, .effect = fx }, .none, "liquid.lean");
+            gather.lean(c, s.point, .{ .gather = f.gather, .haze = f.haze, .along = f.along, .ring = f.ring }, .{ .span = @min(c.size.w, c.size.h), .keep = s.opts.keep });
         }
 
         /// The band over the window: pictures of it (`sweep_field.zig`),
@@ -366,30 +343,6 @@ fn picture(c: *ui.Context, fld: *const field.Field, part: field.Part, box: [4]f3
     _ = ui.picture(c, id, size, real, .{ .key = "liquid.band.picture" }, clock ^ @backingInt(part), src);
 }
 
-/// How far from the point the lean (`sweep_lean.zsl`) moves or blurs the
-/// page by a fifth of a point or more: its field, outside in.
-fn moves(f: Frame, span: f32, reach: f32, scale: f32, front: f32, width: f32) f32 {
-    var d = reach;
-    while (d > 0) : (d -= 2) {
-        const within = 1 - smooth(0.6 * reach, reach, d);
-        const near = @exp(-d / (0.45 * span));
-        const pull = d * f.gather * 0.16 * near;
-        var blur = f.haze * 16 * scale * near * near * smooth(48, 48 + 0.22 * span, d);
-        const u = (d - front) / width;
-        const tu = (u + 2.6) / 1.4;
-        const push = (@exp(-u * u) * 22 - @exp(-tu * tu) * 8) * f.ring * scale;
-        const wu = (u * 0.5 + 0.2) / 0.9;
-        blur += 14 * scale * f.ring * @exp(-wu * wu);
-        if ((@abs(pull - push) + blur) * within >= 0.15) return d;
-    }
-    return 0;
-}
-
-fn smooth(e0: f32, e1: f32, x: f32) f32 {
-    const t = std.math.clamp((x - e0) / (e1 - e0), 0, 1);
-    return t * t * (3 - 2 * t);
-}
-
 fn times(v: [3]f32, by: f32) [3]f32 {
     return .{ v[0] * by, v[1] * by, v[2] * by };
 }
@@ -399,4 +352,5 @@ test {
     _ = @import("sweep_math.zig");
     _ = @import("sweep_radial.zig");
     _ = field;
+    _ = gather;
 }

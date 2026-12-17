@@ -22,6 +22,25 @@ pub const Field = struct {
     front: f32,
     width: f32,
     ring: f32,
+    /// The ring of blur around the point, in points (GATHER.haze).
+    haze_px: f32 = 16,
+
+    /// The lean's field for a span (`sweep_lean.zsl` works out its reach,
+    /// scale and crest width from it alike).
+    pub fn of(span: f32, gather: f32, haze: f32, front: f32, ring: f32, haze_px: f32) Field {
+        const reach = span * 1.15;
+        return .{
+            .span = span,
+            .reach = reach,
+            .scale = std.math.clamp(span / 600, 0.25, 1),
+            .gather = gather,
+            .haze = haze,
+            .front = front,
+            .width = 0.5 * reach / @sqrt(@as(f32, 28)),
+            .ring = ring,
+            .haze_px = haze_px,
+        };
+    }
 
     /// The field at `d` points from the point: the move outwards, the
     /// blur, the split, and the share of the lean that shows.
@@ -30,7 +49,7 @@ pub const Field = struct {
         if (within <= 0) return .{ 0, 0, 0, 0 };
         const near = @exp(-d / (0.45 * f.span));
         var move = d * f.gather * 0.16 * near;
-        var blur = f.haze * 16 * f.scale * near * near * smooth(48, 48 + 0.22 * f.span, d);
+        var blur = f.haze * f.haze_px * f.scale * near * near * smooth(48, 48 + 0.22 * f.span, d);
         const u = (d - f.front) / f.width;
         const crest = @exp(-u * u);
         const tu = (u + 2.6) / 1.4;

@@ -42,6 +42,7 @@ pub const More = struct {
     name: ui.TextBuffer = .{},
     open: ?usize = null,
     toast: liquid.ToastState = .{},
+    notified: usize = 0,
     query: ui.TextBuffer = .{},
     finder: liquid.SearchState = .{},
     opened: ?liquid.SearchPick = null,
@@ -132,11 +133,13 @@ pub const More = struct {
         } else if (eq(slug, "toast")) {
             const b = liquid.button(c, "Notify", .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(22, 12), .icon = ui.lucide.svg("bell") });
             if (b.clicked) {
+                // As the kit's demo: the news in turn, from the first.
                 m.toast.since = c.time;
-                m.toast.shown = (m.toast.shown + 1) % news.len;
+                m.toast.shown = m.notified % news.len;
+                m.notified += 1;
                 c.changed = true;
             }
-            _ = liquid.toast(c, &m.toast, news[m.toast.shown], tone);
+            _ = liquid.toast(c, &m.toast, news[m.toast.shown], .{ .look = tone });
         } else if (eq(slug, "search")) {
             if (liquid.search(c, &m.finder, &m.query, &layers, .{ .look = tone, .limit = 3, .key = "search" })) |p| m.opened = p;
         } else if (eq(slug, "input")) {

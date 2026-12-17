@@ -24,6 +24,7 @@ const search_mod = @import("search.zig");
 const reel_mod = @import("reel.zig");
 const action = @import("action.zig");
 const select_mod = @import("select.zig");
+const gather_mod = @import("gather.zig");
 
 /// One body of several shapes: droplets and necks (`melt.zig`).
 pub const melt = @import("melt.zig");
@@ -70,6 +71,9 @@ pub const tabs = pieces.tabs;
 pub const ActionState = action.ActionState;
 pub const ActionOptions = action.ActionOptions;
 pub const actionButton = action.actionButton;
+/// The kit's turn for an action that turns the page, and where it leaves from.
+pub const action_sweep = action.sweep_tune;
+pub const sweepFrom = action.sweepFrom;
 pub const SlideState = pieces.SlideState;
 pub const SlideOptions = pieces.SlideOptions;
 pub const slideToConfirm = pieces.slideToConfirm;
@@ -97,6 +101,8 @@ pub const DialogOptions = panels.DialogOptions;
 pub const dialog = panels.dialog;
 pub const ToastState = panels.ToastState;
 pub const ToastNews = panels.ToastNews;
+pub const ToastOptions = panels.ToastOptions;
+pub const toastRect = panels.toastRect;
 pub const toast = panels.toast;
 pub const FieldOptions = input.FieldOptions;
 pub const field = input.field;
@@ -117,10 +123,18 @@ pub const SweepPalette = sweep_mod.Palette;
 pub const SweepSide = sweep_mod.Side;
 pub const sweep_lean = sweep_mod.lean_shader;
 
+pub const Gather = gather_mod.Gather;
+pub const GatherTune = gather_mod.Tune;
+pub const GatherKeep = gather_mod.Keep;
+pub const GatherLean = gather_mod.Lean;
+pub const gatherAt = gather_mod.at;
+pub const toast_haze = gather_mod.toast_haze;
+
 test {
     _ = material;
     _ = melt;
     _ = input;
     _ = search_mod;
     _ = sweep_mod;
+    _ = gather_mod;
 }

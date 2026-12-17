@@ -108,6 +108,19 @@ pub fn Lean(comptime sh: *const ui.shader.Shader) type {
             return .{ out[0], out[1], out[2], out[3] };
         }
 
+        /// How much of the lean shows around what is left as it is: 0
+        /// inside it, 1 a point past its edge (the shader's rounded box).
+        fn kept(in: *const Lanes, px: V, py: V, half_w: f32) V {
+            const k0 = comptime at(sh, "keep");
+            const r = u(in, "keep_r");
+            const qx = @abs(px - s(param(in, k0))) - s(half_w - r);
+            const qy = @abs(py - s(param(in, k0 + 1))) - s(param(in, k0 + 3) - r);
+            const ox = @max(qx, s(0));
+            const oy = @max(qy, s(0));
+            const sd = @sqrt(ox * ox + oy * oy) + @min(@max(qx, qy), s(0)) - s(r);
+            return m.smoothstep(-0.5, 0.5, sd);
+        }
+
         pub fn color(in: *const Lanes) [3]V {
             const k = param(in, 15);
             const on = m.lanesOf(in.active);
@@ -123,24 +136,16 @@ pub fn Lean(comptime sh: *const ui.shader.Shader) type {
             const dirx = @select(f32, has, dx * inv, s(0));
             const diry = @select(f32, has, dy * inv, s(0));
             const span = u(in, "span");
-            const reach = u(in, "reach");
-            const within = s(1) - m.smoothstep(0.6 * reach, reach, dist);
+            const f: radial.Field = .of(span, u(in, "gather"), u(in, "haze"), u(in, "front"), u(in, "ring"), u(in, "haze_px"));
+            const within = s(1) - m.smoothstep(0.6 * f.reach, f.reach, dist);
             if (@reduce(.And, (within <= s(0)) | !on)) return m.finish(in.active, here(in));
-            const f: radial.Field = .{
-                .span = span,
-                .reach = reach,
-                .scale = u(in, "scale"),
-                .gather = u(in, "gather"),
-                .haze = u(in, "haze"),
-                .front = u(in, "front"),
-                .width = u(in, "width"),
-                .ring = u(in, "ring"),
-            };
             const field = if (radial.of(f)) |t| t.read(dist) else fieldAt(f, dist);
             const mx = dirx * field[0];
             const my = diry * field[0];
             const blur = field[1];
-            const shown = field[3];
+            var shown = field[3];
+            const keep_z = param(in, comptime at(sh, "keep") + 2);
+            if (keep_z > 0) shown *= kept(in, px, py, keep_z);
             const live = (shown > s(0)) & on;
             if (!@reduce(.Or, live)) return m.finish(in.active, here(in));
             // Where to read, in the frame's pixels.

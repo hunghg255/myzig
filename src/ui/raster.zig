@@ -10,6 +10,7 @@
 //! or a column is found once, a solid fill is copied, and texels that are
 //! empty are skipped, each giving the very value the general path gives.
 const std = @import("std");
+const builtin = @import("builtin");
 const types = @import("types.zig");
 const gpu = @import("gpu.zig");
 const shadow = @import("raster_shadow.zig").shadow;
@@ -19,6 +20,7 @@ const fx = @import("raster_fx.zig");
 const corner = @import("raster_corner.zig");
 const quad_fill = @import("raster_fill.zig");
 const Inner = quad_fill.Inner;
+const picture_lanes = @import("raster_picture.zig");
 
 /// The glyph atlas, as the shader samples it: one byte per texel.
 pub const Mask = struct {
@@ -514,6 +516,14 @@ fn samplePicture(p: Pictures, u: f32, v: f32) [4]f32 {
 
 fn picture(out: gpu.Pixels, i: *const gpu.Instance, p: Pictures, scale: f32, b: [4]usize) void {
     if (p.size == 0) return;
+    // Built for size, a pixel at a time: the lanes' code costs 2 KB.
+    if (builtin.mode != .small and picture_lanes.fits(i)) return picture_lanes.draw(out, i, p, scale, b);
+    pictureEach(out, i, p, scale, b);
+}
+
+/// `picture` a pixel at a time (`raster_picture.zig` draws most eight at
+/// a time, to the same pixels).
+pub fn pictureEach(out: gpu.Pixels, i: *const gpu.Instance, p: Pictures, scale: f32, b: [4]usize) void {
     const inv = 1 / scale;
     const hw = i.rect[2] * 0.5;
     const hh = i.rect[3] * 0.5;

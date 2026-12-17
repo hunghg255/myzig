@@ -140,9 +140,9 @@ pub fn params(d: Draw) !void {
     const gpa = testing.allocator;
     var a: Tinted = .{ .pane = .{ .blur = 2, .shader = &tint_shader, .params = .{ .{ 0.8, 0.9, 1.1, 0.05 }, @splat(0), @splat(0), @splat(0) } } };
     var b: Tinted = .{ .pane = .{ .blur = 2, .shader = &tint_shader, .params = .{ .{ 0.3, 1.0, 0.5, 0.2 }, @splat(0), @splat(0), @splat(0) } } };
-    const fa = try viewFrame(d, .init(&a, Tinted.view), 120, 60);
+    const fa = try viewFrame(d, .init(&a, Tinted.view), 120, 60, 0.05, 4);
     defer fa.deinit(gpa);
-    const fb = try viewFrame(d, .init(&b, Tinted.view), 120, 60);
+    const fb = try viewFrame(d, .init(&b, Tinted.view), 120, 60, 0.05, 4);
     defer fb.deinit(gpa);
     var apart: usize = 0;
     for (fa.bytes, fb.bytes) |x, y| apart += @intFromBool((if (x > y) x - y else y - x) > 8);
@@ -152,12 +152,20 @@ pub fn params(d: Draw) !void {
 
 /// A view's frame on `d` and on the CPU: within a level or two.
 pub fn compareView(d: Draw, view: ui.View, w: f32, h: f32) !void {
-    const frame = try viewFrame(d, view, w, h);
+    const frame = try viewFrame(d, view, w, h, 0.05, 4);
+    frame.deinit(testing.allocator);
+}
+
+/// `compareView` within `worst` levels everywhere and `mean` on average:
+/// for a view of large pictures, which GPUs sample with weights of fewer
+/// bits than the CPU's.
+pub fn compareViewWithin(d: Draw, view: ui.View, w: f32, h: f32, mean: f64, worst: u8) !void {
+    const frame = try viewFrame(d, view, w, h, mean, worst);
     frame.deinit(testing.allocator);
 }
 
 /// `compareView`, returning `d`'s frame.
-fn viewFrame(d: Draw, view: ui.View, w: f32, h: f32) !gpu.Pixels {
+fn viewFrame(d: Draw, view: ui.View, w: f32, h: f32, mean: f64, worst: u8) !gpu.Pixels {
     const gpa = testing.allocator;
     var t: ui.Tester = undefined;
     try t.init(gpa, view, .{ .width = w, .height = h });
@@ -169,7 +177,7 @@ fn viewFrame(d: Draw, view: ui.View, w: f32, h: f32) !gpu.Pixels {
     const cpu = try gpa.alloc(u8, frame.bytes.len);
     defer gpa.free(cpu);
     raster.draw(.{ .bytes = cpu, .width = frame.width, .height = frame.height }, t.instances.items, t.text.atlas.mask(), t.text.images.pictures(), t.scale, t.theme.background);
-    expectClose(d.name, "widgets", frame.bytes, cpu, 0.05, 4) catch |e| {
+    expectClose(d.name, "widgets", frame.bytes, cpu, mean, worst) catch |e| {
         // Where they differ, by bands of rows.
         var bands: [32]u64 = @splat(0);
         for (0..frame.height) |y| for (0..frame.width * 4) |x| {

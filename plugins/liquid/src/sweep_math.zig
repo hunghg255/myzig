@@ -18,7 +18,7 @@ pub inline fn clamp(v: V, lo: f32, hi: f32) V {
 }
 
 pub inline fn smoothstep(e0: f32, e1: f32, x: V) V {
-    const t = clamp((x - s(e0)) / s(e1 - e0), 0, 1);
+    const t = clamp((x - s(e0)) * s(1 / (e1 - e0)), 0, 1);
     return t * t * (s(3) - s(2) * t);
 }
 
@@ -83,7 +83,7 @@ pub fn finish(active: u8, c: [3]V) [3]V {
     const on = lanesOf(active);
     var out: [3]V = undefined;
     inline for (0..3) |i| {
-        const q = @floor(clamp(c[i], 0, 1) * s(255) + s(0.5)) / s(255);
+        const q = @floor(clamp(c[i], 0, 1) * s(255) + s(0.5)) * s(1.0 / 255.0);
         out[i] = @select(f32, on, q, s(0));
     }
     return out;

@@ -44,15 +44,17 @@ const Kind = enum { band, read, cols, columns, shade };
 /// false to draw it part by part.
 pub const OneJob = @TypeOf(draw);
 
-/// What `raster.Frame.fast` draws: a shadow, and a quad's edges along a
-/// row. The bands of a frame drawn here take the faster ways, to the same
+/// What `raster.Frame.fast` draws: a shadow, a quad and its edges along
+/// a row, and the clear. The bands of a frame drawn here take the faster ways, to the same
 /// pixels (`raster_lanes.zig`, `raster_shadow.zig`).
 pub const Fast = struct {
     shadow: *const @TypeOf(raster_shadow.shadow),
     edges: *const @TypeOf(raster_lanes.quadEdges),
+    quad: *const @TypeOf(raster.quadFast),
+    clear: *const @TypeOf(raster.Frame.clearRowsFast),
 };
 
-pub const fast: Fast = .{ .shadow = &raster_shadow.shadowMirrored, .edges = &raster_lanes.quadEdgesFlat };
+pub const fast: Fast = .{ .shadow = &raster_shadow.shadowMirrored, .edges = &raster_lanes.quadEdgesFlat, .quad = &raster.quadFast, .clear = &raster.Frame.clearRowsFast };
 
 const Stage = struct {
     kind: Kind,

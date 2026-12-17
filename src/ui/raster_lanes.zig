@@ -31,6 +31,14 @@ pub inline fn dither(x: usize, y: usize) V {
     return ((f + splat(0.5)) / splat(64) - splat(0.5)) * splat(1.0 / 255.0);
 }
 
+/// `@memset` of pixels, eight at a store (`@memset` of words is stored
+/// one at a time).
+pub fn fillWords(d: []align(1) u32, v: u32) void {
+    var x: usize = 0;
+    while (x + lanes <= d.len) : (x += lanes) d[x..][0..lanes].* = @as(W, @splat(v));
+    while (x < d.len) : (x += 1) d[x] = v;
+}
+
 /// Blends `n` (up to `lanes`) pixels from byte `at` as `raster.blend`
 /// does: `src` is what it takes, premultiplied, in BGRA order.
 pub inline fn blendRun(bytes: []u8, at: usize, src: [4]V, n: usize) void {
@@ -110,7 +118,7 @@ inline fn edges(comptime flats: bool, bytes: []u8, row: usize, x0: usize, x1: us
             const n = @min(lanes, x1 - x);
             // Opaque, it is what blending gives over any pixel.
             if (fill) |px| {
-                @memset(@as([*]align(1) u32, @ptrCast(bytes[row + x * 4 ..].ptr))[0..n], px);
+                fillWords(@as([*]align(1) u32, @ptrCast(bytes[row + x * 4 ..].ptr))[0..n], px);
             } else blendRun(bytes, row + x * 4, src, n);
             continue;
         };
@@ -172,7 +180,11 @@ test "quads and shadows drawn lanes at a time are what the per-pixel path draws"
             // Corners rounded so far away that they cut nothing: each pixel
             // takes the per-pixel path, and must come out the same.
             q.* = p.*;
-            q.clip_round = gpu.clipRound(8, 15);
+            // A clip whose rounded ends lie far left and right, rounded by
+            // half its height: no row lies between its corners, and every
+            // pixel of the frame is let through whole.
+            q.clip_round = gpu.clipRound(500, 15);
+            q.clip = .{ -1000, -20, 1000, 200 };
         }
         raster.draw(.{ .bytes = a, .width = w, .height = h }, &plain, .{ .pixels = &.{}, .size = 0 }, .{}, 2, .{ .r = 0.2, .g = 0.5, .b = 0.9 });
         raster.draw(.{ .bytes = b, .width = w, .height = h }, &cut, .{ .pixels = &.{}, .size = 0 }, .{}, 2, .{ .r = 0.2, .g = 0.5, .b = 0.9 });
@@ -208,7 +220,11 @@ test "a quad's row between its corners, the same all along, is what the per-pixe
                 .kind = gpu.Kind.quad,
             };
             q.* = p.*;
-            q.clip_round = gpu.clipRound(8, 15);
+            // A clip whose rounded ends lie far left and right, rounded by
+            // half its height: no row lies between its corners, and every
+            // pixel of the frame is let through whole.
+            q.clip_round = gpu.clipRound(500, 15);
+            q.clip = .{ -1000, -20, 1000, 200 };
         }
         const scale: f32 = if (rnd.boolean()) 2 else 1 + rnd.float(f32) * 2;
         // The fast way (`raster_sched.fast`), and the per-pixel one.

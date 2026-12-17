@@ -84,21 +84,26 @@ pub fn downsample(pix: []f32, w: usize, img: Image, org: [4]usize, k: usize, s: 
     const px0 = x0 + s.c0 * k;
     const span = (s.c1 - s.c0) * k;
     const real = @min(x0 + s.c1 * k, x1) - px0;
+    // A texel a pixel: n/255 is what averaging one and rounding it to 8
+    // bits give, to the bit, so it is read straight into place.
+    const one = k == 1;
     for (s.r0..s.r1) |j| {
         const acc = pix[4 * (j * w + s.c0) ..][0 .. 4 * (s.c1 - s.c0)];
-        @memset(acc, 0);
+        const into = if (one) acc else line;
+        if (!one) @memset(acc, 0);
         for (0..k) |dy| {
             const y = @min(y0 + j * k + dy, y1 - 1);
-            channels(line[0 .. 4 * real], img.bytes[4 * (y * img.width + px0) ..][0 .. 4 * real]);
-            const last: V4 = load(V4, line, 4 * (real - 1));
-            for (real..span) |q| store(V4, line, 4 * q, last);
+            channels(into[0 .. 4 * real], img.bytes[4 * (y * img.width + px0) ..][0 .. 4 * real]);
+            const last: V4 = load(V4, into, 4 * (real - 1));
+            for (real..span) |q| store(V4, into, 4 * q, last);
+            if (one) break;
             for (0..s.c1 - s.c0) |i| {
                 var c: V4 = load(V4, acc, 4 * i);
                 for (0..k) |dx| c += load(V4, line, 4 * (i * k + dx));
                 store(V4, acc, 4 * i, c);
             }
         }
-        for (0..acc.len / 4) |i| store(V4, acc, 4 * i, texel(V4, load(V4, acc, 4 * i) * @as(V4, @splat(inv))));
+        if (!one) for (0..acc.len / 4) |i| store(V4, acc, 4 * i, texel(V4, load(V4, acc, 4 * i) * @as(V4, @splat(inv))));
     }
 }
 

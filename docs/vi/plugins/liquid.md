@@ -300,14 +300,14 @@ Lật trang, trang của ví dụ ở 1280×800, mọi frame của một lần l
 
 | | trung bình | chậm nhất |
 |---|---|---|
-| renderer CPU, 1x | 6.7 | 14 |
-| renderer CPU, 2x | 23 | 52 |
+| renderer CPU, 1x | 3.4 | 7.7 |
+| renderer CPU, 2x | 13 | 31 |
 | Vulkan trên lavapipe, 1x | 28 | 54 |
 | Vulkan trên lavapipe, 2x | 106 | 234 |
 
-- Các frame chậm nhất nằm trong 1.5 giây đầu, khi trang nghiêng vào. Khi chỉ còn dải màu đi qua, một frame mất 3 ms ở 1x và 8 đến 13 ở 2x.
+- Các frame chậm nhất nằm trong 1.5 giây đầu, khi trang nghiêng vào. Khi chỉ còn dải màu đi qua, một frame mất 1.5 ms ở 1x và 5 đến 6 ở 2x.
 - Dải màu đổi chậm trên cửa sổ. Nó được tính trên lưới 4 x 16 pixel vào một `ui.picture`, rồi renderer kéo giãn ra.
-- Phần nghiêng chỉ vẽ trong vòng mà nó làm dịch. Bản tương ứng trên CPU được viết tay: đọc ít lần khi blur nhỏ, và đọc blur rộng cách một pixel.
+- Phần nghiêng chỉ vẽ trong vòng mà nó làm dịch. Bản tương ứng trên CPU được viết tay. Nó đọc trường của mình từ một bảng theo khoảng cách. Chỗ blur rộng, nó đọc hai lần từ các bản thô hơn của backdrop (`cpu_levels`), thay vì mười sáu lần trên một đường xoắn ốc.
 - lavapipe chạy Vulkan trên CPU, nên số của nó không phải của một GPU.
 - Scene hillclimb `turn` đo điều này.
 

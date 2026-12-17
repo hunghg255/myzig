@@ -128,12 +128,31 @@ pub const Plan = struct {
         // A chunk's rows of pixels sample at most these rows of texels.
         const texel_rows = p.rowsOf(.shade).per / p.b.down + 4;
         return .{
-            .pix = n,
+            // Its texels, then the copies its twin reads.
+            .pix = n + p.levelsLen(),
             .tmp = if (p.st.blurs()) n + backdrop.pad else 0,
             .cols = if (flat) aw else 0,
             // Lanes read past a row's last pixel: room for them.
             .own = p.st.lineLen(&p.b) + if (flat) texel_rows * 3 * aw + n_lanes else 0,
         };
+    }
+
+    /// What makes the backdrop's copies its shader's twin reads, if any.
+    fn levels(p: *const Plan) ?*const effect.Levels {
+        const sh = p.shader orelse return null;
+        return sh.cpu_levels;
+    }
+
+    /// The floats its backdrop's copies take: none unless its twin reads
+    /// them.
+    fn levelsLen(p: *const Plan) usize {
+        const l = p.levels() orelse return 0;
+        return l.len(&p.b);
+    }
+
+    /// The step after which the backdrop's texels are what it reads.
+    fn ready(p: *const Plan) Step {
+        return if (p.st.blurs()) .columns else .read;
     }
 
     /// The thread's own buffers in `f`, `sizes().own` floats.
@@ -164,6 +183,8 @@ pub const Plan = struct {
         // Drawn as it is, a chunk samples along the rows of texels it
         // reads, as the chunks before and after it may.
         if (s == .shade and flat) per = @max(per, shade_texel_rows * p.b.down);
+        // Its copies' rows come from whole squares of its own.
+        if (s == p.ready() and p.levels() != null) per = std.mem.alignForward(usize, per, 1 << backdrop.Backdrop.levels);
         return .{ .r0 = rr[0], .r1 = rr[1], .per = per, .work = work };
     }
 
@@ -176,6 +197,7 @@ pub const Plan = struct {
             .columns => p.st.columns(&p.b, bufs.tmp, r0, r1),
             .shade => p.shade(out, bufs, r0, r1, mine),
         }
+        if (p.levels()) |l| if (s == p.ready()) l.build(&p.b, r0, r1);
     }
 
     /// Per column of pixels: `sample`'s texels across and the weight

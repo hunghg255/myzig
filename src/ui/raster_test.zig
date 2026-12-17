@@ -51,3 +51,48 @@ test "a clip's rounded corners cut what it clips, only where asked" {
     try std.testing.expectEqual(@as(f32, 8), unpacked.radius);
     try std.testing.expectEqual(@as(u4, 9), unpacked.corners);
 }
+
+test "a clip's rounded corners leave the rows between them as no clip draws them" {
+    const gpa = std.testing.allocator;
+    var prng: std.Random.DefaultPrng = .init(0xc11b);
+    const rnd = prng.random();
+    const w = 90;
+    const h = 70;
+    const clipped = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(clipped);
+    const open = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(open);
+    for (0..60) |n| {
+        const scale: f32 = if (n % 3 == 0) 1 else if (n % 3 == 1) 1.5 else 2;
+        const x = rnd.float(f32) * 20;
+        const y = rnd.float(f32) * 15;
+        var i: gpu.Instance = .{
+            .rect = .{ x, y, 5 + rnd.float(f32) * 30, 5 + rnd.float(f32) * 25 },
+            .color = .{ 1, 0.9, rnd.float(f32) * 0.2, if (n % 2 == 0) 1 else 0.6 + rnd.float(f32) * 0.4 },
+            .radius = if (n % 5 == 4) -rnd.float(f32) * 8 else rnd.float(f32) * 8,
+            .border_width = if (n % 4 == 3) rnd.float(f32) * 3 else 0,
+            .border_color = .{ 0.2, 0.9, 0.4, 0.8 },
+            .clip = .{ x - 3 + rnd.float(f32) * 6, y - 3 + rnd.float(f32) * 6, x + 10 + rnd.float(f32) * 30, y + 8 + rnd.float(f32) * 25 },
+        };
+        // As a frame drawn as one job draws it (`raster_sched.fast`).
+        const sched = @import("raster_sched.zig");
+        sched.drawFast(.{ .bytes = open, .width = w, .height = h }, (&i)[0..1], scale);
+        i.clip_round = if (n % 3 == 2) gpu.clipContinuous(1 + rnd.float(f32) * 12, 15) else gpu.clipRound(1 + rnd.float(f32) * 12, @intCast(n % 16));
+        sched.drawFast(.{ .bytes = clipped, .width = w, .height = h }, (&i)[0..1], scale);
+        // Wherever the clip lets a pixel through whole, it is the same;
+        // where it lets half or less through, of a pixel the quad shows
+        // in, it is not.
+        const inv = 1 / scale;
+        const bg = [4]u8{ 0x99, 0x66, 0x33, 0xff };
+        for (0..h) |py| for (0..w) |px| {
+            const cover = raster.clipCover(&i, raster.centerOf(px, inv), raster.centerOf(py, inv), inv);
+            const at = 4 * (py * w + px);
+            const was = open[at..][0..4];
+            if (cover >= 1) {
+                try std.testing.expectEqualSlices(u8, was, clipped[at..][0..4]);
+            } else if (cover <= 0.5 and @max(was[0], bg[0]) - @min(was[0], bg[0]) >= 16) {
+                try std.testing.expect(!std.mem.eql(u8, was, clipped[at..][0..4]));
+            }
+        };
+    }
+}

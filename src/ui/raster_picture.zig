@@ -115,7 +115,9 @@ fn blend(bytes: []u8, m: usize, k: V, c: [4]V) void {
     const keep = lane & !(k <= s(0)) & !(a <= s(0));
     if (!@reduce(.Or, keep)) return;
     var dst: [n]u32 = undefined;
-    @memcpy(std.mem.sliceAsBytes(&dst)[0 .. 4 * m], bytes[0 .. 4 * m]);
+    if (m == n) {
+        dst = @as(*align(1) const [n]u32, @ptrCast(bytes[0 .. 4 * n])).*;
+    } else @memcpy(std.mem.sliceAsBytes(&dst)[0 .. 4 * m], bytes[0 .. 4 * m]);
     const d: U = dst;
     const rest = s(1) - a;
     var res: U = @splat(0);
@@ -123,11 +125,14 @@ fn blend(bytes: []u8, m: usize, k: V, c: [4]V) void {
         const dv: V = @floatFromInt((d >> @splat(8 * ch)) & s32(0xff));
         const sv = if (ch == 3) a else c[ch] * k;
         const v = @min(s(255), sv * s(255) + dv * rest + s(0.5));
-        const b: U = @intFromFloat(v);
+        // Through i32 (v is in [0, 255.5]): the same value, one instruction.
+        const b: U = @bitCast(@as(@Vector(n, i32), @intFromFloat(v)));
         res |= b << @splat(8 * ch);
     }
     const out: [n]u32 = @select(u32, keep, res, d);
-    @memcpy(bytes[0 .. 4 * m], std.mem.sliceAsBytes(&out)[0 .. 4 * m]);
+    if (m == n) {
+        @as(*align(1) [n]u32, @ptrCast(bytes[0 .. 4 * n])).* = out;
+    } else @memcpy(bytes[0 .. 4 * m], std.mem.sliceAsBytes(&out)[0 .. 4 * m]);
 }
 
 /// A texel's channels as `raster.samplePicture` reads them: n / 255.

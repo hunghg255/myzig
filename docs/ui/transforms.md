@@ -207,6 +207,7 @@ anywhere, as a lens bends what shows through it.
 | `cpu_lanes` | optional: the twin for eight pixels at once (`ui.effect.Lanes`), with `cpu`'s pixels to the bit; ZSL makes one |
 | `wide` | it reads eight `[4]f32` parameters, not four |
 | `cpu_frame` | leave it: the CPU renderer draws a frame with this shader's effects as one job for all its cores; apps without a shader don't carry that code |
+| `cpu_levels` | optional, `ui.effect.levels`: the CPU renderer makes the backdrop's coarser copies, each texel the mean of four of the one before, and `cpu_lanes` reads them with `in.backdrop.level(l)`; for a wide blur in two readings |
 
 The twin gets a `ui.effect.Input`:
 

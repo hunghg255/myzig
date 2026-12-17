@@ -320,18 +320,19 @@ turn, ms a frame:
 
 | | average | worst |
 |---|---|---|
-| CPU renderer, 1x | 6.7 | 14 |
-| CPU renderer, 2x | 23 | 52 |
+| CPU renderer, 1x | 3.4 | 7.7 |
+| CPU renderer, 2x | 13 | 31 |
 | Vulkan on lavapipe, 1x | 28 | 54 |
 | Vulkan on lavapipe, 2x | 106 | 234 |
 
 - The worst frames are in the first 1.5 s, while the page leans in.
-  Once the band crosses alone, a frame takes 3 ms at 1x and 8 to 13 at 2x.
+  Once the band crosses alone, a frame takes 1.5 ms at 1x and 5 to 6 at 2x.
 - The band changes slowly across the window. It is worked out on a grid
   of 4 by 16 pixels into a `ui.picture`, which the renderer stretches.
 - The lean is drawn only within the ring it moves. Its CPU twin is
-  written by hand: few readings where the blur is small, and the wide
-  blur read at every other pixel.
+  written by hand. It reads its field from a table by distance. Where
+  the blur is wide, it reads the backdrop's coarser copies
+  (`cpu_levels`) twice, not sixteen times on a spiral.
 - lavapipe runs Vulkan on the CPU, so its numbers are no GPU's.
 - The hillclimb scene `turn` measures it.
 

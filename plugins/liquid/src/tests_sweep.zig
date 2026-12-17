@@ -167,9 +167,10 @@ fn caughtOn(d: ui.gpu_testing.Draw) !void {
         var s: Caught = .{ .at = at };
         // The band is pictures, which GPUs sample with weights of fewer
         // bits: a level apart here and there. Where the lean blurs by two
-        // and a half points or more, the CPU takes its readings at every
-        // other pixel: a few pixels further apart.
-        try ui.gpu_testing.compareViewWithin(d, .init(&s, Caught.view), 320, 220, 0.3, 32);
+        // and a half points or more, the CPU reads the backdrop's coarser
+        // copies: a smooth blur where the GPUs' sixteen readings leave
+        // faint copies of what they read.
+        try ui.gpu_testing.compareViewWithin(d, .init(&s, Caught.view), 320, 220, 0.35, 48);
     }
 }
 
@@ -211,8 +212,8 @@ test "the lean's written-out twin draws what its compiled one does, within a lev
             most = @max(most, d);
             if (d > 2) off += 1;
         }
-        // Where the blur is five points or more, readings at every other
-        // pixel: a few channels off by more.
+        // Where the blur is two and a half points or more, readings of
+        // the backdrop's coarser copies: a few channels off by more.
         try testing.expect(most <= 32);
         try testing.expect(off * 1000 < lanes.bytes.len);
     }

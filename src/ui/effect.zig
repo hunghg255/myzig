@@ -87,7 +87,20 @@ pub const Shader = struct {
     /// job its cores share (`raster_sched.zig`, a `raster_sched.OneJob`).
     /// Only apps with a shader carry that code; leave it as it is.
     cpu_frame: ?*const anyopaque = one_job,
+    /// What makes the backdrop's coarser copies its CPU twin reads
+    /// (`Backdrop.level`), for wide blurs at a few readings: `levels`, or
+    /// null for none. The GPUs ignore it.
+    cpu_levels: ?*const Levels = null,
 };
+
+/// How the CPU renderer makes a backdrop's coarser copies: the floats
+/// they take, and their rows from rows of the backdrop's texels.
+pub const Levels = struct {
+    len: *const fn (b: *const Backdrop) usize,
+    build: *const fn (b: *const Backdrop, r0: usize, r1: usize) void,
+};
+/// `Shader.cpu_levels` for a twin that reads the backdrop's copies.
+pub const levels: *const Levels = &@import("backdrop_levels.zig").levels;
 
 /// `Shader.cpu_frame`, where the CPU renderer draws apps' windows (not on
 /// macOS but in tests: the Tester draws there, without it).

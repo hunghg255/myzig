@@ -35,6 +35,9 @@ pub const Scratch = struct {
 };
 
 pub const Backdrop = struct {
+    /// The coarser copies a CPU twin may read (`level`).
+    pub const levels = 5;
+
     x0: usize,
     y0: usize,
     x1: usize,
@@ -44,7 +47,9 @@ pub const Backdrop = struct {
     radius: usize,
     w: usize = 0,
     h: usize = 0,
-    /// RGBA texels, premultiplied, each channel n/255.
+    /// RGBA texels, premultiplied, each channel n/255; then, when a CPU
+    /// twin reads them (`effect.Shader.cpu_levels`), its `levels` coarser
+    /// copies, one after another (`level`, `levelsLen` floats more).
     pix: []f32 = &.{},
 
     /// The backdrop of rectangle `r` (x, y, w, h, pixels) blurred by
@@ -70,6 +75,36 @@ pub const Backdrop = struct {
             .sigma = sigma,
             .radius = radius,
         };
+    }
+
+    /// Its copy `l` (0 is itself, up to `levels`) as a backdrop, which
+    /// `sample` and `sampleLanes` read: texels 2^l times as wide, each
+    /// the mean of the square of texels under it (the last row and column
+    /// repeated where the square runs past them).
+    pub fn level(b: *const Backdrop, l: usize) Backdrop {
+        var c = b.*;
+        var at: usize = 0;
+        for (0..l) |i| {
+            if (i > 0) at += 4 * c.w * c.h;
+            c.w = (c.w + 1) / 2;
+            c.h = (c.h + 1) / 2;
+            c.down *= 2;
+        }
+        if (l > 0) c.pix = b.pix[4 * b.w * b.h + at ..][0 .. 4 * c.w * c.h];
+        return c;
+    }
+
+    /// The floats its `levels` copies take, once its size is set.
+    pub fn levelsLen(b: *const Backdrop) usize {
+        var w = b.w;
+        var h = b.h;
+        var n: usize = 0;
+        for (0..Backdrop.levels) |_| {
+            w = (w + 1) / 2;
+            h = (h + 1) / 2;
+            n += 4 * w * h;
+        }
+        return n;
     }
 
     /// The texels it is made of, across and down.
@@ -161,7 +196,7 @@ pub const Backdrop = struct {
 
     /// `sample` at `n` points at once: each lane `sample`'s arithmetic,
     /// to the bit (`shader/tests_lanes.zig`).
-    pub fn sampleLanes(b: *const Backdrop, comptime n: usize, x: @Vector(n, f32), y: @Vector(n, f32)) [3]@Vector(n, f32) {
+    pub inline fn sampleLanes(b: *const Backdrop, comptime n: usize, x: @Vector(n, f32), y: @Vector(n, f32)) [3]@Vector(n, f32) {
         const F = @Vector(n, f32);
         const k: F = @splat(@floatFromInt(b.down));
         const half: F = @splat(0.5);

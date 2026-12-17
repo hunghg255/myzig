@@ -401,3 +401,8 @@ test "liquid glass drawn eight pixels at a time is drawn a pixel at a time, to t
         try testing.expect(!std.mem.eql(u8, one.bytes, bad.bytes));
     }
 }
+
+test {
+    _ = @import("tests_sweep.zig");
+    _ = @import("tests_components.zig");
+}

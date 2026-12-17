@@ -306,6 +306,9 @@ pub const canvas = @import("canvas.zig").canvas;
 /// The canvas's visible part from the previous paint, for animation culling.
 pub const canvasVisibility = @import("canvas_visible.zig").of;
 pub const CanvasOptions = @import("canvas.zig").CanvasOptions;
+/// A picture the app renders itself (`source.render(gpa, bgra, w, h,
+/// transform)`, premultiplied BGRA), rendered again when `content` changes.
+pub const picture = @import("canvas.zig").picture;
 pub const Painter = @import("canvas.zig").Painter;
 pub const Path = @import("path.zig").Path;
 pub const PathData = @import("path.zig").Data;

@@ -1,6 +1,7 @@
 # RFC: `plugins/liquid`, liquid glass for myzig
 
-Status: phase 1 done (2026-12-17). Phases 2 to 4 remain. Source studied:
+Status: phase 1 done; phases 2 to 4 built in part, without C2 or C3
+(2026-12-17, below). Source studied:
 bilalgursen/liquid-glass (MIT, React + WebGL2), commit eb79ea7, in three
 reports: the engine, the waves and the components.
 
@@ -106,3 +107,27 @@ Rolling numbers and the date reel are not glass; they come last, if wanted.
     so meeting it needs the CPU renderer to run shader twins over
     several pixels at once (a core change, like C0).
 - `counter` and `hello` are byte for byte main's.
+
+## Phases 2 to 4, as built
+
+- The kit's theme switch, `liquid.Sweep`: its timeline, band and lean
+  ported with their numbers (`glass-sweep.ts`'s band look, not the
+  Distortion Waves wave, which the theme switch does not use). Both
+  pages are drawn live: the new one clipped on a straight line behind
+  the band, which hides the cut by fading each page towards the other's
+  background. No core change; C3 was not needed.
+- Controls after the kit's sizes and springs: `switchControl`, `slider`,
+  `checkbox`, `tabs`, `actionButton`, `slideToConfirm`, `buttonGroup`,
+  `select`, `menu`, `popup`, `dialog`, `accordion`, `toast`, `field`,
+  `reel`. Each is a skin over myzig's boxes and motion, with tests.
+- Without C2, bodies of several shapes are approximated: the action
+  button's droplet slides into the pill and fades; a menu's glass
+  grows from the trigger's box to the panel's. There is no neck, no
+  smooth union, no bud on the search field and no input shake.
+- `examples/liquid` is now the kit's docs: a sidebar of its 22 pages,
+  each demo on its stage and grid, in a light and a dark look.
+- Numbers (1280×800, 1x, Tester timing in ReleaseFast): see
+  `docs/plugins/liquid.md#cost`. On the CPU renderer a turn averages
+  6.7 ms a frame at 1x, 14 at worst while the page leans in: the band
+  is a picture worked out on a coarse grid, and the lean's twin is
+  written by hand and drawn only where it moves the page.

@@ -66,6 +66,10 @@ last`) and with its best (`Δ best`). Changes within ±5% are noise.
 - **glass** (myzig's only): 20 frosted panes (`ui.Effect{ .blur = 12 }`)
   drifting over stripes that move every frame: each reads and blurs what
   is under it.
+- **turn** (myzig's only): the liquid plugin's page turn
+  (`liquid.Sweep`) over and over, a turn every 3.5 s: the page leans in
+  for 620 ms, then a band of colour crosses it. Each frame redraws most
+  of the window.
 - **caret**, **spinner** (myzig's only): a page of 108 cards that stays
   as it is but for a caret blinking or a small box turning: what drawing
   only what changed saves.

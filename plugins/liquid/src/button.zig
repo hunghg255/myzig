@@ -33,6 +33,10 @@ pub const Options = struct {
     /// The label's size and colour.
     size: f32 = 16,
     color: ui.Color = .white,
+    /// Room around the label.
+    padding: ui.Edges = .xy(26, 13),
+    /// An SVG document drawn before the label (`ui.lucide.svg("play")`).
+    icon: ?[]const u8 = null,
     /// Tells buttons of the same label apart.
     key: ?[]const u8 = null,
 };
@@ -96,8 +100,9 @@ pub fn button(c: *ui.Context, label: []const u8, opts: Options) Button {
         .light = if (it.hovered) lean(opts.material.light, c.input.mouse, r) else null,
     });
     c.end();
-    _ = c.open(.{ .width = if (opts.width == .auto) .auto else .fill, .padding = .xy(26, 13), .align_items = .center, .justify = .center }, null);
-    ui.text(c, label, .{ .size = opts.size, .weight = .bold, .color = opts.color });
+    _ = c.open(.{ .direction = .row, .gap = opts.size * 0.45, .width = if (opts.width == .auto) .auto else .fill, .padding = opts.padding, .align_items = .center, .justify = .center }, null);
+    if (opts.icon) |svg| _ = ui.svg(c, svg, .{ .width = opts.size, .height = opts.size, .crisp = true, .color = opts.color });
+    if (label.len > 0) ui.text(c, label, .{ .size = opts.size, .weight = .bold, .color = opts.color });
     c.end();
     return .{ .clicked = it.clicked, .hovered = it.hovered, .pressed = it.pressed, .scale = s };
 }
@@ -105,13 +110,13 @@ pub fn button(c: *ui.Context, label: []const u8, opts: Options) Button {
 /// Where the button was last pressed, in its points: followed while held,
 /// kept as the flash fades.
 fn pressPoint(c: *ui.Context, it: ui.Interaction, r: ui.Rect) [2]f32 {
+    // One channel at a time: making the second may move the first.
     const px = ui.motion.channel(c, it.id, "liquid.px", r.w / 2) orelse return .{ r.w / 2, r.h / 2 };
-    const py = ui.motion.channel(c, it.id, "liquid.py", r.h / 2) orelse return .{ r.w / 2, r.h / 2 };
-    if (it.pressed) {
-        px[0].value = std.math.clamp(c.input.mouse.x - r.x, 0, r.w);
-        py[0].value = std.math.clamp(c.input.mouse.y - r.y, 0, r.h);
-    }
-    return .{ @floatCast(px[0].value), @floatCast(py[0].value) };
+    if (it.pressed) px[0].value = std.math.clamp(c.input.mouse.x - r.x, 0, r.w);
+    const x: f32 = @floatCast(px[0].value);
+    const py = ui.motion.channel(c, it.id, "liquid.py", r.h / 2) orelse return .{ x, r.h / 2 };
+    if (it.pressed) py[0].value = std.math.clamp(c.input.mouse.y - r.y, 0, r.h);
+    return .{ x, @floatCast(py[0].value) };
 }
 
 /// The light leaning 40% toward the pointer, from the middle of `r`.

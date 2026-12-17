@@ -244,6 +244,19 @@ Chữ, mask, filter, marker và pattern bị bỏ qua. Hãy chuyển chữ thàn
 
 Ảnh từ file không vẽ trên canvas mà hiện bằng `ui.image`. Đó là PNG, và trên macOS là mọi định dạng ImageIO đọc được. Xem [Text](text.md) và [Buttons and media](buttons.md).
 
+<a id="pictures-the-app-renders"></a>
+
+## Ảnh do app tự vẽ
+
+`ui.picture(c, id, size, real, options, content, source)` hiện các pixel do app tự ghi.
+
+- `source.render(gpa, bgra, w, h, transform)` ghi BGRA đã nhân alpha. `transform` đổi điểm của `real` ra pixel.
+- Box rộng `size` điểm; các pixel phủ `real` điểm theo scale của cửa sổ. Một `real` nhỏ kéo giãn trên box lớn thì rẻ.
+- Nó chỉ vẽ lại khi `content` (hash của thứ nó vẽ) hoặc kích thước pixel đổi, vào cùng chỗ trong atlas.
+- Nó trả về chỉ số của box, như `ui.canvas`.
+
+Plugin `liquid` vẽ dải màu của lật trang theo cách này.
+
 <a id="testing-drawings"></a>
 
 ## Test hình vẽ

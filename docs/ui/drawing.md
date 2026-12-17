@@ -271,6 +271,21 @@ Pictures from files are not drawn on a canvas but shown with `ui.image`.
 That is PNG, and on macOS whatever ImageIO reads. See [Text](text.md) and
 [Buttons and media](buttons.md).
 
+## Pictures the app renders
+
+`ui.picture(c, id, size, real, options, content, source)` shows pixels
+the app writes itself.
+
+- `source.render(gpa, bgra, w, h, transform)` fills premultiplied BGRA.
+  `transform` maps the points of `real` to its pixels.
+- The box is `size` points; the pixels cover `real` points at the
+  window's scale. A small `real` stretched over a large box is cheap.
+- It renders again only when `content` (a hash of what it draws) or its
+  pixel size changes, in the same room of the atlas.
+- It returns the box's index, like `ui.canvas`.
+
+The `liquid` plugin draws its page turn's band this way.
+
 ## Testing drawings
 
 A canvas draws in the Tester as in a window, through the same rasterizer.

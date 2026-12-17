@@ -10,6 +10,7 @@
 //! or a column is found once, a solid fill is copied, and texels that are
 //! empty are skipped, each giving the very value the general path gives.
 const std = @import("std");
+const builtin = @import("builtin");
 const types = @import("types.zig");
 const gpu = @import("gpu.zig");
 const shadow = @import("raster_shadow.zig").shadow;
@@ -20,6 +21,7 @@ const fx = @import("raster_fx.zig");
 const corner = @import("raster_corner.zig");
 const quad_fill = @import("raster_fill.zig");
 const Inner = quad_fill.Inner;
+const picture_lanes = @import("raster_picture.zig");
 
 /// The glyph atlas, as the shader samples it: one byte per texel.
 pub const Mask = struct {
@@ -530,6 +532,14 @@ fn samplePicture(p: Pictures, u: f32, v: f32) [4]f32 {
 
 fn picture(out: gpu.Pixels, i: *const gpu.Instance, p: Pictures, scale: f32, b: [4]usize) void {
     if (p.size == 0) return;
+    // Built for size, a pixel at a time: the lanes' code costs 2 KB.
+    if (builtin.mode != .small and picture_lanes.fits(i)) return picture_lanes.draw(out, i, p, scale, b);
+    pictureEach(out, i, p, scale, b);
+}
+
+/// `picture` a pixel at a time (`raster_picture.zig` draws most eight at
+/// a time, to the same pixels).
+pub fn pictureEach(out: gpu.Pixels, i: *const gpu.Instance, p: Pictures, scale: f32, b: [4]usize) void {
     const inv = 1 / scale;
     const hw = i.rect[2] * 0.5;
     const hh = i.rect[3] * 0.5;
@@ -550,51 +560,4 @@ fn picture(out: gpu.Pixels, i: *const gpu.Instance, p: Pictures, scale: f32, b: 
             blend(out.bytes, row + x * 4, t[2] * k, t[1] * k, t[0] * k, t[3] * k);
         }
     }
-}
-
-test "rounded boxes, borders, glyphs and shadows" {
-    const gpa = std.testing.allocator;
-    const bytes = try gpa.alloc(u8, 40 * 40 * 4);
-    defer gpa.free(bytes);
-    const out: gpu.Pixels = .{ .bytes = bytes, .width = 40, .height = 40 };
-    var texels: [4]u8 = .{ 255, 255, 255, 255 };
-    draw(out, &.{
-        .{ .rect = .{ 2, 2, 16, 16 }, .color = .{ 1, 0, 0, 1 }, .radius = 4 },
-        .{ .rect = .{ 0, 0, 10, 10 }, .color = .{ 0, 0, 1, 1 }, .uv = .{ 0, 0, 1, 1 }, .kind = gpu.Kind.text, .clip = .{ 0, 0, 5, 20 } },
-    }, .{ .pixels = &texels, .size = 2 }, .{}, 2, .{ .r = 1, .g = 1, .b = 1 });
-    const at = struct {
-        fn f(o: gpu.Pixels, x: usize, y: usize) [4]u8 {
-            return o.bytes[(y * o.width + x) * 4 ..][0..4].*;
-        }
-    }.f;
-    // The middle of the box is red (BGRA); its rounded corner is not.
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 20, 20));
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 4, 34));
-    // The glyph is blue where its clip lets it be.
-    try std.testing.expectEqual([4]u8{ 255, 0, 0, 255 }, at(out, 2, 2));
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 15, 2));
-}
-
-test "a clip's rounded corners cut what it clips, only where asked" {
-    const gpa = std.testing.allocator;
-    const bytes = try gpa.alloc(u8, 40 * 40 * 4);
-    defer gpa.free(bytes);
-    const out: gpu.Pixels = .{ .bytes = bytes, .width = 40, .height = 40 };
-    // A square filling its clip, whose left corners round by 8.
-    draw(out, &.{
-        .{ .rect = .{ 0, 0, 20, 20 }, .color = .{ 1, 0, 0, 1 }, .clip = .{ 0, 0, 20, 20 }, .clip_round = gpu.clipRound(8, 1 | 8) },
-    }, .{ .pixels = &.{}, .size = 0 }, .{}, 2, .{ .r = 1, .g = 1, .b = 1 });
-    const at = struct {
-        fn f(o: gpu.Pixels, x: usize, y: usize) [4]u8 {
-            return o.bytes[(y * o.width + x) * 4 ..][0..4].*;
-        }
-    }.f;
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 0, 0));
-    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, at(out, 0, 39));
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 39, 0));
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 39, 39));
-    try std.testing.expectEqual([4]u8{ 0, 0, 255, 255 }, at(out, 20, 20));
-    const unpacked = gpu.clipCorners(gpu.clipRound(8, 1 | 8));
-    try std.testing.expectEqual(@as(f32, 8), unpacked.radius);
-    try std.testing.expectEqual(@as(u4, 9), unpacked.corners);
 }

@@ -21,9 +21,13 @@ pub const effect_main =
     \\    EffectIn i = effect_in();
     \\    float cov = effect_cover(i);
     \\    if (cov <= 0.0) discard;
+    \\#ifdef FX_OVER
+    \\    out_color = floor(clamp(effect_rgba(i), 0.0, 1.0) * 255.0 + 0.5) / 255.0 * cov;
+    \\#else
     \\    // Rounded as the CPU rounds where the shape covers the pixel whole.
     \\    vec3 c = floor(clamp(effect_color(i), 0.0, 1.0) * 255.0 + 0.5) / 255.0;
     \\    out_color = vec4(c * cov, cov);
+    \\#endif
     \\}
     \\
 ;

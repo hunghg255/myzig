@@ -302,6 +302,9 @@ fn addVkShaders(b: *std.Build) void {
         .{ .out = "vk_fx_effect", .stage = "frag", .defines = &.{"EFFECT_PLAIN"}, .source = "vk_fx.glsl" },
         // The base of wide ZSL shaders' modules (`effect.Shader.wide`).
         .{ .out = "vk_fx_effect_wide", .stage = "frag", .defines = &.{ "EFFECT_PLAIN", "FX_WIDE" }, .source = "vk_fx.glsl" },
+        // The bases of over ZSL shaders (`effect.Shader.over`).
+        .{ .out = "vk_fx_effect_over", .stage = "frag", .defines = &.{ "EFFECT_PLAIN", "FX_OVER" }, .source = "vk_fx.glsl" },
+        .{ .out = "vk_fx_effect_over_wide", .stage = "frag", .defines = &.{ "EFFECT_PLAIN", "FX_OVER", "FX_WIDE" }, .source = "vk_fx.glsl" },
         // An effect shader's, as vk_effect.glsl says apps make theirs: the
         // tint effect of gpu_fx_test.zig.
         .{ .out = "../testdata/tint", .stage = "frag", .defines = &.{}, .source = "testdata/tint_vk.glsl" },

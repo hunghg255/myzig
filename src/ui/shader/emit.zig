@@ -457,6 +457,8 @@ const Emitter = struct {
     }
 
     fn prelude(e: *Emitter) void {
+        // The renderers' effect entry draws `effect_rgba` as it is then.
+        if (e.p.over) e.put("#define FX_OVER 1\n");
         if (e.d == .glsl) return;
         for ([_]ir.Type{ .f32, .vec2, .vec3, .vec4 }) |t| {
             const name = e.typeName(t);
@@ -476,8 +478,9 @@ const Emitter = struct {
         const v3 = e.typeName(.vec3);
         const v4 = e.typeName(.vec4);
         if (e.d == .msl) e.put("static ");
-        e.put(v3);
-        e.put(if (e.d == .msl) " effect_color(EffectIn _i, texture2d<float> _bd) {\n" else " effect_color(EffectIn _i) {\n");
+        e.put(if (e.p.over) v4 else v3);
+        e.put(if (e.p.over) " effect_rgba(" else " effect_color(");
+        e.put(if (e.d == .msl) "EffectIn _i, texture2d<float> _bd) {\n" else "EffectIn _i) {\n");
         e.put("    ");
         e.put(v4);
         e.put(" c = u_fragment(");
@@ -487,6 +490,7 @@ const Emitter = struct {
             e.param(e.p.scaleAt());
         }
         e.put(");\n");
+        if (e.p.over) return e.put("    return c;\n}\n");
         e.put(if (e.d == .msl) "    return c.rgb + backdrop_at(_i, _bd, _i.p) * (1.0 - c.a);\n}\n" else "    return c.rgb + backdrop_at(_i, _i.p) * (1.0 - c.a);\n}\n");
     }
 };

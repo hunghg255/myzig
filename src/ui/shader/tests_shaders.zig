@@ -156,4 +156,31 @@ pub const wide_values = .{
     .on = true,
 };
 
-pub const all = [_]*const shader.Shader{ &rings, &noise, &lens, &ring, &wide };
+/// An over shader (`effect.Shader.over`): two drops melted into one body
+/// (a polynomial smooth minimum), the blurred backdrop tinted inside, a
+/// soft shadow and a halo past it, translucent over the sharp frame.
+pub const melt = shader.compileWith("test-melt",
+    \\uniform k: f32;
+    \\uniform gap: f32;
+    \\uniform tint: vec4;
+    \\fn smin(a: f32, b: f32, s: f32) f32 {
+    \\    const h = clamp(0.5 + 0.5 * (a - b) / s, 0, 1);
+    \\    return mix(a, b, h) - s * h * (1 - h);
+    \\}
+    \\pub fn fragment(pos: vec2) vec4 {
+    \\    const m = size() * 0.5;
+    \\    const r = m.y * 0.55;
+    \\    const a = length(pos - vec2(m.x - gap, m.y)) - r;
+    \\    const b = length(pos - vec2(m.x + gap, m.y)) - r * 0.7;
+    \\    const d = smin(a, b, k);
+    \\    if (d > 12) {
+    \\        return vec4(0);
+    \\    }
+    \\    const body = clamp(0.5 - d, 0, 1);
+    \\    const glass = mix(backdrop(pos - normalize(pos - m + 0.001) * 3).rgb, tint.rgb, tint.a);
+    \\    const shade = 0.35 * exp(-max(d, 0) / 4) * (1 - body);
+    \\    return vec4(glass * body, body + shade);
+    \\}
+, .{ .over = true });
+
+pub const all = [_]*const shader.Shader{ &rings, &noise, &lens, &ring, &wide, &melt };

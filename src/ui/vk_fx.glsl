@@ -13,6 +13,10 @@
 //                     shader, gl_fx.zig's `plain_color` and `effect_main`
 //   vk_fx_effect_wide.spv  -DEFFECT_PLAIN -DFX_WIDE   the same with eight
 //                     vec4s of params: the base of wide ZSL shaders
+//   vk_fx_effect_over.spv, vk_fx_effect_over_wide.spv  the same two with
+//                     -DFX_OVER: the bases of over ZSL shaders
+//                     (`effect.Shader.over`), whose `effect_rgba` is
+//                     drawn as it is
 //
 // An effect with a shader of its own compiles through vk_effect.glsl
 // instead, ahead of time (`effect.Shader.spirv`). A ZSL shader's module is
@@ -58,8 +62,13 @@
 #ifdef EFFECT_PLAIN
 #include "vk_effect.glsl"
 
-// gl_fx.zig's `plain_color`, as it is there.
+// gl_fx.zig's `plain_color`, as it is there; with FX_OVER, the base of
+// over ZSL shaders, which replace its `effect_rgba`.
+#ifdef FX_OVER
+vec4 effect_rgba(EffectIn i) { return vec4(backdrop_at(i, i.p), 1.0); }
+#else
 vec3 effect_color(EffectIn i) { return backdrop_at(i, i.p); }
+#endif
 #else
 #define VK_BACKEND 1
 #include "gl_fx.glsl"

@@ -67,6 +67,28 @@ pub fn Twin(comptime p: *const ir.Program) type {
             return out;
         }
 
+        /// The fragment itself at the pixels of `in.active` (others 0),
+        /// each channel clamped and rounded to 8 bits: `Shader.over`.
+        pub fn rgba(in: *const effect.Lanes) [4]LF {
+            @setEvalBranchQuota(1_000_000);
+            const zero: L = @splat(0);
+            var s: State = .{ .slots = undefined, .ret = .{ zero, zero, zero, zero }, .in = in };
+            const f = comptime p.fns[p.entry];
+            const k: LF = @splat(param(in, comptime p.scaleAt()));
+            if (f.n_params == 1) {
+                const z: LF = @splat(0);
+                s.slots[f.slot0] = .{ lo.u((in.x - @as(LF, @splat(in.rect[0]))) / k), lo.u((@as(LF, @splat(in.y)) - @as(LF, @splat(in.rect[1]))) / k), lo.u(z), lo.u(z) };
+            }
+            _ = block(f.body, f.slot0, &s, in.active);
+            var out: [4]LF = undefined;
+            inline for (0..4) |i| {
+                const sat = @min(@max(lo.f(s.ret[i]), @as(LF, @splat(0))), @as(LF, @splat(1)));
+                const q = @floor(sat * @as(LF, @splat(255)) + @as(LF, @splat(0.5))) / @as(LF, @splat(255));
+                out[i] = @select(f32, lo.bools(in.active), q, @as(LF, @splat(0)));
+            }
+            return out;
+        }
+
         /// Runs block `n` for lanes `m`: the lanes that come out of it
         /// at its end.
         fn block(comptime n: u16, comptime base: u16, s: *State, m_in: Mask) callconv(cc) Mask {

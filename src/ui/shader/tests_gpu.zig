@@ -18,8 +18,12 @@ const hlsl_main =
     \\    EffectIn i = effect_in(v);
     \\    float cov = effect_cover(i);
     \\    if (cov <= 0.0) discard;
+    \\#ifdef FX_OVER
+    \\    return floor(saturate(effect_rgba(i)) * 255.0 + 0.5) / 255.0 * cov;
+    \\#else
     \\    float3 c = floor(saturate(effect_color(i)) * 255.0 + 0.5) / 255.0;
     \\    return float4(c * cov, cov);
+    \\#endif
     \\}
 ;
 
@@ -94,6 +98,9 @@ const Scene = struct {
             _ = box.shaderBoxWith(c, &shaders.lens, .{ .strength = 0.35, .tint = ui.Color.white, .frosted = true }, .{ .absolute = true, .offset = .{ .x = 150, .y = 5 }, .width = .{ .px = 80 }, .height = .{ .px = 80 }, .radius = 40 }, .{ .blur = 1.5 });
             c.end();
             _ = box.shaderBoxWith(c, &shaders.wide, shaders.wide_values, .{ .absolute = true, .offset = .{ .x = 236, .y = 10 }, .width = .{ .px = 40 }, .height = .{ .px = 66 }, .radius = 6 }, .{ .blur = 1 });
+            c.end();
+            // Over the others: its shadow falls on them, sharp.
+            _ = box.shaderBoxWith(c, &shaders.melt, .{ .k = 14, .gap = 26, .tint = ui.Color{ .r = 0.9, .g = 0.95, .b = 1, .a = 0.25 } }, .{ .absolute = true, .offset = .{ .x = 110, .y = 20 }, .width = .{ .px = 140 }, .height = .{ .px = 60 } }, .{ .blur = 2.5 });
             c.end();
         }
         _ = box.shaderBox(c, &shaders.noise, .{ .seed = 0x9e3779b9, .octaves = 4, .scale = 18 }, .{ .width = .fill, .height = .{ .px = 60 }, .radius = 8 });

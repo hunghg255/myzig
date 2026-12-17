@@ -54,6 +54,18 @@ pub const Shader = struct {
     /// color to the bit (0 where the lane is not `Lanes.active`), or null
     /// to run `cpu` a pixel at a time. ZSL shaders have one.
     cpu_lanes: ?*const fn (in: *const Lanes) [3]@Vector(lanes, f32) = null,
+    /// Set, the shader draws a shape of its own in its box, which may be
+    /// larger than the shape: shadows, halos, droplets, several bodies
+    /// melted into one. Its alpha lets the frame drawn so far show
+    /// through as it is, sharp, where `cpu` lays the color over the
+    /// blurred backdrop. This is its CPU twin at `lanes` pixels: RGBA,
+    /// premultiplied, each rounded to 8 bits (0 where the lane is not
+    /// `Lanes.active`). Its HLSL, GLSL and Metal define `FX_OVER` and an
+    /// `effect_rgba` (`float4 effect_rgba(EffectIn i)`) in place of
+    /// `effect_color`, and its SPIR-V starts from `vk_fx_effect_over.spv`.
+    /// ZSL shaders have one through `ui.shader.compileWith(..., .{ .over
+    /// = true })`.
+    over: ?*const fn (in: *const Lanes) [4]@Vector(lanes, f32) = null,
     hlsl: []const u8 = "",
     glsl: []const u8 = "",
     msl: []const u8 = "",

@@ -173,6 +173,7 @@ const One = struct {
             4 => _ = box.shaderBoxWith(c, &all_parts, .{ .a = 0.75, .b = .{ 0.2, 0.5, 0.9 }, .c = .{ 0.3, 0.6, 2, 3 }, .n = 9, .k = 12345, .on = true }, at, .{ .blur = 2 }),
             5 => _ = box.shaderBoxWith(c, &all_parts, .{ .a = 0.75, .b = .{ 0.2, 0.5, 0.9 }, .c = .{ 0.3, 0.6, 0.02, 0.03 }, .n = 9, .k = 12345, .on = false }, at, .{ .blur = 2 }),
             6 => _ = box.shaderBoxWith(c, &shaders.wide, shaders.wide_values, at, .{ .blur = 2 }),
+            7 => _ = box.shaderBoxWith(c, &shaders.melt, .{ .k = 14, .gap = 30, .tint = ui.Color{ .r = 1, .g = 1, .b = 1, .a = 0.3 } }, .{ .absolute = true, .offset = .{ .x = 12, .y = 10 }, .width = .{ .px = 150 }, .height = .{ .px = 80 } }, .{ .blur = 3 }),
             else => _ = box.shaderBox(c, &flow, .{ .n = 9 }, at),
         }
         c.end();
@@ -180,7 +181,7 @@ const One = struct {
 };
 
 fn compareEach(d: fx.Draw) !void {
-    const names = [_][]const u8{ "test-rings", "test-noise", "test-lens", "test-ring", "test-everything (early return)", "test-everything", "test-wide", "test-flow" };
+    const names = [_][]const u8{ "test-rings", "test-noise", "test-lens", "test-ring", "test-everything (early return)", "test-everything", "test-wide", "test-melt", "test-flow" };
     for (names, 0..) |name, k| {
         var s: One = .{ .which = k };
         fx.compareView(d, .init(&s, One.view), 220, 120) catch |e| {

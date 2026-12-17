@@ -21,9 +21,13 @@ const effect_main =
     \\    EffectIn i = effect_in(v, fx);
     \\    float cov = effect_cover(i, fx);
     \\    if (cov <= 0.0) discard_fragment();
+    \\#ifdef FX_OVER
+    \\    return floor(saturate(effect_rgba(i, backdrop)) * 255.0 + 0.5) / 255.0 * cov;
+    \\#else
     \\    // Rounded as the CPU rounds where the shape covers the pixel whole.
     \\    float3 c = floor(saturate(effect_color(i, backdrop)) * 255.0 + 0.5) / 255.0;
     \\    return float4(c * cov, cov);
+    \\#endif
     \\}
     \\
 ;

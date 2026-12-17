@@ -74,9 +74,24 @@ pub const Shader = struct {
 /// Whether shaders carry SPIR-V (`spirv.zig`): `effect.vulkan`.
 const with_spirv = effect.vulkan;
 
+/// How a shader is compiled.
+pub const Options = struct {
+    /// The fragment's alpha lets the frame drawn so far show through as
+    /// it is, sharp, not the blurred backdrop (`effect.Shader.over`): the
+    /// shader draws a shape of its own in its box (whose radius, 0,
+    /// leaves the shape to it), shadows and halos past it, where `alpha`
+    /// 0 leaves the frame as it was.
+    over: bool = false,
+};
+
 /// Compiles shader `src` at compile time; `name` tells it apart in logs.
 pub fn compile(comptime name: []const u8, comptime src: []const u8) Shader {
-    const B = Built(name, src);
+    return compileWith(name, src, .{});
+}
+
+/// `compile` with `opts`.
+pub fn compileWith(comptime name: []const u8, comptime src: []const u8, comptime opts: Options) Shader {
+    const B = Built(name, src, opts.over);
     return .{
         .effect = .{
             .name = name,
@@ -87,12 +102,13 @@ pub fn compile(comptime name: []const u8, comptime src: []const u8) Shader {
             .msl = &B.msl,
             .spirv = if (with_spirv) &B.Spirv.words else &.{},
             .wide = B.program.wide,
+            .over = if (opts.over) B.Lanes.rgba else null,
         },
         .uniforms = &B.uniforms,
     };
 }
 
-fn Built(comptime name: []const u8, comptime src: []const u8) type {
+fn Built(comptime name: []const u8, comptime src: []const u8, comptime over: bool) type {
     return struct {
         const program: ir.Program = blk: {
             @setEvalBranchQuota(200_000_000);
@@ -101,6 +117,7 @@ fn Built(comptime name: []const u8, comptime src: []const u8) type {
                 const lc = ir.lineCol(src, p.err.at);
                 @compileError(std.fmt.comptimePrint("shader '{s}':{d}:{d}: {s}", .{ name, lc[0], lc[1], p.err.text() }));
             };
+            p.over = over;
             break :blk p;
         };
         const hlsl = Text(.hlsl).out.array();
@@ -121,7 +138,7 @@ fn Built(comptime name: []const u8, comptime src: []const u8) type {
                 @setEvalBranchQuota(400_000_000);
                 var m: spirv.Module = undefined;
                 var o: spirv.Out = .{};
-                if (spirv.build(&program, if (program.wide) &spirv.base_wide else &spirv.base, &m, &o)) |e| @compileError("shader '" ++ name ++ "': SPIR-V: " ++ e);
+                if (spirv.build(&program, spirv.baseOf(program.wide, program.over), &m, &o)) |e| @compileError("shader '" ++ name ++ "': SPIR-V: " ++ e);
                 break :o o;
             };
             const words = out.array();

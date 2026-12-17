@@ -38,7 +38,8 @@ pub const Decor = struct {
     ctx: *anyopaque,
     /// The colored runs of a line (syntax), in the frame's memory.
     spans: ?*const fn (ctx: *anyopaque, c: *Context, line: usize, str: []const u8) []const types.Span = null,
-    /// Backgrounds of a line's runs; `start` is its byte in the text.
+    /// Backgrounds of a line's runs, in the line's bytes as spans are;
+    /// `start` is the line's first byte in the text.
     marks: ?*const fn (ctx: *anyopaque, c: *Context, line: usize, start: usize, str: []const u8) []const Mark = null,
     /// A bar along the gutter's left edge by a line (changes since a commit).
     gutter: ?*const fn (ctx: *anyopaque, c: *Context, line: usize) ?Color = null,
@@ -548,6 +549,8 @@ pub const Options = struct {
     bare: bool = false,
     /// The caret's width in points, at least a device pixel; 0 hides it.
     caret_width: f32 = 1.5,
+    /// Colors and backgrounds of runs of its lines (a command, a mention).
+    decor: ?Decor = null,
 };
 
 /// A multi-line text field editing `ta`: wrapped (or scrolled sideways),
@@ -578,5 +581,6 @@ pub fn textArea(c: *Context, ta: *TextArea, opts: Options) Result {
         .caret_width = opts.caret_width,
         .padding = pad,
         .tab = opts.tab,
+        .decor = opts.decor,
     });
 }

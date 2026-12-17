@@ -240,15 +240,20 @@ Trên renderer CPU, 900×640 ở 2x, 20 tấm kính 130×100:
 
 Một effect có shader tốn trên CPU hơn một lớp blur đơn thuần: bản tương ứng của nó chạy cả chương trình, tám pixel một lúc. Scene hillclimb `liquid` đo điều này.
 
-Lật trang, 1280×800 ở 1x, trang của ví dụ, ms một frame:
+Lật trang, trang của ví dụ ở 1280×800, mọi frame của một lần lật, ms một frame:
 
-| | renderer CPU | Vulkan trên lavapipe |
+| | trung bình | chậm nhất |
 |---|---|---|
-| không lật | 2 | 12 |
-| đang nghiêng vào, 0.3 giây | khoảng 34 | 60 |
-| dải màu đi qua, 0.9 đến 2.6 giây | 16 đến 38 | 43 đến 76 |
+| renderer CPU, 1x | 6.7 | 14 |
+| renderer CPU, 2x | 23 | 52 |
+| Vulkan trên lavapipe, 1x | 28 | 54 |
+| Vulkan trên lavapipe, 2x | 106 | 234 |
 
-Con số này vượt 4 ms mà renderer CPU dành cho nó. Trên GPU nó là một effect phủ cả cửa sổ, khoảng 60 phép tính mỗi pixel. lavapipe chạy Vulkan trên CPU, nên số của nó không phải của một GPU.
+- Các frame chậm nhất nằm trong 1.5 giây đầu, khi trang nghiêng vào. Khi chỉ còn dải màu đi qua, một frame mất 3 ms ở 1x và 8 đến 13 ở 2x.
+- Dải màu đổi chậm trên cửa sổ. Nó được tính trên lưới 4 x 16 pixel vào một `ui.picture`, rồi renderer kéo giãn ra.
+- Phần nghiêng chỉ vẽ trong vòng mà nó làm dịch. Bản tương ứng trên CPU được viết tay: đọc ít lần khi blur nhỏ, và đọc blur rộng cách một pixel.
+- lavapipe chạy Vulkan trên CPU, nên số của nó không phải của một GPU.
+- Scene hillclimb `turn` đo điều này.
 
 <a id="tests"></a>
 
@@ -259,4 +264,4 @@ cd plugins/liquid
 zig build test     # widgets through ui.Tester, frames, damage, the shaders on Vulkan
 ```
 
-Các test của lật trang theo dòng thời gian của nó qua `ui.Tester`, kiểm tra màu của dải, trang cũ bị chặn bấm, và so Vulkan với renderer CPU. Bản tám pixel của CPU khớp từng bit với bản một pixel.
+Các test của lật trang theo dòng thời gian của nó qua `ui.Tester`, kiểm tra màu của dải, trang cũ bị chặn bấm, và so Vulkan với renderer CPU. Bản tám pixel của CPU khớp từng bit với bản một pixel. Bản viết tay của phần nghiêng lệch không quá một hai mức so với bản biên dịch.

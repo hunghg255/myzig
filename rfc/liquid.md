@@ -127,7 +127,7 @@ Rolling numbers and the date reel are not glass; they come last, if wanted.
 - `examples/liquid` is now the kit's docs: a sidebar of its 22 pages,
   each demo on its stage and grid, in a light and a dark look.
 - Numbers (1280×800, 1x, Tester timing in ReleaseFast): see
-  `docs/plugins/liquid.md#cost`. The turn costs more than 4 ms a frame
-  on the CPU renderer: the band is a full-window effect and the lean
-  reads the page sixteen times a pixel. The GPU renderers are the
-  smooth path.
+  `docs/plugins/liquid.md#cost`. On the CPU renderer a turn averages
+  6.7 ms a frame at 1x, 14 at worst while the page leans in: the band
+  is a picture worked out on a coarse grid, and the lean's twin is
+  written by hand and drawn only where it moves the page.

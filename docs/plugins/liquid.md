@@ -257,17 +257,25 @@ A shader effect costs more on the CPU than a plain blur: its twin runs
 the whole program, eight pixels at a time. The hillclimb scene `liquid`
 measures it.
 
-The page turn, 1280×800 at 1x, the showcase's page, ms a frame:
+The page turn, the showcase's page at 1280×800, every frame of a whole
+turn, ms a frame:
 
-| | CPU renderer | Vulkan on lavapipe |
+| | average | worst |
 |---|---|---|
-| no turn | 2 | 12 |
-| leaning in, 0.3 s | about 34 | 60 |
-| band crossing, 0.9 to 2.6 s | 16 to 38 | 43 to 76 |
+| CPU renderer, 1x | 6.7 | 14 |
+| CPU renderer, 2x | 23 | 52 |
+| Vulkan on lavapipe, 1x | 28 | 54 |
+| Vulkan on lavapipe, 2x | 106 | 234 |
 
-It is over the 4 ms that the CPU renderer budgets for it. On a GPU it is
-a full-window effect of about 60 operations a pixel. lavapipe runs
-Vulkan on the CPU, so its numbers are no GPU's.
+- The worst frames are in the first 1.5 s, while the page leans in.
+  Once the band crosses alone, a frame takes 3 ms at 1x and 8 to 13 at 2x.
+- The band changes slowly across the window. It is worked out on a grid
+  of 4 by 16 pixels into a `ui.picture`, which the renderer stretches.
+- The lean is drawn only within the ring it moves. Its CPU twin is
+  written by hand: few readings where the blur is small, and the wide
+  blur read at every other pixel.
+- lavapipe runs Vulkan on the CPU, so its numbers are no GPU's.
+- The hillclimb scene `turn` measures it.
 
 ## Tests
 
@@ -279,4 +287,5 @@ zig build test     # widgets through ui.Tester, frames, damage, the shaders on V
 The page turn's tests follow its timeline through `ui.Tester`, check
 the band's colours and the blocked old page, and compare Vulkan with the
 CPU renderer. The CPU's eight-pixel twin matches its one-pixel twin to
-the bit.
+the bit. The lean's hand-written twin is held within a level or two of
+its compiled one.

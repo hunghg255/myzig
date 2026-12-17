@@ -77,6 +77,18 @@ pub fn fragment(pos: vec2) vec4 { ... }
 - Hàm trả về màu của pixel, đã nhân trước alpha: `vec4(r * a, g * a, b * a, a)`.
 - Màu được vẽ đè lên những gì nằm dưới box. Alpha 0 để nguyên phần bên dưới.
 
+Một shader có thể tự vẽ hình của nó, kèm bóng đổ hay quầng sáng bên ngoài.
+Hãy compile nó với `.over = true`:
+
+```zig
+const drop = ui.shader.compileWith("drop", @embedFile("drop.zsl"), .{ .over = true });
+```
+
+- Alpha của nó để lộ frame bên dưới, sắc nét, chứ không phải backdrop đã làm mờ.
+- Box của nó không có radius, và chừa chỗ quanh hình cho bóng đổ.
+- `backdrop()` vẫn đọc backdrop đã làm mờ, cho chính lớp kính.
+- Kính tan chảy của plugin liquid được vẽ như vậy (`liquid.melt`).
+
 <a id="uniforms"></a>
 
 ## Uniform

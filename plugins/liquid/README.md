@@ -39,11 +39,19 @@ file of the kit is copied (`THIRD_PARTY_NOTICES.md`).
 - `controls.zig`: `switchControl`, `slider` and `checkbox`, a white pill
   that turns to clear glass while held, at the kit's sizes and colours
   (`Tokens`).
-- `pieces.zig`: `tabs`, `actionButton`, `slideToConfirm`, `buttonGroup`,
-  and `pill`, the glass they use.
-- `menus.zig`: `popup`, `menu` and `select`, whose glass grows out of the
-  trigger into the panel.
-- `panels.zig`: `dialog`, `accordion`, `toast` and `field`.
+- `pieces.zig`: `tabs`, `slideToConfirm`, `buttonGroup`, and `pill`, the
+  glass they use.
+- `melt.zig`, `melt.zsl`, `melt_drops.zsl`, `melt_neck.zsl`: one body of
+  glass made of several shapes, the kit's `melt`, drawn by an over shader
+  with its drop shadow and press light.
+- `action.zig`: `actionButton`, whose arrow is a droplet that buds off and
+  melts in.
+- `select.zig`: `select`, whose list swells out on a neck that snaps.
+- `input.zig`: `field`, whose clear button is a droplet; a failed value
+  shakes it and raises its message.
+- `menus.zig`: `popup` and `menu`, whose glass grows out of the trigger
+  into the panel.
+- `panels.zig`: `dialog`, `accordion` and `toast`.
 - `reel.zig`: `reel`, wheels that turn like a drum.
 - `sweep.zig`, `sweep_time.zig`, `sweep_field.zig`, `sweep_lean.zsl`:
   `Sweep`, the kit's page turn: the page leans in towards a point, then a

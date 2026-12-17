@@ -1,6 +1,6 @@
 # RFC: `plugins/liquid`, liquid glass for myzig
 
-Status: phase 1 done; phases 2 to 4 built in part, without C2 or C3
+Status: phase 1 done; phases 2 to 4 built in part, C2 done, without C3
 (2026-12-17, below). Source studied:
 bilalgursen/liquid-glass (MIT, React + WebGL2), commit eb79ea7, in three
 reports: the engine, the waves and the components.
@@ -120,10 +120,19 @@ Rolling numbers and the date reel are not glass; they come last, if wanted.
   `checkbox`, `tabs`, `actionButton`, `slideToConfirm`, `buttonGroup`,
   `select`, `menu`, `popup`, `dialog`, `accordion`, `toast`, `field`,
   `reel`. Each is a skin over myzig's boxes and motion, with tests.
-- Without C2, bodies of several shapes are approximated: the action
-  button's droplet slides into the pill and fades; a menu's glass
-  grows from the trigger's box to the panel's. There is no neck, no
-  smooth union, no bud on the search field and no input shake.
+- C2 is done as over shaders: `ui.shader.compileWith(.., .{ .over =
+  true })`. The shader draws its own shape and shadow, and its alpha
+  shows the sharp frame. The renderers' effect entry is unchanged: an
+  over shader's GLSL and HLSL adapt `effect_rgba` to it, Metal runs it
+  twice, Vulkan starts from `vk_fx_effect_over.spv`. `counter` and
+  `hello` grow by 80 bytes; hillclimb hashes are unchanged.
+- `liquid.melt` draws one body of several shapes with it, the kit's
+  `melt`: the action button's droplet buds off and melts in, the
+  select's list swells out on a neck that snaps, and the field's clear
+  button pinches off. A failed field shakes and raises its message.
+- Still approximated: a menu's glass grows from the trigger's box to
+  the panel's; the search field's layers do not bud; toasts have no
+  lean or ripple.
 - `examples/liquid` is now the kit's docs: a sidebar of its 22 pages,
   each demo on its stage and grid, in a light and a dark look.
 - Numbers (1280×800, 1x, Tester timing in ReleaseFast): see

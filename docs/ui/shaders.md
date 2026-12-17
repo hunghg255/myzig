@@ -232,7 +232,8 @@ A shader box is a backdrop effect ([Transforms and effects](transforms.md)):
 - Direct3D, OpenGL, WebGL and Metal compile the generated source once per
   shader, the first time they draw it.
 - The CPU renderer runs the twin, a function generated from the same
-  program at compile time.
+  program at compile time. A second twin runs eight pixels at once, each
+  a lane of a vector, with the same pixels to the bit.
 - The generated sources are in `shader.effect` (`hlsl`, `glsl`, `msl`,
   `spirv`). The uniforms' layout is in `shader.uniforms`.
 - The experimental Vulkan renderer compiles nothing at run time. ZSL

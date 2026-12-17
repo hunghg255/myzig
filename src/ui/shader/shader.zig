@@ -81,6 +81,7 @@ pub fn compile(comptime name: []const u8, comptime src: []const u8) Shader {
         .effect = .{
             .name = name,
             .cpu = B.Twin.color,
+            .cpu_lanes = B.Lanes.color,
             .hlsl = &B.hlsl,
             .glsl = &B.glsl,
             .msl = &B.msl,
@@ -106,6 +107,7 @@ fn Built(comptime name: []const u8, comptime src: []const u8) type {
         const glsl = Text(.glsl).out.array();
         const msl = Text(.msl).out.array();
         const Twin = @import("cpu.zig").Twin(&program);
+        const Lanes = @import("cpu_lanes.zig").Twin(&program);
         const uniforms = blk: {
             var list: [program.n_uniforms]Uniform = undefined;
             for (program.uniforms[0..program.n_uniforms], &list) |u, *out| {

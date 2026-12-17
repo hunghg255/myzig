@@ -39,6 +39,9 @@ is a package of its own with:
   loaded at run time.
 - [glass](plugins/glass.md): Liquid Glass panes and backdrop blurs for
   native UI, drawn by every renderer with a CPU twin.
+- [liquid](plugins/liquid.md): liquid glass that moves: panes that bend
+  and light what is under them, buttons that swell on springs, a lens
+  that slides between choices.
 - [game](plugins/game.md): a game loop in fixed steps, a camera, and
   gamepads, for native UI.
 - [signals](plugins/signals.md): global state in signals, computeds and
@@ -57,6 +60,7 @@ is a package of its own with:
 | updater | `updater` | yes | | `Updater` |
 | terminal | `terminal` | | yes | |
 | glass | `glass` | | yes | |
+| liquid | `liquid` | | yes | |
 | game | `game`, `gamepad` | | yes | `gamepad` |
 | signals | `signals` | | yes | yes |
 | mainthread | `mainthread` | | | yes |

@@ -130,7 +130,7 @@ const plugins = [
     text: 'Plugins',
     items: [
       page('Using and writing plugins', '/plugins'),
-      ...['fetch', 'websocket', 'sqlite', 'watch', 'updater', 'terminal', 'glass', 'game', 'signals', 'mainthread', 'loading', 'serial'].map((name) =>
+      ...['fetch', 'websocket', 'sqlite', 'watch', 'updater', 'terminal', 'glass', 'liquid', 'game', 'signals', 'mainthread', 'loading', 'serial'].map((name) =>
         page(name, `/plugins/${name}`),
       ),
     ],

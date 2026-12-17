@@ -122,3 +122,15 @@ and drawers (`src/ui/drawer.zig`, `src/ui/drawer_drag.zig`) those of
 both MIT License, Copyright (c) 2023 Emil Kowalski. Their licenses are kept
 verbatim in [`third_party/licenses/sonner-MIT.txt`](third_party/licenses/sonner-MIT.txt)
 and [`third_party/licenses/vaul-MIT.txt`](third_party/licenses/vaul-MIT.txt).
+
+## liquid-glass
+
+The liquid plugin (`plugins/liquid`) and the `liquid` example re-derive,
+in ZSL and Zig, the glass of
+[liquid-glass](https://github.com/bilalgursen/liquid-glass) as of commit
+[`eb79ea7`](https://github.com/bilalgursen/liquid-glass/tree/eb79ea775ff7f099145a2731c4468dc756337fbf),
+MIT License, Copyright (c) 2026 Bilal Abdullah Gürşen: its edge bend and
+colour split, its rim light, GLOW and LIGHT, and its springs (press,
+hover wobble, the tabs lens's slide). No source file is copied. The
+license is kept verbatim in
+[`third_party/licenses/liquid-glass-MIT.txt`](third_party/licenses/liquid-glass-MIT.txt).

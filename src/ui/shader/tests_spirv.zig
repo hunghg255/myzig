@@ -101,12 +101,12 @@ const everything =
 
 /// `everything`, compiled as apps compile shaders: its SPIR-V drawn on
 /// Vulkan against its CPU twin.
-const all_parts = shader.compile("test-everything", everything);
+pub const all_parts = shader.compile("test-everything", everything);
 
 /// Control flow at its edges: branches that both return (in a loop too),
 /// loops left only by `return`, a loop in a loop, statements after one
 /// that leaves.
-const flow = shader.compile("test-flow",
+pub const flow = shader.compile("test-flow",
     \\uniform n: i32;
     \\fn pick(x: f32) f32 {
     \\    var i: i32 = 0;

@@ -158,7 +158,98 @@ pub const Backdrop = struct {
         }
         return c;
     }
+
+    /// `sample` at `n` points at once: each lane `sample`'s arithmetic,
+    /// to the bit (`shader/tests_lanes.zig`).
+    pub fn sampleLanes(b: *const Backdrop, comptime n: usize, x: @Vector(n, f32), y: @Vector(n, f32)) [3]@Vector(n, f32) {
+        const F = @Vector(n, f32);
+        const k: F = @splat(@floatFromInt(b.down));
+        const half: F = @splat(0.5);
+        const one: F = @splat(1);
+        const u = (x - @as(F, @splat(@floatFromInt(b.x0)))) / k - half;
+        const v = (y - @as(F, @splat(@floatFromInt(b.y0)))) / k - half;
+        const fu = @floor(u);
+        const fv = @floor(v);
+        const tx = u - fu;
+        const ty = v - fv;
+        const x0 = clampLanes(n, fu, b.w);
+        const y0 = clampLanes(n, fv, b.h);
+        const x1 = clampLanes(n, fu + one, b.w);
+        const y1 = clampLanes(n, fv + one, b.h);
+        // Where the four texels start: `sample`'s indices, times four.
+        const U = @Vector(n, u32);
+        const w: U = @splat(@intCast(b.w));
+        const four: U = @splat(4);
+        const r0 = y0 * w;
+        const r1 = y1 * w;
+        const @"i00" = (r0 + x0) * four;
+        const @"i01" = (r0 + x1) * four;
+        const @"i10" = (r1 + x0) * four;
+        const @"i11" = (r1 + x1) * four;
+        const rx = one - tx;
+        const ry = one - ty;
+        if (n == 8) {
+            // Each texel's channels across the lanes, then the arithmetic
+            // once for all eight.
+            const t00 = texels8(b.pix, @"i00");
+            const t01 = texels8(b.pix, @"i01");
+            const t10 = texels8(b.pix, @"i10");
+            const t11 = texels8(b.pix, @"i11");
+            var c: [3]F = undefined;
+            inline for (0..3) |i| {
+                const top = t00[i] * rx + t01[i] * tx;
+                const bot = t10[i] * rx + t11[i] * tx;
+                c[i] = top * ry + bot * ty;
+            }
+            return c;
+        }
+        const C = @Vector(4, f32);
+        var out: [3][n]f32 = undefined;
+        inline for (0..n) |l| {
+            const p00: C = b.pix[@"i00"[l]..][0..4].*;
+            const p01: C = b.pix[@"i01"[l]..][0..4].*;
+            const p10: C = b.pix[@"i10"[l]..][0..4].*;
+            const p11: C = b.pix[@"i11"[l]..][0..4].*;
+            const top = p00 * @as(C, @splat(rx[l])) + p01 * @as(C, @splat(tx[l]));
+            const bot = p10 * @as(C, @splat(rx[l])) + p11 * @as(C, @splat(tx[l]));
+            const c: [4]f32 = top * @as(C, @splat(ry[l])) + bot * @as(C, @splat(ty[l]));
+            inline for (0..3) |i| out[i][l] = c[i];
+        }
+        return .{ out[0], out[1], out[2] };
+    }
 };
+
+/// The red, green and blue of the texels from floats `at` of `pix`, a
+/// lane each: eight RGBA texels turned into three rows of eight.
+inline fn texels8(pix: []const f32, at: @Vector(8, u32)) [3]@Vector(8, f32) {
+    const Q = @Vector(4, f32);
+    const E = @Vector(8, f32);
+    var a: [4]E = undefined;
+    inline for (0..4) |l| {
+        const lo: Q = pix[at[l]..][0..4].*;
+        const hi: Q = pix[at[l + 4]..][0..4].*;
+        a[l] = @shuffle(f32, lo, hi, [8]i32{ 0, 1, 2, 3, -1, -2, -3, -4 });
+    }
+    // Rows l and l + 4 in each half: r g b a. Interleave, then gather.
+    const t0 = @shuffle(f32, a[0], a[1], [8]i32{ 0, -1, 1, -2, 4, -5, 5, -6 });
+    const t1 = @shuffle(f32, a[0], a[1], [8]i32{ 2, -3, 3, -4, 6, -7, 7, -8 });
+    const t2 = @shuffle(f32, a[2], a[3], [8]i32{ 0, -1, 1, -2, 4, -5, 5, -6 });
+    const t3 = @shuffle(f32, a[2], a[3], [8]i32{ 2, -3, 3, -4, 6, -7, 7, -8 });
+    // Lanes 0..3 from the low halves, 4..7 from the high ones.
+    const r = @shuffle(f32, t0, t2, [8]i32{ 0, 1, -1, -2, 4, 5, -5, -6 });
+    const g = @shuffle(f32, t0, t2, [8]i32{ 2, 3, -3, -4, 6, 7, -7, -8 });
+    const b = @shuffle(f32, t1, t3, [8]i32{ 0, 1, -1, -2, 4, 5, -5, -6 });
+    return .{ r, g, b };
+}
+
+/// `clampIndex` of each lane.
+inline fn clampLanes(comptime n: usize, v: @Vector(n, f32), size: usize) @Vector(n, u32) {
+    const last: u32 = @intCast(size - 1);
+    const c = @max(@as(@Vector(n, f32), @splat(0)), @min(v, @as(@Vector(n, f32), @splat(@floatFromInt(last)))));
+    // From 0 to `last`: as an i32, the same whole number.
+    const i: @Vector(n, i32) = @intFromFloat(c);
+    return @bitCast(i);
+}
 
 /// The most texels a blur reaches each way (three standard deviations of
 /// 8 texels after downsampling, with room).

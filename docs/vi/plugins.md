@@ -26,6 +26,7 @@ Mỗi plugin chính thức nằm trong `plugins/<name>` của repository myzig. 
 - [updater](plugins/updater.md): kiểm tra manifest, tải file thực thi mới có xác minh SHA-256 rồi đặt nó vào chỗ; một service cho banner cập nhật trong trang.
 - [terminal](plugins/terminal.md): một view terminal cho native UI, chạy shell trong pseudo-terminal với bộ giả lập của Ghostty, libghostty-vt, được nạp lúc chạy.
 - [glass](plugins/glass.md): các pane Liquid Glass và hiệu ứng làm mờ nền cho native UI, mọi renderer đều vẽ được và có bản CPU tương ứng.
+- [liquid](plugins/liquid.md): kính lỏng biết chuyển động: tấm kính bẻ cong và chiếu sáng thứ bên dưới, nút phồng lên trên lò xo, một thấu kính trượt giữa các lựa chọn.
 - [game](plugins/game.md): vòng lặp game theo bước cố định, camera và gamepad, cho native UI.
 - [signals](plugins/signals.md): state toàn cục bằng signal, computed và effect, bản port của alien-signals.
 - [mainthread](plugins/mainthread.md): chuyển việc về main thread từ bất kỳ thread nào khác; các plugin khác dựa trên nó.
@@ -40,6 +41,7 @@ Mỗi plugin chính thức nằm trong `plugins/<name>` của repository myzig. 
 | updater | `updater` | có | | `Updater` |
 | terminal | `terminal` | | có | |
 | glass | `glass` | | có | |
+| liquid | `liquid` | | có | |
 | game | `game`, `gamepad` | | có | `gamepad` |
 | signals | `signals` | | có | có |
 | mainthread | `mainthread` | | | có |

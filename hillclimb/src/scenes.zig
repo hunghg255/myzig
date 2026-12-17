@@ -10,6 +10,7 @@ const ui = myzig.ui;
 const rows_table = @import("rows.zig");
 const rows_kept = @import("rows_kept.zig");
 const scroll_kept = @import("scroll_kept.zig");
+const liquid_scene = @import("liquid_scene.zig");
 
 pub const Scene = enum {
     boxes,
@@ -44,10 +45,12 @@ pub const Scene = enum {
     memo_page,
     // 20 frosted panes over stripes that move every frame.
     glass,
+    // 20 panes of the liquid plugin's glass at rest, one button swelling.
+    liquid,
 
     /// Whether mygo's twin has the scene.
     pub fn inMygo(s: Scene) bool {
-        return s != .caret and s != .spinner and s != .glass;
+        return s != .caret and s != .spinner and s != .glass and s != .liquid;
     }
 };
 
@@ -73,6 +76,7 @@ pub const State = struct {
             .layout => layoutScene(s, c),
             .caret, .spinner => page(s, c),
             .glass => glass(s, c),
+            .liquid => liquid_scene.view(s.time, c),
             .rows_hover => rowsScene(.hover, s, c),
             .memo_hover => memoScene(.hover, s, c),
             .memo_filter => memoScene(.filter, s, c),

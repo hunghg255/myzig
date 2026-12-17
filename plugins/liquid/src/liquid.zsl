@@ -1,0 +1,131 @@
+// Liquid glass: what is under a rounded box, bent inward near its rim (the
+// edge of a thick lens), split a little into colours there, tinted, and lit:
+// a thin rim line facing `light`, a shade just inside it, a sheen across
+// the top, a warm caustic along the bottom. `glow` lifts the glass (hover);
+// `press` flashes light where it was pressed (`press_at`).
+//
+// Re-derived from the liquid-glass kit (MIT, Bilal Abdullah Gürşen):
+// its "edge" bend, colour split, rim and GLOW/LIGHT, in myzig's terms.
+uniform radius: f32;
+uniform tint: vec4;
+uniform glow_color: vec3;
+uniform glow: f32;
+// The light's direction, from the middle toward where it comes from.
+uniform light: vec2;
+// How far the rim bends, and how wide the band that bends: each a
+// fraction of the short side, then a cap in points.
+uniform bend: vec2;
+uniform band: vec2;
+uniform dispersion: f32;
+uniform sheen: f32;
+// The rim line's width in points, and its strength.
+uniform rim: vec2;
+uniform shade: f32;
+uniform saturation: f32;
+uniform press: f32;
+uniform press_at: vec2;
+
+fn sdbox(p: vec2, b: vec2, r: f32) f32 {
+    const q = abs(p) - b + vec2(r);
+    return length(max(q, vec2(0))) + min(max(q.x, q.y), 0) - r;
+}
+
+// The outward normal of a rounder box (radius `r`): smooth across the
+// corners within `r` of the rim, where a square corner's field creases.
+fn outward(p: vec2, b: vec2, r: f32) vec2 {
+    const q = abs(p) - b + vec2(r);
+    const m = max(q, vec2(0));
+    var g = vec2(0, 1);
+    if (m.x + m.y > 0) {
+        g = normalize(m);
+    } else if (q.x > q.y) {
+        g = vec2(1, 0);
+    }
+    return g * vec2(side(p.x), side(p.y));
+}
+
+fn side(v: f32) f32 {
+    if (v < 0) {
+        return -1;
+    }
+    return 1;
+}
+
+// A smooth bump, 1 at 0 and gone past ±2: a Gaussian's shape, cheaper.
+fn bump(x: f32) f32 {
+    const t = max(1 - x * x * 0.25, 0);
+    return t * t;
+}
+
+fn luma(c: vec3) f32 {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+pub fn fragment(pos: vec2) vec4 {
+    const half = size() * 0.5;
+    const p = pos - half;
+    const short = min(half.x, half.y);
+    const r = min(radius, short);
+    const d = sdbox(p, half, r);
+    const w = max(min(band.x * short * 2, band.y), 1);
+    // The rim's bend, shade and line reach this far in; inside that, the
+    // glass is what is under it, tinted (and the CPU's work is less).
+    const near = d > -1.1 * w;
+    var n = vec2(0, -1);
+    // 1 at the rim, 0 where the band ends inside.
+    var edge = 0.0;
+    if (near) {
+        n = outward(p, half, min(max(r, w * 1.2), short));
+        edge = 1 - smoothstep(0, w, -d);
+    }
+    var col = vec3(0);
+    if (edge > 0) {
+        const reach = min(bend.x * short * 2, bend.y);
+        const off = -n * (reach * edge * sqrt(edge));
+        const split = dispersion * edge;
+        const at = pos + off;
+        col = backdrop(at).rgb;
+        // The colours apart, where they are apart by a visible amount.
+        if (split * length(off) > 0.1) {
+            col.r = backdrop(at + off * split).r;
+            col.b = backdrop(at - off * split).b;
+        }
+    } else {
+        col = backdrop(pos).rgb;
+    }
+    col = mix(vec3(luma(col)), col, saturation);
+    col = mix(col, tint.rgb, tint.a);
+    if (near) {
+        // Shade: a ring just inside the rim, deeper away from the light.
+        const facing = dot(n, light);
+        const ring = (d + 0.45 * w) / (0.3 * w);
+        col *= 1 - shade * bump(ring) * (0.55 + 0.45 * max(-facing, 0));
+        // The rim line, brightest facing the light, a softer echo opposite.
+        const lw = max(rim.x, 0.5);
+        const from = abs(d + lw * 1.4);
+        if (from < lw * 1.6) {
+            const line = 1 - smoothstep(0, lw * 1.6, from);
+            const lit = 0.9 * max(facing, 0) * max(facing, 0) + 0.45 * max(-facing, 0) * max(-facing, 0) + 0.12;
+            col += (vec3(1) - col) * min(rim.y * line * lit, 1);
+        }
+        // A warm caustic inside the bottom edge.
+        col += vec3(1, 0.92, 0.86) * (0.1 * rim.y * edge * edge * max(n.y, 0));
+    }
+    // The top sheen, screened over.
+    if (p.y < half.y * 0.15) {
+        const top = 1 - smoothstep(-half.y, half.y * 0.15, p.y);
+        col += (vec3(1) - col) * (sheen * top * top);
+    }
+    if (glow > 0 or press > 0) {
+        // GLOW: the hue kept, its lightness lifted; brightest where pressed.
+        const reachp = clamp(max(half.x, half.y) * 1.8, 36, 180);
+        const dp = length(p + half - press_at) / reachp;
+        const g = glow * 0.3 + press * 1.1 * bump(dp * 1.5);
+        const l = max(luma(col), 0.0001);
+        col *= pow(l, 1 / (1 + g)) / l;
+        col += glow_color * (glow * (0.03 + 0.12 * edge));
+        // LIGHT: a cone of white from the press.
+        col = mix(col, vec3(1), min(0.18 * press * max(1 - dp, 0), 1));
+    }
+    return vec4(min(col, vec3(1)), 1);
+}

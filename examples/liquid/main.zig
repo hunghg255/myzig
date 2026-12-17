@@ -2,11 +2,13 @@
 //! and Jakub Antalik's distortion waves (MIT): panes that bend the page at
 //! their rims, buttons that swell on springs, a lens that slides between
 //! choices, and a ring wave that leaves wherever the page is clicked.
-//! Static glass costs no frames: only motion asks for them.
+//! Static glass costs no frames: only motion asks for them. The glass is
+//! the liquid plugin's (`plugins/liquid`); the wave is this example's.
 const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
-const glass = @import("glass.zig");
+const liquid = @import("liquid");
+const controls = @import("controls.zig");
 
 const wave_shader = ui.shader.compile("wave", @embedFile("wave.zsl"));
 /// How long a wave takes to cross the window, and its front's easing.
@@ -53,15 +55,15 @@ pub const Demo = struct {
 
     fn panes(s: *Demo, c: *ui.Context) void {
         // A card.
-        _ = glass.pane(c, .{ .absolute = true, .offset = .{ .x = 40, .y = 40 }, .width = .{ .px = 380 }, .height = .{ .px = 210 }, .radius = 28, .padding = .all(24), .gap = 8, .justify = .end }, .{ .bulge = 22, .blur = 10 }, "card");
-        ui.text(c, "Card", .{ .size = 28, .weight = .bold, .color = .hex(0xffffff) });
+        _ = liquid.card(c, .{ .absolute = true, .offset = .{ .x = 40, .y = 40 }, .width = .{ .px = 380 }, .height = .{ .px = 210 }, .justify = .end }, .{ .key = "card" });
+        ui.text(c, "Card", .{ .size = 28, .weight = .bold, .color = .white });
         ui.text(c, "Frosted, and the page bends at its rim. Click the page for a wave.", .{ .size = 14, .color = .hex(0xe5e7eb), .wrap = true });
         c.end();
         // Buttons.
         place(c, 470, 52, "buttons");
-        ui.row(c, .{ .gap = 16, .align_items = .center });
-        if (glass.button(c, "Button", .{})) s.clicks += 1;
-        if (glass.button(c, "Primary", .{ .tint = .{ 0.25, 0.45, 1, 0.45 } })) s.clicks += 1;
+        ui.row(c, .{ .gap = 18, .align_items = .center });
+        if (liquid.button(c, "Button", .{}).clicked) s.clicks += 1;
+        if (liquid.button(c, "Primary", .{ .material = .tinted(.hex(0x3b82f6)) }).clicked) s.clicks += 1;
         ui.end(c);
         c.end();
         // Badges.
@@ -71,26 +73,24 @@ pub const Demo = struct {
         const count = std.fmt.bufPrint(&buf, "{d}", .{s.clicks}) catch "";
         for ([_][]const u8{ "New", "Beta", count }, 0..) |b, i| {
             c.keyed(i);
-            _ = glass.pane(c, .{ .padding = .xy(16, 7), .radius = 16 }, .{ .bulge = 8, .blur = 4 }, null);
-            ui.text(c, b, .{ .size = 13, .weight = .bold, .color = .hex(0xffffff) });
-            c.end();
+            liquid.badge(c, b, .{});
         }
         ui.end(c);
         c.end();
         // A clear lens, and a smoked card.
-        _ = glass.pane(c, .{ .absolute = true, .offset = .{ .x = 470, .y = 200 }, .width = .{ .px = 150 }, .height = .{ .px = 150 }, .radius = 75 }, .{ .tint = glass.clear, .bulge = 38, .blur = 0 }, "lens");
+        _ = liquid.pane(c, .{ .absolute = true, .offset = .{ .x = 470, .y = 200 }, .width = .{ .px = 150 }, .height = .{ .px = 150 }, .radius = 75 }, .clear, "lens");
         c.end();
-        _ = glass.pane(c, .{ .absolute = true, .offset = .{ .x = 650, .y = 200 }, .width = .{ .px = 200 }, .height = .{ .px = 150 }, .radius = 34, .align_items = .center, .justify = .center, .gap = 4 }, .{ .tint = glass.smoke, .bulge = 20, .blur = 14 }, "stat");
-        ui.textf(c, .{ .size = 32, .weight = .bold, .color = .hex(0xffffff) }, "{d:.0}%", .{s.volume * 100});
+        _ = liquid.pane(c, .{ .absolute = true, .offset = .{ .x = 650, .y = 200 }, .width = .{ .px = 200 }, .height = .{ .px = 150 }, .radius = 34, .align_items = .center, .justify = .center, .gap = 4 }, .smoke, "stat");
+        ui.textf(c, .{ .size = 32, .weight = .bold, .color = .white }, "{d:.0}%", .{s.volume * 100});
         ui.text(c, if (s.on) "Sound on" else "Sound off", .{ .size = 13, .color = .hex(0xd1d5db) });
         c.end();
         // Controls.
         place(c, 40, 290, "controls");
         ui.column(c, .{ .gap = 26 });
-        s.choice = glass.segmented(c, &.{ "Day", "Week", "Month" }, s.choice, "range");
+        s.choice = liquid.group(c, &.{ "Day", "Week", "Month" }, s.choice, .{});
         ui.row(c, .{ .gap = 24, .align_items = .center });
-        glass.slider(c, &s.volume, 260, "volume");
-        glass.toggle(c, &s.on, "sound");
+        controls.slider(c, &s.volume, 260, "volume");
+        controls.toggle(c, &s.on, "sound");
         ui.end(c);
         ui.end(c);
         c.end();

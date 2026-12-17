@@ -5,14 +5,22 @@ pub fn build(b: *std.Build) void {
     // Benchmarks measure release code unless told otherwise.
     const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default fast)") orelse .fast;
 
-    const myzig = b.dependency("myzig", .{ .target = target, .optimize = optimize }).module("myzig");
+    const dep = b.dependency("myzig", .{ .target = target, .optimize = optimize });
+    const myzig = dep.module("myzig");
+    // The liquid plugin's sources, on the same myzig (the `liquid` scene).
+    const liquid = b.createModule(.{
+        .root_source_file = dep.path("plugins/liquid/src/liquid.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "myzig", .module = myzig }},
+    });
     const exe = b.addExecutable(.{
         .name = "hillclimb",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "myzig", .module = myzig }},
+            .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "liquid", .module = liquid } },
         }),
     });
     b.installArtifact(exe);

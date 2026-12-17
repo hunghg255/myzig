@@ -268,6 +268,7 @@ Các ví dụ của repository được build bằng `zig build` từ thư mục
 | `wind` | một tấm chữ bị shader gió khuấy động |
 | `effort-slider` | slider "galaxy brain", với shader và chuyển động |
 | `mayoi` | một game nhỏ vẽ bằng một shader duy nhất |
+| `liquid` | kính lỏng: tấm kính bẻ cong trang, nút nảy theo lò xo, vòng sóng khi click |
 | `loading` | 29 chỉ báo đang tải native của loading.dev, có điều khiển kích thước, màu, easing, đầu nét và tạm dừng |
 | `farm` | một game nông trại trên plugin game: `cd examples/farm && zig build run` |
 

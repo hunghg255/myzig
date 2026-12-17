@@ -100,7 +100,6 @@ pub const SweepOptions = sweep_mod.Options;
 pub const SweepTune = sweep_mod.Tune;
 pub const SweepPalette = sweep_mod.Palette;
 pub const SweepSide = sweep_mod.Side;
-pub const sweep_band = sweep_mod.band_shader;
 pub const sweep_lean = sweep_mod.lean_shader;
 
 test {

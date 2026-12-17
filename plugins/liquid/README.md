@@ -45,9 +45,12 @@ file of the kit is copied (`THIRD_PARTY_NOTICES.md`).
   trigger into the panel.
 - `panels.zig`: `dialog`, `accordion`, `toast` and `field`.
 - `reel.zig`: `reel`, wheels that turn like a drum.
-- `sweep.zig`, `sweep_time.zig`, `sweep_band.zsl`, `sweep_lean.zsl`:
+- `sweep.zig`, `sweep_time.zig`, `sweep_field.zig`, `sweep_lean.zsl`:
   `Sweep`, the kit's page turn: the page leans in towards a point, then a
-  band of colour crosses the window with the new page behind it.
+  band of colour crosses the window with the new page behind it. The band
+  is worked out on a coarse grid and drawn as pictures; the lean is a
+  shader, with its CPU twin written out by hand (`sweep_cpu.zig`,
+  `sweep_math.zig`).
 - `liquid.zsl`: the material's shader.
 
 Glass at rest asks for no frames; springs ask while they move. A swelling

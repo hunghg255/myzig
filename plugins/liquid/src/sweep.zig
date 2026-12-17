@@ -18,7 +18,8 @@
 //! myzig draws the whole window, so where the kit pictures the old page
 //! and cuts the picture, this draws both pages, live: the old one under,
 //! leaned by an effect (`sweep_lean.zsl`), the new one over it, clipped to
-//! what the band has passed, and the band over both (`sweep_band.zsl`).
+//! what the band has passed, and the band over both: pictures of it worked
+//! out on a coarse grid (`sweep_field.zig`), as smooth as it is.
 const std = @import("std");
 const ui = @import("myzig").ui;
 const time = @import("sweep_time.zig");
@@ -28,8 +29,12 @@ pub const Palette = time.Palette;
 pub const Side = time.Side;
 pub const Frame = time.Frame;
 
-pub const band_shader = ui.shader.compile("liquid.sweep", @embedFile("sweep_band.zsl"));
-pub const lean_shader = ui.shader.compile("liquid.lean", @embedFile("sweep_lean.zsl"));
+const cpu = @import("sweep_cpu.zig");
+const field = @import("sweep_field.zig");
+
+const lean_zsl = ui.shader.compile("liquid.lean", @embedFile("sweep_lean.zsl"));
+/// The lean: compiled for the GPUs, written out for the CPU.
+pub const lean_shader = cpu.with(&lean_zsl, cpu.Lean(&lean_zsl).color);
 
 /// What `turn` takes besides the new look.
 pub const Options = struct {
@@ -170,26 +175,34 @@ pub fn Sweep(comptime Look: type) type {
             if (f.gather <= 0 and f.haze <= 0 and f.ring <= 0) return;
             const span = @max(120, @min(c.size.w, c.size.h));
             const reach = span * 1.15;
-            const x0 = @max(0, @floor(s.point.x - reach));
-            const y0 = @max(0, @floor(s.point.y - reach));
-            const x1 = @min(c.size.w, @ceil(s.point.x + reach));
-            const y1 = @min(c.size.h, @ceil(s.point.y + reach));
+            const scale = std.math.clamp(span / 600, 0.25, 1);
+            const front = f.along * reach;
+            const width = 0.5 * reach / @sqrt(28.0);
+            // Past `out` the page moves by less than a fifth of a point,
+            // where the shader leaves it as it is: the box ends there.
+            const out = moves(f, span, reach, scale, front, width) + 16;
+            const x0 = @max(0, @floor(s.point.x - out));
+            const y0 = @max(0, @floor(s.point.y - out));
+            const x1 = @min(c.size.w, @ceil(s.point.x + out));
+            const y1 = @min(c.size.h, @ceil(s.point.y + out));
             if (x1 - x0 < 8 or y1 - y0 < 8) return;
             const fx = ui.shaderEffect(c, &lean_shader, .{
                 .o = [2]f32{ s.point.x - x0, s.point.y - y0 },
                 .span = span,
                 .reach = reach,
-                .scale = std.math.clamp(span / 600, 0.25, 1),
+                .scale = scale,
                 .gather = f.gather,
                 .haze = f.haze,
-                .front = f.along * reach,
-                .width = 0.5 * reach / @sqrt(28.0),
+                .front = front,
+                .width = width,
                 .ring = f.ring,
             }, null, .{});
             _ = c.leaf(.{ .absolute = true, .offset = .{ .x = x0, .y = y0 }, .width = .{ .px = x1 - x0 }, .height = .{ .px = y1 - y0 }, .effect = fx }, .none, "liquid.lean");
         }
 
-        /// The band over the window.
+        /// The band over the window: pictures of it (`sweep_field.zig`),
+        /// over the old page and the new, each clipped to its side of the
+        /// cut while the band runs.
         fn band(s: *Self, c: *ui.Context, f: Frame, along: f32) void {
             const k = s.opts.tune;
             const tr = time.travel(k);
@@ -199,9 +212,32 @@ pub fn Sweep(comptime Look: type) type {
             const nb = s.opts.new_bg;
             const clock: f32 = @floatCast(c.time - s.began);
             const at = tr[0] + f.progress * (tr[1] - tr[0]);
+            const fld = c.alloc().create(field.Field) catch return;
+            fld.* = .{
+                .progress = f.progress,
+                .alpha = std.math.clamp(f.strength * k.alpha, 0, 1.5),
+                .clock = clock,
+                .tint = k.hue + 0.04 * clock,
+                .center = std.math.clamp(across, 0, 1),
+                .curve = k.curve,
+                .tight = k.tight,
+                .at = at,
+                .swell = k.swell,
+                .dusk = f.dusk,
+                .origin = .{ s.point.x, s.point.y },
+                .from = k.from,
+                .pal_a = times(k.palette.a, k.brightness),
+                .pal_b = times(k.palette.b, k.brightness),
+                .pal_d = k.palette.d,
+                .zone = if (f.phase == .run) time.zone(k, along) else 0,
+                .old_bg = .{ ob.r, ob.g, ob.b },
+                .new_bg = .{ nb.r, nb.g, nb.b },
+                .w = c.size.w,
+                .h = c.size.h,
+            };
             // Past 1.45 screens from the crest (and the curve behind it)
             // the band adds less than a thousandth: unless the page dims,
-            // only the strip within that is drawn, to the same pixels.
+            // only the strip within that is worked out.
             var lo: f32 = 0;
             var hi: f32 = along;
             if (f.dusk <= 0) {
@@ -216,39 +252,98 @@ pub fn Sweep(comptime Look: type) type {
                 hi = std.math.clamp(@ceil(a1), lo, along);
                 if (hi - lo < 1) return;
             }
-            const fx = ui.shaderEffect(c, &band_shader, .{
-                .progress = f.progress,
-                .alpha = std.math.clamp(f.strength * k.alpha, 0, 1.5),
-                .clock = clock,
-                .tint = k.hue + 0.04 * clock,
-                .center = std.math.clamp(across, 0, 1),
-                .curve = k.curve,
-                .tight = k.tight,
-                .at = at,
-                .swell = k.swell,
-                .dusk = f.dusk,
-                .origin = [2]f32{ s.point.x, s.point.y },
-                .side = @as(f32, @floatFromInt(@backingInt(k.from))),
-                .pal_a = times(k.palette.a, k.brightness),
-                .pal_b = times(k.palette.b, k.brightness),
-                .pal_d = k.palette.d,
-                .zone = if (f.phase == .run) time.zone(k, along) else 0,
-                .old_bg = [3]f32{ ob.r, ob.g, ob.b },
-                .new_bg = [3]f32{ nb.r, nb.g, nb.b },
-                .shift = lo,
-                .whole = along,
-            }, null, .{});
-            var box: ui.Style = .{ .absolute = true, .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h }, .effect = fx };
-            if (sideways) {
-                box.offset = .{ .x = lo };
-                box.width = .{ .px = hi - lo };
-            } else {
-                box.offset = .{ .y = lo };
-                box.height = .{ .px = hi - lo };
+            const clock_bits: u64 = @bitCast(c.time);
+            if (fld.zone <= 0) {
+                picture(c, fld, .all, .{ 0, 0, c.size.w, c.size.h }, lo, hi, clock_bits);
+                return;
             }
-            _ = c.leaf(box, .none, "liquid.band");
+            const cut = std.math.clamp((at - 0.5 * k.curve) * along, 0, along);
+            const w = c.size.w;
+            const h = c.size.h;
+            const new_box: [4]f32, const old_box: [4]f32 = switch (k.from) {
+                .top => .{ .{ 0, 0, w, cut }, .{ 0, cut, w, h - cut } },
+                .bottom => .{ .{ 0, h - cut, w, cut }, .{ 0, 0, w, h - cut } },
+                .left => .{ .{ 0, 0, cut, h }, .{ cut, 0, w - cut, h } },
+                .right => .{ .{ w - cut, 0, cut, h }, .{ 0, 0, w - cut, h } },
+            };
+            picture(c, fld, .new, new_box, lo, hi, clock_bits);
+            picture(c, fld, .old, old_box, lo, hi, clock_bits);
         }
     };
+}
+
+/// The picture of the band for `part`, clipped to `box` (x, y, w, h in
+/// the window's points), worked out where the strip from `lo` to `hi`
+/// along the travel crosses it.
+fn picture(c: *ui.Context, fld: *const field.Field, part: field.Part, box: [4]f32, lo: f32, hi: f32, clock: u64) void {
+    if (box[2] <= 0 or box[3] <= 0) return;
+    const sideways = fld.from == .left or fld.from == .right;
+    const cx = if (sideways) field.along_cell else field.across_cell;
+    const cy = if (sideways) field.across_cell else field.along_cell;
+    // A texel past each side of the window: bilinear sampling at its
+    // edges reads the picture's own.
+    const tw = @ceil(fld.w / cx) + 2;
+    const th = @ceil(fld.h / cy) + 2;
+    var x_lo = box[0];
+    var x_hi = box[0] + box[2];
+    var y_lo = box[1];
+    var y_hi = box[1] + box[3];
+    if (sideways) {
+        x_lo = @max(x_lo, lo);
+        x_hi = @min(x_hi, hi);
+    } else {
+        y_lo = @max(y_lo, lo);
+        y_hi = @min(y_hi, hi);
+    }
+    const key = switch (part) {
+        .all => "liquid.band",
+        .new => "liquid.band.new",
+        .old => "liquid.band.old",
+    };
+    _ = c.open(.{ .absolute = true, .offset = .{ .x = box[0], .y = box[1] }, .width = .{ .px = box[2] }, .height = .{ .px = box[3] }, .clip = true }, key);
+    defer c.end();
+    _ = c.open(.{ .absolute = true, .offset = .{ .x = -cx - box[0], .y = -cy - box[1] }, .width = .{ .px = tw * cx }, .height = .{ .px = th * cy } }, null);
+    defer c.end();
+    const src: field.Picture = .{
+        .field = fld,
+        .part = part,
+        .x0 = -cx,
+        .y0 = -cy,
+        .bw = tw * cx,
+        .bh = th * cy,
+        .x_lo = x_lo,
+        .x_hi = x_hi,
+        .y_lo = y_lo,
+        .y_hi = y_hi,
+    };
+    const size: ui.Size = .{ .w = tw * cx, .h = th * cy };
+    const real: ui.Size = .{ .w = tw / c.scale, .h = th / c.scale };
+    const id = c.peekId("liquid.band.picture");
+    _ = ui.picture(c, id, size, real, .{ .key = "liquid.band.picture" }, clock ^ @backingInt(part), src);
+}
+
+/// How far from the point the lean (`sweep_lean.zsl`) moves or blurs the
+/// page by a fifth of a point or more: its field, outside in.
+fn moves(f: Frame, span: f32, reach: f32, scale: f32, front: f32, width: f32) f32 {
+    var d = reach;
+    while (d > 0) : (d -= 2) {
+        const within = 1 - smooth(0.6 * reach, reach, d);
+        const near = @exp(-d / (0.45 * span));
+        const pull = d * f.gather * 0.16 * near;
+        var blur = f.haze * 16 * scale * near * near * smooth(48, 48 + 0.22 * span, d);
+        const u = (d - front) / width;
+        const tu = (u + 2.6) / 1.4;
+        const push = (@exp(-u * u) * 22 - @exp(-tu * tu) * 8) * f.ring * scale;
+        const wu = (u * 0.5 + 0.2) / 0.9;
+        blur += 14 * scale * f.ring * @exp(-wu * wu);
+        if ((@abs(pull - push) + blur) * within >= 0.15) return d;
+    }
+    return 0;
+}
+
+fn smooth(e0: f32, e1: f32, x: f32) f32 {
+    const t = std.math.clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
 }
 
 fn times(v: [3]f32, by: f32) [3]f32 {
@@ -257,4 +352,6 @@ fn times(v: [3]f32, by: f32) [3]f32 {
 
 test {
     _ = time;
+    _ = @import("sweep_math.zig");
+    _ = field;
 }

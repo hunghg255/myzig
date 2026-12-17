@@ -141,8 +141,7 @@ test "the old page takes no press while the band runs; the new one does" {
 const Caught = struct {
     page: Page = .{},
     at: f64,
-    /// Shaders drawn in place of the turn's own, when given.
-    band: ?*const ui.effect.Shader = null,
+    /// The lean's shader drawn in place of the turn's own, when given.
     lean: ?*const ui.effect.Shader = null,
     fn view(s: *Caught, c: *ui.Context) void {
         if (!s.page.sweep.turning()) {
@@ -151,7 +150,7 @@ const Caught = struct {
         s.page.sweep.began = c.time - s.at;
         s.page.view(c);
         for (c.nodes.items) |*n| if (n.style.effect) |e| {
-            const swap = if (e.shader == &liquid.sweep_band.effect) s.band else if (e.shader == &liquid.sweep_lean.effect) s.lean else null;
+            const swap = if (e.shader == &liquid.sweep_lean.effect) s.lean else null;
             if (swap) |sh| {
                 const copy = c.alloc().create(ui.Effect) catch unreachable;
                 copy.* = e.*;
@@ -166,7 +165,11 @@ fn caughtOn(d: ui.gpu_testing.Draw) !void {
     // Leaning in (the ripple's field and haze), and running (band, veil).
     for ([_]f64{ 0.3, 0.9 }) |at| {
         var s: Caught = .{ .at = at };
-        try ui.gpu_testing.compareView(d, .init(&s, Caught.view), 320, 220);
+        // The band is pictures, which GPUs sample with weights of fewer
+        // bits: a level apart here and there. Where the lean blurs by two
+        // and a half points or more, the CPU takes its readings at every
+        // other pixel: a few pixels further apart.
+        try ui.gpu_testing.compareViewWithin(d, .init(&s, Caught.view), 320, 220, 0.3, 32);
     }
 }
 
@@ -178,8 +181,8 @@ test "OpenGL draws the turn from its shaders' GLSL as the CPU renderer does" {
     try ui.gpu_testing.withGl(false, caughtOn);
 }
 
-fn renderCaught(band: *const ui.effect.Shader, lean: *const ui.effect.Shader, at: f64) !Image {
-    var s: Caught = .{ .at = at, .band = band, .lean = lean };
+fn renderCaught(lean: *const ui.effect.Shader, at: f64) !Image {
+    var s: Caught = .{ .at = at, .lean = lean };
     var t: ui.Tester = undefined;
     try t.init(testing.allocator, .init(&s, Caught.view), .{ .width = 320, .height = 220, .scale = 1.5 });
     defer t.deinit();
@@ -187,20 +190,30 @@ fn renderCaught(band: *const ui.effect.Shader, lean: *const ui.effect.Shader, at
     return shot(&t);
 }
 
-fn alone(comptime s: *const ui.effect.Shader) ui.effect.Shader {
-    var x = s.*;
+/// The lean's shader with the twin compiled from it, a pixel at a time.
+const lean_compiled = blk: {
+    var x = liquid.sweep_lean.effect;
     x.cpu_lanes = null;
-    return x;
-}
-const band_one = alone(&liquid.sweep_band.effect);
-const lean_one = alone(&liquid.sweep_lean.effect);
+    break :blk x;
+};
 
-test "the turn drawn eight pixels at a time is drawn a pixel at a time, to the bit" {
-    for ([_]f64{ 0.3, 0.9 }) |at| {
-        const lanes = try renderCaught(&liquid.sweep_band.effect, &liquid.sweep_lean.effect, at);
+test "the lean's written-out twin draws what its compiled one does, within a level or two" {
+    // Leaning in (the haze), and running (the ripple and its wake).
+    for ([_]f64{ 0.3, 0.7, 0.9 }) |at| {
+        const lanes = try renderCaught(&liquid.sweep_lean.effect, at);
         defer lanes.deinit(testing.allocator);
-        const one = try renderCaught(&band_one, &lean_one, at);
+        const one = try renderCaught(&lean_compiled, at);
         defer one.deinit(testing.allocator);
-        try testing.expectEqualSlices(u8, one.bytes, lanes.bytes);
+        var most: u8 = 0;
+        var off: usize = 0;
+        for (lanes.bytes, one.bytes) |a, b| {
+            const d = @max(a, b) - @min(a, b);
+            most = @max(most, d);
+            if (d > 2) off += 1;
+        }
+        // Where the blur is five points or more, readings at every other
+        // pixel: a few channels off by more.
+        try testing.expect(most <= 32);
+        try testing.expect(off * 1000 < lanes.bytes.len);
     }
 }

@@ -94,7 +94,7 @@ pub const Frame = struct {
     /// Draws rows [y0, y1) of the part.
     pub fn bandRows(f: *const Frame, y0: usize, y1: usize) void {
         const p = f.part;
-        if (f.clear) |px| f.clearRows(px, y0, y1);
+        if (f.clear) |px| if (f.fast) |x| x.clear(f, px, y0, y1) else clearWith(false, f, px, y0, y1);
         for (f.instances, 0..) |*i, k| {
             var b = boundsOf(f.out, i, f.rows, f.scale) orelse continue;
             b[0] = @max(b[0], p[0]);
@@ -113,10 +113,16 @@ pub const Frame = struct {
         }
     }
 
+    /// The clear (`clearWith`) eight pixels at a store, for a frame drawn
+    /// as one job (`raster_sched.fast`).
+    pub fn clearRowsFast(f: *const Frame, px: u32, y0: usize, y1: usize) void {
+        clearWith(true, f, px, y0, y1);
+    }
+
     /// Clears rows [y0, y1) of the part but the pixels the first instance
     /// sets to its fill whatever is under them (as a window's background
     /// does): those would be written twice.
-    fn clearRows(f: *const Frame, px: u32, y0: usize, y1: usize) void {
+    fn clearWith(comptime fast: bool, f: *const Frame, px: u32, y0: usize, y1: usize) void {
         const p = f.part;
         const all = words(f.out);
         const lead: ?*const gpu.Instance = if (f.instances.len > 0 and quad_fill.opaqueQuad(&f.instances[0])) &f.instances[0] else null;
@@ -129,11 +135,11 @@ pub const Frame = struct {
                 span = inner.span(@max(b[0], p[0]), @min(b[2], p[2]), y);
             };
             if (span[0] == span[1]) {
-                @memset(all[at + p[0] .. at + p[2]], px);
+                fillRun(fast, all[at + p[0] .. at + p[2]], px);
                 continue;
             }
-            @memset(all[at + p[0] .. at + span[0]], px);
-            @memset(all[at + span[1] .. at + p[2]], px);
+            fillRun(fast, all[at + p[0] .. at + span[0]], px);
+            fillRun(fast, all[at + span[1] .. at + p[2]], px);
         }
     }
 };
@@ -242,7 +248,7 @@ fn bounds(out: gpu.Pixels, i: *const gpu.Instance, scale: f32) ?[4]usize {
 fn drawOne(f: *const Frame, i: *const gpu.Instance, b: [4]usize) void {
     if (i.kind == gpu.Kind.text) return glyph(f.out, i, f.mask, f.scale, b);
     if (i.kind == gpu.Kind.image) return picture(f.out, i, f.pictures, f.scale, b);
-    quad(f.out, i, f.scale, b, if (f.fast) |x| x.edges else &lanes.quadEdges);
+    if (f.fast) |x| x.quad(f.out, i, f.scale, b, x.edges) else quadWith(false, f.out, i, f.scale, b, &lanes.quadEdges);
 }
 
 /// The pixels `next` sets to its fill whatever is under them, when it is
@@ -339,12 +345,35 @@ pub inline fn clipCover(i: *const gpu.Instance, wx: f32, wy: f32, inv: f32) f32 
     return 1 - smoothstep(-aa, aa, sd[0]);
 }
 
+/// Whether the instance's clip lets all of row `wy` through: it lies
+/// between the clip's rounded corners, where `clipCover` is 1.
+fn clipOpen(i: *const gpu.Instance, wy: f32) bool {
+    const round = gpu.clipCorners(i.clip_round);
+    const c = i.clip;
+    const r = @min(round.radius, @min((c[2] - c[0]) * 0.5, (c[3] - c[1]) * 0.5));
+    const e = if (round.continuous) r * corner.extent else r;
+    return wy > c[1] + e and wy < c[3] - e;
+}
+
 /// The pixel centers' x in points.
 pub inline fn centerOf(x: usize, inv: f32) f32 {
     return (@as(f32, @floatFromInt(x)) + 0.5) * inv;
 }
 
-fn quad(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, quad_edges: *const @TypeOf(lanes.quadEdges)) void {
+/// Pixels filled with `v`: eight at a store where `fast` (`@memset` of
+/// words stores them one at a time).
+inline fn fillRun(comptime fast: bool, d: []align(1) u32, v: u32) void {
+    if (fast) lanes.fillWords(d, v) else @memset(d, v);
+}
+
+/// `quad` for a frame drawn as one job (`raster_sched.fast`): rows
+/// between a clip's rounded corners drawn as unclipped ones, fills eight
+/// pixels at a store. The same pixels.
+pub fn quadFast(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, quad_edges: *const @TypeOf(lanes.quadEdges)) void {
+    quadWith(true, out, i, scale, b, quad_edges);
+}
+
+fn quadWith(comptime fast: bool, out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, quad_edges: *const @TypeOf(lanes.quadEdges)) void {
     const inner: Inner = .of(i, scale);
     const hw = inner.hw;
     const hh = inner.hh;
@@ -363,7 +392,7 @@ fn quad(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, quad_e
     // any pixel.
     const plain = i.clip_round <= 0;
     var fill: u32 = 0;
-    if (plain and c[3] == 1) {
+    if ((fast or plain) and c[3] == 1) {
         var p: [4]u8 = .{ 0, 0, 0, 0 };
         blend(&p, 0, c[0], c[1], c[2], 1);
         fill = @bitCast(p);
@@ -374,10 +403,11 @@ fn quad(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, quad_e
         const py = wy - cy;
         const row = y * out.width * 4;
         const inner_y = @abs(py) < hh - solid;
-        if (plain) {
+        // A row between the clip's corners is cut nowhere (`clipCover`).
+        if (plain or (fast and clipOpen(i, wy))) {
             // (r is the instance's radius for continuous corners.)
             const q: lanes.QuadRow = .{ .inv = inv, .cx = cx, .py = py, .hw = hw, .hh = hh, .r = if (cont) i.radius else r, .bw = bw, .has_border = has_border, .c = c, .bc = bc };
-            // The clear (`Frame.clearRows`) leaves this span to the first quad.
+            // The clear (`Frame.clearWith`) leaves this span to the first quad.
             const span = inner.span(b[0], b[2], y);
             // Continuous corners' edges are drawn a pixel at a time.
             const edges = if (cont) &quadPixels else quad_edges;
@@ -387,7 +417,7 @@ fn quad(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, quad_e
             }
             // Within the span the pixel is the fill's (cut is 1 here).
             if (fill != 0) {
-                @memset(all[y * out.width + span[0] .. y * out.width + span[1]], fill);
+                fillRun(fast, all[y * out.width + span[0] .. y * out.width + span[1]], fill);
             } else {
                 const a = c[3];
                 for (span[0]..span[1]) |x| blend(out.bytes, row + x * 4, c[0] * a, c[1] * a, c[2] * a, a);

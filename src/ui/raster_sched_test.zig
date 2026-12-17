@@ -1,7 +1,8 @@
 //! Frames with backdrop effects drawn as one job the cores share
 //! (`raster_sched.zig`) against the same frames drawn part by part, each
 //! effect between them: the same pixels, to the bit, over random quads,
-//! shadows, effects (blurred, with a shader or as they are, clipped),
+//! shadows, effects (blurred, with a shader or as they are, one reading
+//! the backdrop's coarser copies, clipped),
 //! scales and parts of the frame.
 const std = @import("std");
 const testing = std.testing;
@@ -9,6 +10,23 @@ const gpu = @import("gpu.zig");
 const raster = @import("raster.zig");
 const effect = @import("effect.zig");
 const shaders = @import("shader/tests_shaders.zig");
+
+/// The lens over the backdrop's third coarser copy (`Shader.cpu_levels`):
+/// a twin that reads the copies, which each job makes for its rows.
+const Coarse = struct {
+    fn lanes(in: *const effect.Lanes) [3]@Vector(effect.lanes, f32) {
+        const c = in.backdrop.level(3).sampleLanes(effect.lanes, in.x, @splat(in.y));
+        const d = shaders.lens.effect.cpu_lanes.?(in);
+        const half: @Vector(effect.lanes, f32) = @splat(0.5);
+        return .{ (c[0] + d[0]) * half, (c[1] + d[1]) * half, (c[2] + d[2]) * half };
+    }
+    const shader: effect.Shader = s: {
+        var s = shaders.lens.effect;
+        s.cpu_lanes = lanes;
+        s.cpu_levels = effect.levels;
+        break :s s;
+    };
+};
 
 fn rf(r: std.Random, lo: f32, hi: f32) f32 {
     return lo + r.float(f32) * (hi - lo);
@@ -34,7 +52,11 @@ fn frame(gpa: std.mem.Allocator, rnd: std.Random, list: *std.ArrayList(gpu.Insta
         }
         const e: effect.Effect = .{
             .blur = if (rnd.uintLessThan(u8, 4) == 0) 0 else rf(rnd, 0, 24),
-            .shader = if (rnd.boolean()) &shaders.lens.effect else null,
+            .shader = switch (rnd.uintLessThan(u8, 3)) {
+                0 => &shaders.lens.effect,
+                1 => &Coarse.shader,
+                else => null,
+            },
             .params = .{ .{ 0.6, 0.2, 0.4, 0.8 }, .{ 1, 0, 0, 0 }, @splat(0), @splat(0) },
         };
         const row = rows.items.len;

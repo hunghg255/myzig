@@ -142,7 +142,8 @@ pub fn draw(gpa: std.mem.Allocator, s: *Scratch, out: gpu.Pixels, list: []const 
     for (list) |*i| {
         const p = planOf(out, i, rows, scale, markers) orelse continue;
         plans[k] = p;
-        plans[k].b.pix = bufs.pix[0 .. 4 * plans[k].b.w * plans[k].b.h];
+        // Its texels, then its copies (`sizes().pix` floats, or more).
+        plans[k].b.pix = bufs.pix;
         k += 1;
     }
     // The steps, numbered.

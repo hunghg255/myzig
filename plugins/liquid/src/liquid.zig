@@ -20,6 +20,7 @@ const pieces = @import("pieces.zig");
 const menus = @import("menus.zig");
 const panels = @import("panels.zig");
 const input = @import("input.zig");
+const search_mod = @import("search.zig");
 const reel_mod = @import("reel.zig");
 const action = @import("action.zig");
 const select_mod = @import("select.zig");
@@ -99,6 +100,11 @@ pub const ToastNews = panels.ToastNews;
 pub const toast = panels.toast;
 pub const FieldOptions = input.FieldOptions;
 pub const field = input.field;
+pub const SearchLayer = search_mod.SearchLayer;
+pub const SearchPick = search_mod.SearchPick;
+pub const SearchState = search_mod.SearchState;
+pub const SearchOptions = search_mod.SearchOptions;
+pub const search = search_mod.search;
 
 pub const ReelOptions = reel_mod.ReelOptions;
 pub const Wheel = reel_mod.Wheel;
@@ -115,5 +121,6 @@ test {
     _ = material;
     _ = melt;
     _ = input;
+    _ = search_mod;
     _ = sweep_mod;
 }

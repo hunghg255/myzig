@@ -6,6 +6,13 @@ const liquid = @import("liquid");
 const theme = @import("theme.zig");
 const Look = theme.Look;
 
+/// The kit's search demo's layers.
+const layers = [_]liquid.SearchLayer{
+    .{ .label = "Apps", .icon = ui.lucide.svg("layout-grid"), .items = &.{ "Calendar", "Maps", "Notes", "Prayer times", "Qibla", "Quran" } },
+    .{ .label = "Files", .icon = ui.lucide.svg("folder"), .items = &.{ "Notes from Medina.pdf", "Budget 2026.xlsx", "Ramadan plan.docx" } },
+    .{ .label = "People", .icon = ui.lucide.svg("users"), .items = &.{ "Bilal ibn Rabah", "Muadh ibn Jabal", "Musab ibn Umayr", "Umar ibn al-Khattab" } },
+};
+
 const pillars = [_]liquid.AccordionItem{
     .{ .title = "Shahada", .text = "The testimony that there is no god but Allah, and that Muhammad is His messenger." },
     .{ .title = "Salah", .text = "Five prayers a day, at dawn, noon, afternoon, sunset and night, facing the Kaaba." },
@@ -36,6 +43,8 @@ pub const More = struct {
     open: ?usize = null,
     toast: liquid.ToastState = .{},
     query: ui.TextBuffer = .{},
+    finder: liquid.SearchState = .{},
+    opened: ?liquid.SearchPick = null,
     email: ui.TextBuffer = .{},
     /// When Subscribe last found the email wrong, and what was wrong.
     email_bad: ?f64 = null,
@@ -129,7 +138,7 @@ pub const More = struct {
             }
             _ = liquid.toast(c, &m.toast, news[m.toast.shown], tone);
         } else if (eq(slug, "search")) {
-            _ = liquid.field(c, &m.query, .{ .look = tone, .width = 448, .placeholder = "Search", .icon = ui.lucide.svg("search"), .key = "search" });
+            if (liquid.search(c, &m.finder, &m.query, &layers, .{ .look = tone, .limit = 3, .key = "search" })) |p| m.opened = p;
         } else if (eq(slug, "input")) {
             _ = c.open(.{ .gap = 8 }, "input-demo");
             ui.text(c, "Email", .{ .size = 13, .weight = .medium, .color = k.foreground });

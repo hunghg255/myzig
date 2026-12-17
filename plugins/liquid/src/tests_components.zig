@@ -334,3 +334,52 @@ test "a field whose value failed shakes, and its message rises in and goes" {
     t.frame();
     try testing.expect(!t.hasText("Enter a word."));
 }
+
+const Finder = struct {
+    s: liquid.SearchState = .{},
+    q: ui.TextBuffer = .{},
+    got: ?liquid.SearchPick = null,
+    const layers = [_]liquid.SearchLayer{
+        .{ .label = "Apps", .icon = ui.lucide.svg("layout-grid"), .items = &.{ "Notes", "Maps" } },
+        .{ .label = "Files", .icon = ui.lucide.svg("folder"), .items = &.{"notes.txt"} },
+    };
+    fn view(f: *Finder, c: *ui.Context) void {
+        _ = c.open(.{ .width = .fill, .height = .fill, .padding = .all(20) }, "page");
+        if (liquid.search(c, &f.s, &f.q, &layers, .{ .width = 448 })) |p| f.got = p;
+        c.end();
+    }
+};
+
+test "a search field buds its layers off when left empty, and grows into its results" {
+    var f: Finder = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&f, Finder.view), .{ .width = 600, .height = 400, .scale = 1 });
+    defer t.deinit();
+    t.settle(1);
+    t.click(100, 44);
+    try testing.expect(f.s.focused);
+    // Two seconds empty under focus, and the layers come out one by one.
+    t.advance(1.9);
+    try testing.expectEqual(@as(f32, 0), f.s.buds[0].x);
+    t.advance(0.3);
+    try testing.expect(f.s.buds[0].x > 0.05);
+    try testing.expect(f.s.buds[0].x > f.s.buds[1].x);
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 1), f.s.buds[1].x);
+    // The second droplet: the field looks in Files alone.
+    t.click(20 + 448 - 24, 44);
+    try testing.expectEqual(@as(?usize, 1), f.s.layer);
+    // (Past the chip of the layer chosen.)
+    t.click(250, 44);
+    t.typeText("note");
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 0), f.s.buds[0].x);
+    try testing.expect(t.hasText("notes.txt"));
+    try testing.expect(!t.hasText("Notes"));
+    try testing.expect(f.s.tall.x > 48);
+    try t.clickText("notes.txt");
+    try testing.expectEqual(@as(usize, 1), f.got.?.layer);
+    try testing.expectEqual(@as(usize, 0), f.q.len);
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 48), f.s.tall.x);
+}

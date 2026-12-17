@@ -42,10 +42,12 @@ pub const Scene = enum {
     memo_sort,
     memo_search,
     memo_page,
+    // 20 frosted panes over stripes that move every frame.
+    glass,
 
     /// Whether mygo's twin has the scene.
     pub fn inMygo(s: Scene) bool {
-        return s != .caret and s != .spinner;
+        return s != .caret and s != .spinner and s != .glass;
     }
 };
 
@@ -70,6 +72,7 @@ pub const State = struct {
             .dashboard => dashboard(s, c),
             .layout => layoutScene(s, c),
             .caret, .spinner => page(s, c),
+            .glass => glass(s, c),
             .rows_hover => rowsScene(.hover, s, c),
             .memo_hover => memoScene(.hover, s, c),
             .memo_filter => memoScene(.filter, s, c),
@@ -256,6 +259,30 @@ fn page(s: *State, c: *ui.Context) void {
     if (s.scene == .caret) {
         if (s.frame % 2 == 0) _ = c.leaf(.{ .absolute = true, .offset = .{ .x = 300, .y = 200 }, .width = .{ .px = 2 }, .height = .{ .px = 18 }, .background = .hex(0x0a84ff) }, .none, null);
     } else _ = c.leaf(.{ .absolute = true, .offset = .{ .x = 600, .y = 20 }, .width = .{ .px = 24 }, .height = .{ .px = 24 }, .radius = 4, .background = .hex(0x0a84ff), .transform = .rotation(@floatFromInt(s.frame * 6 % 360)) }, .none, null);
+}
+
+const frost: ui.Effect = .{ .blur = 12 };
+
+/// 20 frosted panes (backdrop effects, `ui.Effect`) drifting over stripes
+/// that move every frame: what many glass surfaces cost, each reading and
+/// blurring what is under it.
+fn glass(s: *State, c: *ui.Context) void {
+    const t = s.time;
+    ui.column(c, .{ .width = .fill, .height = .fill, .clip = true });
+    ui.column(c, .{ .width = .fill, .padding = .all(10), .gap = 6, .offset = .{ .y = -@mod(t * 40, 40) } });
+    for (0..34) |i| {
+        const fi: f32 = @floatFromInt(i);
+        _ = c.leaf(.{ .width = .fill, .height = .{ .px = 14 }, .radius = 4, .background = hsl(@mod(t * 60 + fi * 25, 360)) }, .none, null);
+    }
+    ui.end(c);
+    ui.end(c);
+    for (0..20) |k| {
+        const fk: f32 = @floatFromInt(k);
+        const x = 20 + @as(f32, @floatFromInt(k % 5)) * 176 + 8 * @sin(t + fk);
+        const y = 20 + @as(f32, @floatFromInt(k / 5)) * 150 + 8 * @cos(t * 1.3 + fk);
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = x, .y = y }, .width = .{ .px = 150 }, .height = .{ .px = 110 }, .radius = 20, .effect = &frost }, null);
+        c.end();
+    }
 }
 
 fn hsl(h: f32) ui.Color {

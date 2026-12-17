@@ -12,8 +12,9 @@
 const std = @import("std");
 const gpu = @import("gpu.zig");
 const raster = @import("raster.zig");
-const effect = @import("effect.zig");
 const backdrop = @import("backdrop.zig");
+const raster_effects = @import("raster_effects.zig");
+const damage = @import("damage.zig");
 
 const gpa = std.heap.page_allocator;
 
@@ -21,13 +22,15 @@ pub const marker = gpu.isMarker;
 
 const Layer = struct { area: [4]usize, kept: []u8 };
 
-/// Blurred layers open, innermost last.
+/// Blurred layers open, innermost last, and the buffers effects reuse.
 pub const Layers = struct {
     list: std.ArrayList(Layer) = .empty,
+    scratch: raster_effects.Scratch = .{},
 
     pub fn deinit(l: *Layers) void {
         for (l.list.items) |x| gpa.free(x.kept);
         l.list.deinit(gpa);
+        l.scratch.deinit(gpa);
     }
 };
 
@@ -48,10 +51,24 @@ pub fn area(width: usize, height: usize, r: [4]f32, clip: [4]f32, scale: f32) ?[
     return .{ @intFromFloat(px0), @intFromFloat(py0), @intFromFloat(px1), @intFromFloat(py1) };
 }
 
-pub fn apply(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale: f32, layers: *Layers) void {
-    // Effects and layers turned with their box are not drawn (yet).
+/// Draws the marker that starts `list`, and the effects straight after
+/// it when it is one (nothing is drawn between them): how many of `list`
+/// it drew.
+pub fn apply(out: gpu.Pixels, list: []const gpu.Instance, rows: []const [4]f32, scale: f32, layers: *Layers, markers: *damage.Markers) usize {
+    const i = &list[0];
+    if (i.kind == gpu.Kind.effect) {
+        var n: usize = 1;
+        while (n < list.len and list[n].kind == gpu.Kind.effect) n += 1;
+        raster_effects.draw(gpa, &layers.scratch, out, list[0..n], rows, scale, markers);
+        return n;
+    }
+    if (markers.draws(i, @intCast(out.width), @intCast(out.height), scale)) applyLayer(out, i, scale, layers);
+    return 1;
+}
+
+fn applyLayer(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, layers: *Layers) void {
+    // Layers turned with their box are not drawn (yet).
     if (i.kind >= 16) return;
-    if (i.kind == gpu.Kind.effect) return drawEffect(out, i, rows, scale);
     if (i.kind == gpu.Kind.layer) {
         const a = area(out.width, out.height, i.rect, i.clip, scale) orelse [4]usize{ 0, 0, 0, 0 };
         const kept = gpa.alloc(u8, (a[2] - a[0]) * (a[3] - a[1]) * 4) catch return;
@@ -64,6 +81,7 @@ pub fn apply(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scal
         layers.list.append(gpa, .{ .area = a, .kept = kept }) catch gpa.free(kept);
         return;
     }
+    if (i.kind != gpu.Kind.layer_end) return;
     const l = layers.list.pop() orelse return;
     defer gpa.free(l.kept);
     composite(out, l, i.border_width * scale);
@@ -138,41 +156,4 @@ fn blurLayer(pix: []f32, w: usize, h: usize, sigma: f32) !void {
             for (0..4) |ch| dst[idx + ch] = backdrop.texel(c[ch] / sum);
         };
     }
-}
-
-fn sdRound(r: [4]f32, radius: f32, px: f32, py: f32) f32 {
-    const hx = r[2] / 2;
-    const hy = r[3] / 2;
-    const rad = @min(radius, hx, hy);
-    const ax = @abs(px - r[0] - hx) - hx + rad;
-    const ay = @abs(py - r[1] - hy) - hy + rad;
-    const mx = @max(ax, 0);
-    const my = @max(ay, 0);
-    return @sqrt(mx * mx + my * my) + @min(@max(ax, ay), 0) - rad;
-}
-
-fn drawEffect(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale: f32) void {
-    const row: usize = @intFromFloat(i.uv[0]);
-    if (row + effect.rows_per_effect > rows.len) return;
-    const a = area(out.width, out.height, i.rect, i.clip, scale) orelse return;
-    const r: [4]f32 = .{ i.rect[0] * scale, i.rect[1] * scale, i.rect[2] * scale, i.rect[3] * scale };
-    const radius = i.radius * scale;
-    const img: backdrop.Image = .{ .bytes = out.bytes, .width = out.width, .height = out.height };
-    var b = backdrop.Backdrop.of(r, rows[row][0] * scale, out.width, out.height);
-    b.read(gpa, img) catch return;
-    defer b.deinit(gpa);
-    if (b.pix.len == 0) return;
-    const shader = effect.shaderOf(rows, row);
-    const params = effect.paramsOf(rows, row);
-    const inv = 1 / scale;
-    for (a[1]..a[3]) |y| for (a[0]..a[2]) |x| {
-        const px = @as(f32, @floatFromInt(x)) + 0.5;
-        const py = @as(f32, @floatFromInt(y)) + 0.5;
-        // Smoothed along the edge, half a pixel each way.
-        const cov = std.math.clamp(0.5 - sdRound(r, radius, px, py), 0, 1) * raster.clipCover(i, px * inv, py * inv, inv);
-        if (cov <= 0) continue;
-        const in: effect.Input = .{ .p = .{ px, py }, .rect = r, .radius = radius, .params = params, .backdrop = &b };
-        const c = if (shader) |s| s.cpu(&in) else b.sample(px, py);
-        raster.blend(out.bytes, (y * out.width + x) * 4, c[0] * cov, c[1] * cov, c[2] * cov, cov);
-    };
 }

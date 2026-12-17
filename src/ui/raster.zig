@@ -150,18 +150,20 @@ pub fn drawPart(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pi
     const fr = gpu.Frame.of(instances);
     const whole = part[0] == 0 and part[1] == 0 and part[2] == out.width and part[3] == out.height;
     var markers: @import("damage.zig").Markers = .{ .part = if (whole) null else .{ @intCast(part[0]), @intCast(part[1]), @intCast(part[2]), @intCast(part[3]) } };
-    const w: u32 = @intCast(out.width);
-    const h: u32 = @intCast(out.height);
     var start: usize = 0;
     var first = true;
     var layers: fx.Layers = .{};
     defer layers.deinit();
-    for (fr.instances, 0..) |*i, k| {
-        if (!fx.marker(i.kind)) continue;
+    var k: usize = 0;
+    while (k < fr.instances.len) {
+        if (!fx.marker(fr.instances[k].kind)) {
+            k += 1;
+            continue;
+        }
         segment(out, fr.instances[start..k], fr.rows, mask, pictures, scale, if (first) @bitCast(px) else null, part);
         first = false;
-        if (markers.draws(i, w, h, scale)) fx.apply(out, i, fr.rows, scale, &layers);
-        start = k + 1;
+        k += fx.apply(out, fr.instances[k..], fr.rows, scale, &layers, &markers);
+        start = k;
     }
     segment(out, fr.instances[start..], fr.rows, mask, pictures, scale, if (first) @bitCast(px) else null, part);
 }

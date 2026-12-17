@@ -229,7 +229,7 @@ mark the renderer:
 
 1. reads the pixels around the shape;
 2. blurs them (`backdrop.zig`): averaged down for large blurs, then a
-   Gaussian along rows and columns;
+   Gaussian along rows and columns (the CPU's in `raster_effects.zig`);
 3. draws the box from them, with the effect's shader or as it is.
 
 `d3d11.cso` is the HLSL compiled ahead of time with `zig run

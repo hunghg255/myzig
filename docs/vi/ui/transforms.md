@@ -165,6 +165,8 @@ Tại vị trí của box trong thứ tự paint, mỗi renderer:
 2. làm mờ phần đó: thu nhỏ trung bình với blur lớn, rồi Gaussian theo hàng và cột (`src/ui/backdrop.zig`);
 3. vẽ box từ kết quả đó, rồi vẽ tiếp.
 
+Renderer CPU chỉ làm mờ các texel mà box lấy mẫu, 16 giá trị một lúc. Các hiệu ứng nối tiếp nhau được vẽ cùng nhau, chia cho nhiều nhân. 20 ô kính mờ trên một trang đang chuyển động tốn khoảng 3,5 ms render, trước đây là 34 ms. Pixel vẫn y như cũ.
+
 </details>
 
 <a id="effects-with-a-shader"></a>

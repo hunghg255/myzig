@@ -21,6 +21,8 @@
 //
 //   Descriptor set 1:
 //     binding 0 params  uniform buffer, dynamic offset, `vec4 params[4]`
+//                       (`vec4 params[8]` for a wide shader: define
+//                       FX_WIDE before including this file)
 
 #define VK_BACKEND 1
 #define EFFECT 1

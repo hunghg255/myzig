@@ -104,11 +104,13 @@ pub fn main(init: std.process.Init) !void {
     try sources.append(arena, .{ "shader", shader });
     try sources.append(arena, .{ "shader.min", try minify(arena, shader) });
     try sources.append(arena, .{ "fx-passes", fx });
-    // As `effectPipeline` joins them: the passes, "\n", the color, the entry.
+    // As `effectPipeline` joins them: a wide shader's define, the passes,
+    // "\n", the color, the entry.
     try sources.append(arena, .{ "fx-plain", try std.mem.concat(arena, u8, &.{ fx, "\n", plain_color, effect_main }) });
     for (effects) |e| {
         if (e.msl.len == 0) continue;
-        try sources.append(arena, .{ try std.fmt.allocPrint(arena, "fx-{s}", .{e.name}), try std.mem.concat(arena, u8, &.{ fx, "\n", e.msl, effect_main }) });
+        const head: []const u8 = if (e.wide) "#define FX_WIDE 1\n" else "";
+        try sources.append(arena, .{ try std.fmt.allocPrint(arena, "fx-{s}", .{e.name}), try std.mem.concat(arena, u8, &.{ head, fx, "\n", e.msl, effect_main }) });
     }
 
     var failed: usize = 0;

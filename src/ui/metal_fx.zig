@@ -46,6 +46,13 @@ const Constants = extern struct {
     target: [4]f32 = @splat(0),
 };
 
+/// A wide shader's pass constants (`Fx` with `FX_WIDE`): its params 16 to
+/// 31 after the others.
+const WideConstants = extern struct {
+    k: Constants,
+    more: [4][4]f32,
+};
+
 const Origin = extern struct { x: objc.NSUInteger = 0, y: objc.NSUInteger = 0, z: objc.NSUInteger = 0 };
 const Size = extern struct { w: objc.NSUInteger, h: objc.NSUInteger, d: objc.NSUInteger = 1 };
 
@@ -135,7 +142,7 @@ pub const Passes = struct {
         p.blur = try pipeline(device, lib, "fx_blur", false);
         p.layer = try pipeline(device, lib, "fx_layer", true);
         p.clear = try pipeline(device, lib, "fx_clear", false);
-        p.plain = try effectPipeline(device, plain_color);
+        p.plain = try effectPipeline(device, plain_color, false);
         p.state = .made;
     }
 
@@ -153,7 +160,7 @@ pub const Passes = struct {
 
     fn drawEffect(p: *Passes, device: objc.Object, f: Frame, i: *const gpu.Instance, rows: []const [4]f32) void {
         const row: usize = @intFromFloat(i.uv[0]);
-        if (row + effect.rows_per_effect > rows.len) return;
+        _ = effect.blockOf(rows, row) orelse return;
         const a = raster_fx.area(f.w, f.h, i.rect, i.clip, f.scale) orelse return;
         const s = f.scale;
         const shape: [4]f32 = .{ i.rect[0] * s, i.rect[1] * s, i.rect[2] * s, i.rect[3] * s };
@@ -188,7 +195,13 @@ pub const Passes = struct {
             .origin = .{ @floatFromInt(b.x0), @floatFromInt(b.y0), @floatFromInt(tw), @floatFromInt(th) },
         };
         k.params = effect.paramsOf(rows, row).*;
-        pass(f.cmd, p.pipelineFor(device, effect.shaderOf(rows, row)), t0, f.target, f.w, f.h, k, true);
+        const pipe = p.pipelineFor(device, effect.shaderOf(rows, row));
+        if (!effect.wideAt(rows, row)) return pass(f.cmd, pipe, t0, f.target, f.w, f.h, k, true);
+        // A wide shader's (or the plain pass standing in for it, which
+        // reads the first part) takes eight float4s.
+        k.target = .{ @floatFromInt(f.w), @floatFromInt(f.h), 0, 0 };
+        const wk: WideConstants = .{ .k = k, .more = effect.moreOf(rows, row).* };
+        passBytes(f.cmd, pipe, t0, f.target, std.mem.asBytes(&wk), true);
     }
 
     fn beginLayer(p: *Passes, device: objc.Object, f: Frame, i: *const gpu.Instance) void {
@@ -231,7 +244,7 @@ pub const Passes = struct {
         const shader = s orelse return p.plain.?;
         if (shader.msl.len == 0) return p.plain.?;
         const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.plain.?;
-        if (!gop.found_existing) gop.value_ptr.* = effectPipeline(device, shader.msl) catch |e| blk: {
+        if (!gop.found_existing) gop.value_ptr.* = effectPipeline(device, shader.msl, shader.wide) catch |e| blk: {
             std.log.warn("myzig: effect {s}: {s}", .{ shader.name, @errorName(e) });
             break :blk null;
         };
@@ -257,9 +270,9 @@ fn texture(device: objc.Object, w: u32, h: u32) objc.Object {
 fn blit(cmd: objc.Object, src: objc.Object, a: [4]usize, dst: objc.Object, x: usize, y: usize) void {
     const enc = objc.msg(objc.Object, cmd, "blitCommandEncoder", .{});
     objc.msg(void, enc, "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:", .{
-        src,                     @as(objc.NSUInteger, 0),           @as(objc.NSUInteger, 0),
+        src,                            @as(objc.NSUInteger, 0),                    @as(objc.NSUInteger, 0),
         Origin{ .x = a[0], .y = a[1] }, Size{ .w = a[2] - a[0], .h = a[3] - a[1] }, dst,
-        @as(objc.NSUInteger, 0), @as(objc.NSUInteger, 0),           Origin{ .x = x, .y = y },
+        @as(objc.NSUInteger, 0),        @as(objc.NSUInteger, 0),                    Origin{ .x = x, .y = y },
     });
     objc.msg(void, enc, "endEncoding", .{});
 }
@@ -269,6 +282,11 @@ fn blit(cmd: objc.Object, src: objc.Object, a: [4]usize, dst: objc.Object, x: us
 fn pass(cmd: objc.Object, pipe: objc.Object, src: ?objc.Object, dst: objc.Object, w: u32, h: u32, k_in: Constants, load: bool) void {
     var k = k_in;
     k.target = .{ @floatFromInt(w), @floatFromInt(h), 0, 0 };
+    passBytes(cmd, pipe, src, dst, std.mem.asBytes(&k), load);
+}
+
+/// `pass` with its constants as bytes: `Constants`, or `WideConstants`.
+fn passBytes(cmd: objc.Object, pipe: objc.Object, src: ?objc.Object, dst: objc.Object, k: []const u8, load: bool) void {
     const desc = objc.msg(objc.Object, objc.class("MTLRenderPassDescriptor"), "renderPassDescriptor", .{});
     const ca = objc.msg(objc.Object, objc.msg(objc.Object, desc, "colorAttachments", .{}), "objectAtIndexedSubscript:", .{@as(objc.NSUInteger, 0)});
     objc.msg(void, ca, "setTexture:", .{dst});
@@ -276,8 +294,8 @@ fn pass(cmd: objc.Object, pipe: objc.Object, src: ?objc.Object, dst: objc.Object
     objc.msg(void, ca, "setStoreAction:", .{@as(objc.NSUInteger, 1)}); // store
     const enc = objc.msg(objc.Object, cmd, "renderCommandEncoderWithDescriptor:", .{desc});
     objc.msg(void, enc, "setRenderPipelineState:", .{pipe});
-    objc.msg(void, enc, "setVertexBytes:length:atIndex:", .{ @as(*const anyopaque, &k), @as(objc.NSUInteger, @sizeOf(Constants)), @as(objc.NSUInteger, 0) });
-    objc.msg(void, enc, "setFragmentBytes:length:atIndex:", .{ @as(*const anyopaque, &k), @as(objc.NSUInteger, @sizeOf(Constants)), @as(objc.NSUInteger, 0) });
+    objc.msg(void, enc, "setVertexBytes:length:atIndex:", .{ @as(*const anyopaque, k.ptr), @as(objc.NSUInteger, k.len), @as(objc.NSUInteger, 0) });
+    objc.msg(void, enc, "setFragmentBytes:length:atIndex:", .{ @as(*const anyopaque, k.ptr), @as(objc.NSUInteger, k.len), @as(objc.NSUInteger, 0) });
     if (src) |t| objc.msg(void, enc, "setFragmentTexture:atIndex:", .{ t, @as(objc.NSUInteger, 0) });
     objc.msg(void, enc, "drawPrimitives:vertexStart:vertexCount:", .{ @as(objc.NSUInteger, 4), @as(objc.NSUInteger, 0), @as(objc.NSUInteger, 4) });
     objc.msg(void, enc, "endEncoding", .{});
@@ -316,8 +334,11 @@ fn pipeline(device: objc.Object, lib: objc.Object, fragment: [:0]const u8, blend
     return objc.msg(?objc.Object, device, "newRenderPipelineStateWithDescriptor:error:", .{ desc, &err }) orelse error.PipelineCreate;
 }
 
-fn effectPipeline(device: objc.Object, color: []const u8) !objc.Object {
-    const src = try std.mem.concat(gpa, u8, &.{ source, "\n", color, effect_main });
+/// The effect pass with `color`, a shader's `effect_color`; a wide
+/// shader's with `FX_WIDE` defined (eight float4s of params).
+fn effectPipeline(device: objc.Object, color: []const u8, wide: bool) !objc.Object {
+    const head: []const u8 = if (wide) "#define FX_WIDE 1\n" else "";
+    const src = try std.mem.concat(gpa, u8, &.{ head, source, "\n", color, effect_main });
     defer gpa.free(src);
     const lib = try library(device, src);
     defer objc.release(lib);

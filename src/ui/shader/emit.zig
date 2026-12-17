@@ -245,14 +245,20 @@ const Emitter = struct {
         const b: ir.Builtin = @fromBackingInt(@intCast(n.c));
         const a = e.p.args(&n);
         switch (b) {
-            .size => return e.put("(_i.rect.zw / _i.params[3].w)"),
-            .pixel_scale => return e.put("_i.params[3].w"),
+            .size => {
+                e.put("(_i.rect.zw / ");
+                e.param(e.p.scaleAt());
+                return e.put(")");
+            },
+            .pixel_scale => return e.param(e.p.scaleAt()),
             .pixel => return e.put("_i.p"),
             .backdrop => {
                 e.put(e.typeName(.vec4));
                 e.put(if (e.d == .msl) "(backdrop_at(_i, _bd, _i.rect.xy + " else "(backdrop_at(_i, _i.rect.xy + ");
                 e.expr(a[0]);
-                return e.put(" * _i.params[3].w), 1.0)");
+                e.put(" * ");
+                e.param(e.p.scaleAt());
+                return e.put("), 1.0)");
             },
             .sign => if (n.ty == .i32) {
                 e.put("(int(");
@@ -476,7 +482,10 @@ const Emitter = struct {
         e.put(v4);
         e.put(" c = u_fragment(");
         e.context(false);
-        if (f.n_params == 1) e.put(", (_i.p - _i.rect.xy) / _i.params[3].w");
+        if (f.n_params == 1) {
+            e.put(", (_i.p - _i.rect.xy) / ");
+            e.param(e.p.scaleAt());
+        }
         e.put(");\n");
         e.put(if (e.d == .msl) "    return c.rgb + backdrop_at(_i, _bd, _i.p) * (1.0 - c.a);\n}\n" else "    return c.rgb + backdrop_at(_i, _i.p) * (1.0 - c.a);\n}\n");
     }

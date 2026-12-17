@@ -26,7 +26,7 @@ extern "myzig" fn gl_atlas(id: u32, pixels: [*]const u8, size: u32, row0: u32, r
 extern "myzig" fn gl_images(id: u32, pixels: [*]const u8, side: u32, row0: u32, row1: u32) void;
 extern "myzig" fn gl_draw(id: u32, instances: [*]const u8, count: usize, width: u32, height: u32, scale: f32, r: f32, g: f32, b: f32, plans: [*]const f32, plan_floats: usize, x0: i32, y0: i32, x1: i32, y1: i32) void;
 extern "myzig" fn gl_fx(id: u32, src: [*]const u8, len: usize, main: [*]const u8, main_len: usize, plain: [*]const u8, plain_len: usize) void;
-extern "myzig" fn gl_effect(id: u32, index: u32, color: [*]const u8, len: usize) void;
+extern "myzig" fn gl_effect(id: u32, index: u32, color: [*]const u8, len: usize, wide: bool) void;
 
 comptime {
     // The host reads six vec4s an instance, in this order.
@@ -39,7 +39,9 @@ comptime {
 /// backdrop's (x0, y0, x1, y1), its texels across and down, how far it is
 /// averaged down, its blur (a layer's too) and how far that reaches; the
 /// shape (x, y, w, h in pixels), its radius, the scale and the clip's
-/// rounding, the clip (points); then, from 32, the effect's parameters.
+/// rounding, the clip (points); at 28, 1 for a wide shader's effect
+/// (`effect.Shader.wide`), whose plan the next follows with its params 16
+/// to 31 in its first 16 floats; then, from 32, the effect's parameters.
 pub const Plan = [48]f32;
 
 pub const Renderer = struct {
@@ -138,6 +140,12 @@ pub const Renderer = struct {
             if (!markers.draws(i, width, height, scale) or i.kind >= 16) continue;
             const p = self.plan(i, k, fr.rows, width, height, scale) orelse continue;
             self.plans.append(std.heap.page_allocator, p) catch return;
+            if (p[28] > 0) {
+                var more: Plan = @splat(0);
+                const m = effect.moreOf(fr.rows, @intFromFloat(i.uv[0]));
+                for (0..4) |n| more[n * 4 ..][0..4].* = m[n];
+                self.plans.append(std.heap.page_allocator, more) catch return;
+            }
         }
         const bytes = std.mem.sliceAsBytes(instances);
         const plans = std.mem.bytesAsSlice(f32, std.mem.sliceAsBytes(self.plans.items));
@@ -164,7 +172,7 @@ pub const Renderer = struct {
             return p;
         }
         const row: usize = @intFromFloat(i.uv[0]);
-        if (row + effect.rows_per_effect > rows.len or a[2] <= a[0]) return null;
+        if (effect.blockOf(rows, row) == null or a[2] <= a[0]) return null;
         if (effect.shaderOf(rows, row)) |s| if (s.glsl.len > 0) {
             if (self.effectIndex(s)) |n| p[2] = @floatFromInt(n);
         };
@@ -181,6 +189,7 @@ pub const Renderer = struct {
         p[16..20].* = shape;
         p[20..24].* = .{ i.radius * scale, scale, i.clip_round, 0 };
         p[24..28].* = i.clip;
+        p[28] = if (effect.wideAt(rows, row)) 1 else 0;
         const params = effect.paramsOf(rows, row);
         for (0..4) |n| p[32 + n * 4 ..][0..4].* = params[n];
         return p;
@@ -194,7 +203,7 @@ pub const Renderer = struct {
         const n = self.effect_count;
         self.effects[n] = key;
         self.effect_count += 1;
-        gl_effect(self.id, @intCast(n), s.glsl.ptr, s.glsl.len);
+        gl_effect(self.id, @intCast(n), s.glsl.ptr, s.glsl.len, s.wide);
         return n;
     }
 };

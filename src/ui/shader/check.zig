@@ -222,8 +222,9 @@ pub fn check(p: *ir.Program) Error!void {
         for (p.uniforms[0..i]) |o| if (std.mem.eql(u8, p.text(o.name), p.text(u.name))) return p.fail(u.name.at, "'{s}' is declared twice", .{p.text(u.name)});
         u.offset = floats;
         floats += u.ty.width();
-        if (floats > ir.uniform_floats) return p.fail(u.name.at, "the uniforms take more than {d} floats", .{ir.uniform_floats});
+        if (floats > ir.wide_floats) return p.fail(u.name.at, "the uniforms take more than {d} floats", .{ir.wide_floats});
     }
+    p.wide = floats > ir.uniform_floats;
     for (p.consts[0..p.n_consts], 0..) |k, i| {
         const s = p.text(k.name);
         for (p.consts[0..i]) |o| if (std.mem.eql(u8, p.text(o.name), s)) return p.fail(k.name.at, "'{s}' is declared twice", .{s});

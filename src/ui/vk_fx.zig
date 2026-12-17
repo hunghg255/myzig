@@ -17,7 +17,8 @@
 //! `vk_effect.glsl`), a pipeline made when it first draws; one without
 //! draws as the plain effect, its backdrop blurred but not changed. The
 //! effect's params do not fit beside the push constants: they go in a
-//! uniform buffer (`kit.Params`, set 1).
+//! uniform buffer (`kit.Params`, set 1), a wide shader's eight vec4s as
+//! the others' four.
 const std = @import("std");
 const vk = @import("vk_api.zig");
 const mem = @import("vk_mem.zig");
@@ -115,7 +116,7 @@ pub const Passes = struct {
 
     fn drawEffect(ps: *Passes, c: *const mem.Ctx, f: *Frame, i: *const gpu.Instance, rows: []const [4]f32) !void {
         const row: usize = @intFromFloat(i.uv[0]);
-        if (row + effect.rows_per_effect > rows.len) return;
+        _ = effect.blockOf(rows, row) orelse return;
         const a = raster_fx.area(f.w, f.h, i.rect, i.clip, f.scale) orelse return;
         const sc = f.scale;
         const shape: [4]f32 = .{ i.rect[0] * sc, i.rect[1] * sc, i.rect[2] * sc, i.rect[3] * sc };
@@ -141,7 +142,7 @@ pub const Passes = struct {
             ps.pass(c, k.blur, &t0, &t1, .{ .area = whole, .info = info, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } });
             ps.pass(c, k.blur, &t1, &t0, .{ .area = whole, .info = info, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } });
         }
-        const params = try ps.params.put(c, k, effect.paramsOf(rows, row));
+        const params = try ps.params.put(c, k, effect.allParamsOf(rows, row));
         ps.passInto(c, f, ps.pipelineFor(c, effect.shaderOf(rows, row)), &t0, a, params, .{
             .area = areaOf(a),
             .info = info,

@@ -174,7 +174,7 @@ class Host {
       gl_atlas: (id, ptr, size, row0, row1) => w(id)?.gl?.setAtlas(this.bytes(ptr, size * size), size, row0, row1),
       gl_images: (id, ptr, side, row0, row1) => w(id)?.gl?.setImages(this.bytes(ptr, side * side * 4), side, row0, row1),
       gl_fx: (id, src, len, main, mainLen, plain, plainLen) => w(id)?.gl?.setFx(this.str(src, len), this.str(main, mainLen), this.str(plain, plainLen)),
-      gl_effect: (id, index, ptr, len) => w(id)?.gl?.setEffect(index, this.str(ptr, len)),
+      gl_effect: (id, index, ptr, len, wide) => w(id)?.gl?.setEffect(index, this.str(ptr, len), wide !== 0),
       gl_draw: (id, ptr, count, width, height, scale, r, g, b, plans, planFloats, x0, y0, x1, y1) => {
         const win = w(id);
         if (!win?.gl) return;

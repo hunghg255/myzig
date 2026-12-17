@@ -120,10 +120,23 @@ with two exceptions:
 - `pointer`, a `vec2` left out, is where the pointer is, in the box's
   points. Set `c.wants_moves = true` for frames as the pointer moves.
 
-Uniforms share the effect's sixteen floats. Fifteen are theirs (a `vec3`
-takes three), and the last holds the pixels in a point.
+Uniforms share the effect's floats, and the last float holds the pixels
+in a point. A `vec3` takes three floats.
+
+| Uniforms take | The effect carries | Cost |
+|---|---|---|
+| up to 15 floats | 16 floats, `Effect.params` | none |
+| 16 to 31 floats | 32 floats, `params` then `Effect.more` | 4 more rows (64 bytes) for that effect only |
+| more than 31 floats | a compile error | |
+
+A shader of more than 15 floats is wide (`Shader.wide`). Only its own
+effects pay: each GPU uploads 128 bytes of params for them, not 64. Its
+GPU code compiles with `FX_WIDE` defined.
+
 `ui.shader.params(&shader, values, scale)` packs values into an effect's
-parameters, for an `ui.Effect` built by hand.
+parameters, for an `ui.Effect` built by hand. It returns four `[4]f32`,
+or eight for a wide shader: the first four go in `params`, the rest in
+`more`.
 
 ## The language
 

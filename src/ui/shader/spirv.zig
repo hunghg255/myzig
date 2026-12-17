@@ -2,10 +2,10 @@
 //! compiler at run time, and myzig has no C to bring glslang along).
 //!
 //! The effect pass around a shader is not written again: the plain
-//! effect's module (`vk_spv/vk_fx_effect.spv`, glslang's output of
-//! `vk_fx.glsl`, so of `gl_fx.glsl`'s arithmetic) has an `effect_color`
-//! of its own, and the shader's module is that module with its
-//! `effect_color` replaced. `spirv_fn.zig` emits the shader's functions
+//! effect's module (`vk_spv/vk_fx_effect.spv`, a wide shader's
+//! `vk_fx_effect_wide.spv`: glslang's output of `vk_fx.glsl`, so of
+//! `gl_fx.glsl`'s arithmetic) has an `effect_color` of its own, and the
+//! shader's module is that module with its `effect_color` replaced. `spirv_fn.zig` emits the shader's functions
 //! and the new `effect_color` (`emit.zig`'s, as SPIR-V); this file reads
 //! the plain module (its ids of types, constants, `backdrop_at` and
 //! `effect_color`, found by their debug names), gives the new code the
@@ -31,6 +31,16 @@ pub const base: [base_bytes.len / 4]u32 = blk: {
     break :blk w;
 };
 const base_bytes = @embedFile("../vk_spv/vk_fx_effect.spv");
+
+/// A wide shader's base (`effect.Shader.wide`): the same module, its
+/// `EffectIn` and set 1 holding eight vec4s of params (`FX_WIDE`).
+pub const base_wide: [wide_bytes.len / 4]u32 = blk: {
+    @setEvalBranchQuota(100_000);
+    var w: [wide_bytes.len / 4]u32 = undefined;
+    for (&w, 0..) |*x, i| x.* = std.mem.readInt(u32, wide_bytes[i * 4 ..][0..4], .little);
+    break :blk w;
+};
+const wide_bytes = @embedFile("../vk_spv/vk_fx_effect_wide.spv");
 
 /// Opcodes used (SPIR-V 1.0).
 pub const op = struct {

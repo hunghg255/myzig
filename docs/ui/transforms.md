@@ -204,6 +204,7 @@ anywhere, as a lens bends what shows through it.
 | `hlsl`, `glsl`, `msl` | its sources for the GPUs |
 | `spirv` | its GLSL compiled ahead of time, for Vulkan |
 | `cpu` | its CPU twin, which must draw the same pixels |
+| `wide` | it reads eight `[4]f32` parameters, not four |
 
 The twin gets a `ui.effect.Input`:
 
@@ -212,6 +213,7 @@ The twin gets a `ui.effect.Input`:
 | `p` | the pixel's center, in the frame's pixels |
 | `rect`, `radius` | the shape (x, y, w, h) and its corners' radius, in pixels |
 | `params` | the effect's four `[4]f32` parameters (`Effect.params`) |
+| `more` | a wide shader's four more (`Effect.more`), zero for others |
 | `sample(x, y)` | the blurred backdrop there |
 
 The GPU sources define `effect_color`, with the same arguments:
@@ -255,6 +257,7 @@ compiled to SPIR-V instead:
 - `glslangValidator` compiles it to a fragment module.
 - `ui.effect.spirv` turns the file's bytes into the words `spirv` takes.
 - The shader gets `params` as on the other GPUs.
+- A wide shader's file defines `FX_WIDE` before the include.
 - Without `spirv`, Vulkan draws the blurred backdrop without the shader.
 - The other renderers ignore `spirv`.
 

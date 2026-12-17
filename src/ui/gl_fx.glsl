@@ -22,6 +22,13 @@ precision highp sampler2D;
 // texels; shape (pixels), shape2: its radius in pixels, pixels a point,
 // its clip's rounding; clip (points); params[4]; origin: the backdrop's
 // corner in the frame, its texels; target: size, drawn into the frame.
+// With `FX_WIDE` (an effect.Shader.wide's program) the params are eight:
+// fx[12..15] hold the four more (Vulkan: set 1 holds eight).
+#ifdef FX_WIDE
+#define FX_PARAMS 8
+#else
+#define FX_PARAMS 4
+#endif
 #ifdef VK_BACKEND
 layout(push_constant) uniform Push { vec4 fx[8]; } pc;
 #define AREA pc.fx[0]
@@ -36,7 +43,7 @@ layout(push_constant) uniform Push { vec4 fx[8]; } pc;
 #define FRAG_OUT layout(location = 0) out
 #define VERTEX_ID gl_VertexIndex
 #else
-uniform vec4 fx[12];
+uniform vec4 fx[FX_PARAMS + 8];
 #define AREA fx[0]
 #define INFO fx[1]
 #define DIR fx[2]
@@ -65,7 +72,7 @@ void main() {
 SAMPLER(0) src;
 FRAG_OUT vec4 out_color;
 #ifdef VK_BACKEND
-layout(set = 1, binding = 0) uniform Params { vec4 params[4]; } up;
+layout(set = 1, binding = 0) uniform Params { vec4 params[FX_PARAMS]; } up;
 #endif
 
 // The pixel drawn, rows from the top.
@@ -124,7 +131,7 @@ struct EffectIn {
     vec2 p;
     vec4 rect;
     float radius;
-    vec4 params[4];
+    vec4 params[FX_PARAMS];
 };
 
 // The blurred backdrop at p, in the frame's pixels: premultiplied RGB,
@@ -284,12 +291,15 @@ EffectIn effect_in() {
     i.rect = SHAPE;
     i.radius = SHAPE2.x;
 #ifdef VK_BACKEND
-    for (int k = 0; k < 4; k++) i.params[k] = up.params[k];
+    for (int k = 0; k < FX_PARAMS; k++) i.params[k] = up.params[k];
 #else
     i.params[0] = fx[6];
     i.params[1] = fx[7];
     i.params[2] = fx[8];
     i.params[3] = fx[9];
+#ifdef FX_WIDE
+    for (int k = 4; k < 8; k++) i.params[k] = fx[k + 8];
+#endif
 #endif
     return i;
 }

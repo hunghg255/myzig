@@ -10,11 +10,15 @@ pub const max_nodes = 4096;
 pub const max_list = 4096;
 pub const max_fns = 64;
 pub const max_slots = 1024;
-pub const max_uniforms = 16;
+pub const max_uniforms = 32;
 pub const max_params = 8;
-/// Floats of the effect's parameters the uniforms may take; the last of
-/// the sixteen holds the pixels a point.
+/// Floats of the effect's parameters the uniforms take before the shader
+/// is wide (`effect.Shader.wide`): the last of the sixteen holds the
+/// pixels a point.
 pub const uniform_floats = 15;
+/// Floats a wide shader's uniforms may take: the last of its thirty-two
+/// holds the pixels a point.
+pub const wide_floats = 31;
 
 /// The types of values. `lit_int` and `lit_float` are untyped constants
 /// (number literals and what is made of them alone), which take the type
@@ -330,13 +334,21 @@ pub const Program = struct {
     uniforms: [max_uniforms]Uniform = undefined,
     n_uniforms: u8 = 0,
     /// Global constants: name and value node, by order of declaration.
-    consts: [max_uniforms * 4]struct { name: Str, value: u16 } = undefined,
+    consts: [64]struct { name: Str, value: u16 } = undefined,
     n_consts: u8 = 0,
+    /// Whether the uniforms take more than `uniform_floats` (`check.zig`):
+    /// the params are eight float4s, the pixels a point their last float.
+    wide: bool = false,
     slots: [max_slots]Type = undefined,
     n_slots: u16 = 0,
     /// The function `fragment`.
     entry: u8 = 0,
     err: Error = .{},
+
+    /// Where the pixels a point are among the params' floats.
+    pub fn scaleAt(p: *const Program) u8 {
+        return if (p.wide) wide_floats else uniform_floats;
+    }
 
     pub fn text(p: *const Program, s: Str) []const u8 {
         return p.src[s.at..][0..s.len];

@@ -20,8 +20,8 @@ pub const Options = struct {
 /// the pointer, in the points of the box whose rect was `last`.
 pub fn effectOf(c: *Context, comptime s: *const shader.Shader, values: anytype, last: ?types.Rect, opts: Options) *const effect.Effect {
     const e = c.alloc().create(effect.Effect) catch return &none;
-    e.* = .{ .blur = opts.blur, .shader = &s.effect, .params = shader.params(s, values, c.scale) };
-    const flat: *[16]f32 = @ptrCast(&e.params);
+    var all = shader.params(s, values, c.scale);
+    const flat: []f32 = @as(*[all.len * 4]f32, @ptrCast(&all));
     const Values = @TypeOf(values);
     if (comptime s.uniform("time")) |u| {
         if (!@hasField(Values, "time") and u.ty == .f32) {
@@ -36,6 +36,8 @@ pub fn effectOf(c: *Context, comptime s: *const shader.Shader, values: anytype, 
             flat[u.offset + 1] = c.input.mouse.y - r.y;
         }
     }
+    e.* = .{ .blur = opts.blur, .shader = &s.effect, .params = all[0..4].* };
+    if (all.len > 4) e.more = all[4..8].*;
     return e;
 }
 

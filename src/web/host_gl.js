@@ -130,13 +130,16 @@ export class GL {
   /// The passes' source (gl_fx.glsl), the effect pass's entry and the
   /// plain effect's color; programs are made when first needed.
   setFx(source, main, plain) {
-    this.fx = { source, main, plain, colors: new Map(), programs: new Map() };
+    this.fx = { source, main, plain, colors: new Map(), wide: new Set(), programs: new Map() };
   }
 
-  /// An effect's `effect_color`, by the index the app gave it.
-  setEffect(index, color) {
+  /// An effect's `effect_color`, by the index the app gave it; a wide
+  /// shader's (eight vec4s of params) compiles with FX_WIDE.
+  setEffect(index, color, wide) {
     if (!this.fx) return;
     this.fx.colors.set(index, color);
+    if (wide) this.fx.wide.add(index);
+    else this.fx.wide.delete(index);
     this.fx.programs.delete("effect" + index);
   }
 
@@ -172,8 +175,14 @@ export class GL {
     for (let p = 0; p + planFloats <= plans.length; p += planFloats) {
       const plan = plans.subarray(p, p + planFloats);
       const at = plan[1];
+      // A wide shader's effect: the next plan holds its params 16 to 31.
+      let more = null;
+      if (plan[0] === 4 && plan[28] > 0 && p + 2 * planFloats <= plans.length) {
+        more = plans.subarray(p + planFloats, p + planFloats + 16);
+        p += planFloats;
+      }
       this.drawRange(start, at);
-      this.pass(frame, plan);
+      this.pass(frame, plan, more);
       this.bindMain(frame);
       start = at + 1;
     }
@@ -244,10 +253,13 @@ export class GL {
     if (p !== undefined) return p;
     const head = "#version 300 es\n";
     const effect = name.startsWith("effect") || name === "plain";
+    const index = Number(name.slice(6));
+    // A wide shader's: `fx` is as long in both stages.
+    const wide = name !== "plain" && effect && fx.wide.has(index) ? "#define FX_WIDE 1\n" : "";
     const define = effect ? "#define EFFECT 1\n" : `#define ${name.toUpperCase()} 1\n`;
-    const color = name === "plain" ? fx.plain : effect ? fx.colors.get(Number(name.slice(6))) : "";
+    const color = name === "plain" ? fx.plain : effect ? fx.colors.get(index) : "";
     try {
-      const id = this.link(head + "#define VERTEX 1\n" + fx.source, head + define + fx.source + (effect ? color + fx.main : ""));
+      const id = this.link(head + wide + "#define VERTEX 1\n" + fx.source, head + wide + define + fx.source + (effect ? color + fx.main : ""));
       p = { id, fx: this.gl.getUniformLocation(id, "fx"), src: this.gl.getUniformLocation(id, "src") };
     } catch (e) {
       console.warn(String(e));
@@ -292,7 +304,8 @@ export class GL {
     this.run("layer", t.tex, null, f.width, f.height, u, false);
   }
 
-  /// One pass: `k` the uniforms (12 vec4s), into texture `dst` or the frame.
+  /// One pass: `k` the uniforms (12 vec4s, a wide effect's 16), into
+  /// texture `dst` or the frame.
   run(name, src, dst, w, h, k, blend) {
     const gl = this.gl;
     const p = this.fxProgram(name);
@@ -314,8 +327,9 @@ export class GL {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  /// An effect's or a layer's passes, as `plan` says (webgl.zig's Plan).
-  pass(f, plan) {
+  /// An effect's or a layer's passes, as `plan` says (webgl.zig's Plan);
+  /// `more`, a wide shader's params 16 to 31.
+  pass(f, plan, more) {
     if (!this.fx) return;
     const gl = this.gl;
     // Passes draw into textures too: not scissored to the frame's part.
@@ -341,12 +355,13 @@ export class GL {
         u.set([0, 1, tw, th], 8);
         this.run("blur", t1.tex, t0, tw, th, u, false);
       }
-      const e = new Float32Array(48);
+      const e = new Float32Array(more ? 64 : 48);
       e.set(area, 0);
       e.set([down, sigma, radius, 0], 4);
       e.set(plan.subarray(16, 28), 12);
       e.set(plan.subarray(32, 48), 24);
       e.set([b[0], b[1], tw, th], 40);
+      if (more) e.set(more, 48);
       this.run(plan[2] >= 0 ? "effect" + plan[2] : "plain", t0.tex, null, f.width, f.height, e, true);
       [copy, t0, t1].forEach((t) => this.drop(t));
     } else if (kind === 6) {

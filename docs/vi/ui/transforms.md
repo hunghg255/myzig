@@ -192,6 +192,7 @@ Một effect cũng có thể tô màu vùng của nó bằng shader: một hàm 
 | `hlsl`, `glsl`, `msl` | mã nguồn cho các GPU |
 | `spirv` | GLSL của nó đã biên dịch trước, cho Vulkan |
 | `cpu` | bản song sinh chạy trên CPU, phải vẽ ra đúng các pixel đó |
+| `wide` | nó đọc tám tham số `[4]f32`, thay vì bốn |
 
 Bản song sinh nhận một `ui.effect.Input`:
 
@@ -200,6 +201,7 @@ Bản song sinh nhận một `ui.effect.Input`:
 | `p` | tâm của pixel, tính bằng pixel của frame |
 | `rect`, `radius` | hình (x, y, w, h) và bán kính góc của nó, tính bằng pixel |
 | `params` | bốn tham số `[4]f32` của effect (`Effect.params`) |
+| `more` | bốn tham số thêm của shader rộng (`Effect.more`), bằng 0 với shader khác |
 | `sample(x, y)` | nền phía sau đã làm mờ tại đó |
 
 Mã nguồn GPU định nghĩa `effect_color`, với cùng các tham số:
@@ -242,6 +244,7 @@ Vulkan không biên dịch shader lúc chạy. Thay vào đó, effect mang theo 
 - `glslangValidator` biên dịch file đó thành một module fragment.
 - `ui.effect.spirv` biến các byte của file thành các word mà `spirv` nhận.
 - Shader nhận `params` như trên các GPU khác.
+- File của một shader rộng định nghĩa `FX_WIDE` trước dòng include.
 - Không có `spirv`, Vulkan vẽ nền phía sau đã làm mờ mà không có shader.
 - Các renderer khác bỏ qua `spirv`.
 

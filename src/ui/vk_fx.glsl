@@ -11,6 +11,8 @@
 //   vk_fx_clear.spv   -DCLEAR             `clear`
 //   vk_fx_effect.spv  -DEFFECT_PLAIN      `plain`: an effect without a
 //                     shader, gl_fx.zig's `plain_color` and `effect_main`
+//   vk_fx_effect_wide.spv  -DEFFECT_PLAIN -DFX_WIDE   the same with eight
+//                     vec4s of params: the base of wide ZSL shaders
 //
 // An effect with a shader of its own compiles through vk_effect.glsl
 // instead, ahead of time (`effect.Shader.spirv`). A ZSL shader's module is
@@ -41,7 +43,9 @@
 //     binding 0 src     combined image sampler, nearest, the pass's source
 //   Descriptor set 1 (the effect passes only):
 //     binding 0 params  uniform buffer, dynamic offset, the effect's
-//                       params, `vec4 params[4]` (64 bytes)
+//                       params, `vec4 params[4]` (64 bytes; with
+//                       FX_WIDE `vec4 params[8]`, 128 bytes, the range
+//                       bound)
 //
 //   Every texture and the frame hold their rows from the top, and the
 //   viewport is (0, 0, target w, target h) with no flip, so no pass

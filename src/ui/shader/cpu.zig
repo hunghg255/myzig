@@ -25,7 +25,7 @@ pub fn Twin(comptime p: *const ir.Program) type {
             var s: State = .{ .slots = undefined, .ret = @splat(0), .in = in };
             const f = comptime p.fns[p.entry];
             if (f.n_params == 1) {
-                const k = in.params[3][3];
+                const k = param(in, comptime p.scaleAt());
                 s.slots[f.slot0] = ops.fromF(.{ (in.p[0] - in.rect[0]) / k, (in.p[1] - in.rect[1]) / k, 0, 0 });
             }
             _ = block(f.body, f.slot0, &s);
@@ -167,7 +167,7 @@ pub fn Twin(comptime p: *const ir.Program) type {
         fn builtin(comptime node: ir.Node, comptime base: u16, s: *State) V {
             const b: ir.Builtin = comptime @fromBackingInt(@intCast(node.c));
             const in = s.in;
-            const k = in.params[3][3];
+            const k = param(in, comptime p.scaleAt());
             switch (b) {
                 .size => return ops.fromF(.{ in.rect[2] / k, in.rect[3] / k, 0, 0 }),
                 .pixel_scale => return ops.scalar(k),
@@ -199,14 +199,20 @@ pub fn Twin(comptime p: *const ir.Program) type {
         }
 
         inline fn uniform(comptime u: ir.Uniform, in: *const Input) V {
-            const flat: *const [16]f32 = @ptrCast(in.params);
             var r: V = @splat(0);
-            inline for (0..comptime u.ty.width()) |k| r[k] = @bitCast(flat[u.offset + k]);
+            inline for (0..comptime u.ty.width()) |k| r[k] = @bitCast(param(in, u.offset + k));
             return switch (u.ty) {
-                .i32, .u32 => @splat(@as(u32, @bitCast(flat[u.offset]))),
-                .bool => ops.boolean(flat[u.offset] != 0),
+                .i32, .u32 => @splat(@as(u32, @bitCast(param(in, u.offset)))),
+                .bool => ops.boolean(param(in, u.offset) != 0),
                 else => r,
             };
+        }
+
+        /// Float `at` of the params: of `params`, or past sixteen a wide
+        /// shader's `more`.
+        inline fn param(in: *const Input, comptime at: usize) f32 {
+            if (at < 16) return in.params[at / 4][at % 4];
+            return in.more[(at - 16) / 4][at % 4];
         }
     };
 }

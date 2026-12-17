@@ -292,7 +292,7 @@ test "the kit's spring lands where it is sent, an underdamped one past it first"
 }
 
 test "the melt shaders take their uniforms, and draw over the frame" {
-    try std.testing.expect(drops_shader.effect.over != null);
-    try std.testing.expect(neck_shader.effect.over != null);
+    try std.testing.expect(drops_shader.effect.over);
+    try std.testing.expect(neck_shader.effect.over);
     try std.testing.expect(drops_shader.effect.wide);
 }

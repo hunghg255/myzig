@@ -68,8 +68,10 @@ pub fn Twin(comptime p: *const ir.Program) type {
         }
 
         /// The fragment itself at the pixels of `in.active` (others 0),
-        /// each channel clamped and rounded to 8 bits: `Shader.over`.
-        pub fn rgba(in: *const effect.Lanes) [4]LF {
+        /// as the effect entry draws it (`Shader.over`): its color not
+        /// premultiplied, clamped and rounded to 8 bits, and its alpha
+        /// to `in.alpha`.
+        pub fn over(in: *const effect.Lanes) [3]LF {
             @setEvalBranchQuota(1_000_000);
             const zero: L = @splat(0);
             var s: State = .{ .slots = undefined, .ret = .{ zero, zero, zero, zero }, .in = in };
@@ -80,12 +82,16 @@ pub fn Twin(comptime p: *const ir.Program) type {
                 s.slots[f.slot0] = .{ lo.u((in.x - @as(LF, @splat(in.rect[0]))) / k), lo.u((@as(LF, @splat(in.y)) - @as(LF, @splat(in.rect[1]))) / k), lo.u(z), lo.u(z) };
             }
             _ = block(f.body, f.slot0, &s, in.active);
-            var out: [4]LF = undefined;
-            inline for (0..4) |i| {
-                const sat = @min(@max(lo.f(s.ret[i]), @as(LF, @splat(0))), @as(LF, @splat(1)));
+            const zf: LF = @splat(0);
+            const a = lo.f(s.ret[3]);
+            const on = lo.bools(in.active) & (a > zf);
+            var out: [3]LF = undefined;
+            inline for (0..3) |i| {
+                const sat = @min(@max(lo.f(s.ret[i]) / @select(f32, on, a, @as(LF, @splat(1))), zf), @as(LF, @splat(1)));
                 const q = @floor(sat * @as(LF, @splat(255)) + @as(LF, @splat(0.5))) / @as(LF, @splat(255));
-                out[i] = @select(f32, lo.bools(in.active), q, @as(LF, @splat(0)));
+                out[i] = @select(f32, on, q, zf);
             }
+            if (in.alpha) |to| to.* = @select(f32, on, @min(a, @as(LF, @splat(1))), zf);
             return out;
         }
 

@@ -18,12 +18,8 @@ const hlsl_main =
     \\    EffectIn i = effect_in(v);
     \\    float cov = effect_cover(i);
     \\    if (cov <= 0.0) discard;
-    \\#ifdef FX_OVER
-    \\    return floor(saturate(effect_rgba(i)) * 255.0 + 0.5) / 255.0 * cov;
-    \\#else
     \\    float3 c = floor(saturate(effect_color(i)) * 255.0 + 0.5) / 255.0;
     \\    return float4(c * cov, cov);
-    \\#endif
     \\}
 ;
 

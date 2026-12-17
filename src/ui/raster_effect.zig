@@ -242,23 +242,15 @@ pub const Plan = struct {
                 const px = lanes.centers(x, 1);
                 const cov = p.coverAt(px, ay, py);
                 var c: [3]V = @splat(splat(0));
-                // Coverage times the shader's alpha, for `Shader.over`.
-                var ca = cov;
+                // The shader's alpha, for `Shader.over`.
+                var alpha: V = splat(1);
                 if (p.shader) |sh| {
-                    if (sh.over) |twin| {
-                        const in_row: u8 = @bitCast(std.simd.iota(u8, n_lanes) < @as(@Vector(n_lanes, u8), @splat(@intCast(n))));
-                        const keep = in_row & @as(u8, @bitCast(!(cov <= splat(0))));
-                        if (keep == 0) continue;
-                        const in: effect.Lanes = .{ .x = px, .y = py, .active = keep, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .more = p.more, .backdrop = &p.b };
-                        const o = twin(&in);
-                        c = o[0..3].*;
-                        ca = cov * o[3];
-                    } else if (sh.cpu_lanes) |twin| {
+                    if (sh.cpu_lanes) |twin| {
                         // The lanes drawn a pixel at a time below: in the row, covered.
                         const in_row: u8 = @bitCast(std.simd.iota(u8, n_lanes) < @as(@Vector(n_lanes, u8), @splat(@intCast(n))));
                         const keep = in_row & @as(u8, @bitCast(!(cov <= splat(0))));
                         if (keep != 0) {
-                            const in: effect.Lanes = .{ .x = px, .y = py, .active = keep, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .more = p.more, .backdrop = &p.b };
+                            const in: effect.Lanes = .{ .x = px, .y = py, .active = keep, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .more = p.more, .backdrop = &p.b, .alpha = &alpha };
                             c = twin(&in);
                         }
                     } else {
@@ -281,7 +273,8 @@ pub const Plan = struct {
                         c[ch] = t * splat(1 - ty) + u * splat(ty);
                     }
                 }
-                lanes.blendRun(out.bytes, (y * out.width + x) * 4, .{ c[2] * cov, c[1] * cov, c[0] * cov, ca }, n);
+                const ca = cov * alpha;
+                lanes.blendRun(out.bytes, (y * out.width + x) * 4, .{ c[2] * ca, c[1] * ca, c[0] * ca, ca }, n);
             }
         }
     }

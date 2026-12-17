@@ -95,14 +95,14 @@ pub fn compileWith(comptime name: []const u8, comptime src: []const u8, comptime
     return .{
         .effect = .{
             .name = name,
-            .cpu = B.Twin.color,
-            .cpu_lanes = B.Lanes.color,
+            .cpu = if (opts.over) B.Twin.over else B.Twin.color,
+            .cpu_lanes = if (opts.over) B.Lanes.over else B.Lanes.color,
             .hlsl = &B.hlsl,
             .glsl = &B.glsl,
             .msl = &B.msl,
             .spirv = if (with_spirv) &B.Spirv.words else &.{},
             .wide = B.program.wide,
-            .over = if (opts.over) B.Lanes.rgba else null,
+            .over = opts.over,
         },
         .uniforms = &B.uniforms,
     };

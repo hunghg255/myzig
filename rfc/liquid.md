@@ -128,6 +128,9 @@ Rolling numbers and the date reel are not glass; they come last, if wanted.
   each demo on its stage and grid, in a light and a dark look.
 - Numbers (1280×800, 1x, Tester timing in ReleaseFast): see
   `docs/plugins/liquid.md#cost`. On the CPU renderer a turn averages
-  6.7 ms a frame at 1x, 14 at worst while the page leans in: the band
-  is a picture worked out on a coarse grid, and the lean's twin is
-  written by hand and drawn only where it moves the page.
+  3.4 ms a frame at 1x, 7.7 at worst while the page leans in (13 and 31
+  at 2x): the band is a picture worked out on a coarse grid, and the
+  lean's twin is written by hand, drawn only where it moves the page,
+  reads its field from a table and its wide blur from the backdrop's
+  coarser copies. 2x stays over 16 ms while the lean covers the window:
+  it reads every device pixel.

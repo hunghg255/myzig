@@ -114,27 +114,71 @@ pub fn Sweep(comptime Look: type) type {
                 s.lean(c, f);
             } else {
                 const showing_old = f.progress < time.gone(k, along);
+                // The new page, cut on a line half the curve behind the crest.
+                const tr = time.travel(k);
+                const at = tr[0] + f.progress * (tr[1] - tr[0]);
+                const cut = std.math.clamp((at - 0.5 * k.curve) * along, 0, along);
                 if (showing_old) {
+                    // The new page hides the old one behind the cut: of it,
+                    // only what the lean reads there is drawn, and the lean
+                    // only ahead of the cut.
                     c.keyed("old");
-                    _ = c.open(.{ .absolute = true, .width = .{ .px = w }, .height = .{ .px = h } }, null);
+                    _ = c.open(ahead(k.from, w, h, cut - lean_reads), null);
+                    _ = c.open(.{ .absolute = true, .offset = shift(k.from, w, h, cut - lean_reads), .width = .{ .px = w }, .height = .{ .px = h } }, null);
                     page(ctx, c, old);
                     c.end();
+                    c.end();
+                    _ = c.open(ahead(k.from, w, h, cut), "lean");
+                    _ = c.open(.{ .absolute = true, .offset = shift(k.from, w, h, cut), .width = .{ .px = w }, .height = .{ .px = h } }, null);
                     s.lean(c, f);
+                    c.end();
+                    c.end();
                     // The old page takes no press: what is under the band
                     // and behind it is the new one's.
                     const block = c.leaf(.{ .absolute = true, .width = .{ .px = w }, .height = .{ .px = h } }, .none, "liquid.sweep.block");
                     _ = c.interact(block, .{});
                 }
-                // The new page, cut on a line half the curve behind the crest.
-                const tr = time.travel(k);
-                const at = tr[0] + f.progress * (tr[1] - tr[0]);
-                const cut = std.math.clamp((at - 0.5 * k.curve) * along, 0, along);
                 whole(c, ctx, page, s.look, if (showing_old) .{ .from = k.from, .cut = cut } else null);
             }
             s.band(c, f, along);
         }
 
         const Cut = struct { from: Side, cut: f32 };
+
+        /// How far from a point the lean reads the page, at most, in
+        /// points: its pull and push, and its widest blur (the backdrop's
+        /// coarsest copy, 32 pixels a texel), with room.
+        const lean_reads = 128;
+
+        /// A box clipped to the window's part ahead of the cut, `cut`
+        /// points from side `from`, and the offset that keeps a box of the
+        /// window's size in it where the window is.
+        fn ahead(from: Side, w: f32, h: f32, cut_in: f32) ui.Style {
+            const cut = std.math.clamp(cut_in, 0, if (from == .left or from == .right) w else h);
+            var st: ui.Style = .{ .absolute = true, .clip = true, .width = .{ .px = w }, .height = .{ .px = h } };
+            switch (from) {
+                .top => {
+                    st.offset = .{ .y = cut };
+                    st.height = .{ .px = h - cut };
+                },
+                .left => {
+                    st.offset = .{ .x = cut };
+                    st.width = .{ .px = w - cut };
+                },
+                .bottom => st.height = .{ .px = h - cut },
+                .right => st.width = .{ .px = w - cut },
+            }
+            return st;
+        }
+
+        fn shift(from: Side, w: f32, h: f32, cut_in: f32) ui.Point {
+            const cut = std.math.clamp(cut_in, 0, if (from == .left or from == .right) w else h);
+            return switch (from) {
+                .top => .{ .y = -cut },
+                .left => .{ .x = -cut },
+                .bottom, .right => .{},
+            };
+        }
 
         /// The page in `look`, at the window's size, keyed alike whether a
         /// turn cuts it or not (its widgets keep their state); cut to what
@@ -353,5 +397,6 @@ fn times(v: [3]f32, by: f32) [3]f32 {
 test {
     _ = time;
     _ = @import("sweep_math.zig");
+    _ = @import("sweep_radial.zig");
     _ = field;
 }

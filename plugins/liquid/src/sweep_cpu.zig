@@ -1,12 +1,15 @@
 //! The CPU twin of the lean's shader (`sweep_lean.zsl`), written out by
-//! hand: the same steps, eight pixels at a time, with exp as a polynomial
-//! (`sweep_math.zig`) where the compiled twin runs it a lane at a time, and
-//! where the page is blurred by two and a half points or more, its sixteen
-//! readings taken at every other pixel. The GPUs run the shader as
-//! compiled; this draws within a level of it but where the blur is wide.
+//! hand: the same steps, eight pixels at a time, with its field read from
+//! a table by distance (`sweep_radial.zig`) where the compiled twin works
+//! out its exponentials a lane at a time. Where the page is blurred by two
+//! and a half points or more, the shader's sixteen readings on a spiral
+//! are two readings of the backdrop's coarser copies, which spread as far
+//! (`ui.Backdrop.level`). The GPUs run the shader as compiled; this draws
+//! within a level of it but where the blur is wide, smoother there.
 const std = @import("std");
 const ui = @import("myzig").ui;
 const m = @import("sweep_math.zig");
+const radial = @import("sweep_radial.zig");
 
 const V = m.V;
 const s = m.s;
@@ -25,6 +28,7 @@ fn param(in: *const Lanes, i: usize) f32 {
 pub fn with(comptime sh: *const ui.shader.Shader, comptime lanes: fn (*const Lanes) [3]V) ui.shader.Shader {
     var e = sh.effect;
     e.cpu_lanes = &lanes;
+    e.cpu_levels = ui.effect.levels;
     return .{ .effect = e, .uniforms = sh.uniforms };
 }
 
@@ -35,53 +39,79 @@ pub fn Lean(comptime sh: *const ui.shader.Shader) type {
             return param(in, comptime at(sh, name));
         }
 
-        const spiral = [_][2]f32{
-            .{ -0.184342, 0.168873 },  .{ 0.030907, -0.352200 }, .{ 0.263465, 0.343637 },
-            .{ -0.492358, -0.087085 }, .{ 0.471669, -0.300048 }, .{ -0.158963, 0.591380 },
-            .{ -0.304875, -0.586985 }, .{ 0.664207, 0.242548 },  .{ -0.693251, 0.286187 },
-            .{ 0.335057, -0.716057 },  .{ 0.248181, 0.791142 },  .{ -0.749312, -0.434203 },
-            .{ 0.880356, -0.193582 },  .{ -0.537950, 0.765252 }, .{ -0.124476, -0.960211 },
-        };
         const cross = [_][2]f32{ .{ 0.5, 0.5 }, .{ -0.5, 0.5 }, .{ 0.5, -0.5 }, .{ -0.5, -0.5 } };
 
-        /// The sixteen readings' mean at the even lanes, two readings to
-        /// a call, and at the odd lanes the mean of the lanes either side
-        /// (the last, its left one's): where the page is blurred by two and
-        /// a half points or more it is smooth over a pixel or two.
-        fn wide(in: *const Lanes, col: [3]V, sx: V, sy: V, r: V) [3]V {
-            const even = [8]i32{ 0, 2, 4, 6, 0, 2, 4, 6 };
-            const ex = @shuffle(f32, sx, undefined, even);
-            const ey = @shuffle(f32, sy, undefined, even);
-            const er = @shuffle(f32, r, undefined, even);
-            var acc: [3]V = undefined;
-            inline for (0..3) |i| acc[i] = @shuffle(f32, col[i], s(0), [8]i32{ 0, 2, 4, 6, -1, -1, -1, -1 });
-            comptime var k = 0;
-            inline while (k < spiral.len) : (k += 2) {
-                const b = if (k + 1 < spiral.len) spiral[k + 1] else [2]f32{ 0, 0 };
-                const ox: V = .{ spiral[k][0], spiral[k][0], spiral[k][0], spiral[k][0], b[0], b[0], b[0], b[0] };
-                const oy: V = .{ spiral[k][1], spiral[k][1], spiral[k][1], spiral[k][1], b[1], b[1], b[1], b[1] };
-                const got = in.backdrop.sampleLanes(m.n, ex + ox * er, ey + oy * er);
-                inline for (0..3) |i| acc[i] += if (k + 1 < spiral.len) got[i] else @shuffle(f32, got[i], s(0), [8]i32{ 0, 1, 2, 3, -1, -1, -1, -1 });
-            }
-            var out: [3]V = undefined;
-            inline for (0..3) |i| {
-                // Lanes 0 to 3 and 4 to 7 hold halves of the sums.
-                const mean = (acc[i] + @shuffle(f32, acc[i], undefined, [8]i32{ 4, 5, 6, 7, 0, 1, 2, 3 })) / s(16);
-                const next = @shuffle(f32, mean, undefined, [8]i32{ 1, 2, 3, 3, 0, 0, 0, 0 });
-                const mid = (mean + next) * s(0.5);
-                out[i] = @shuffle(f32, mean, mid, [8]i32{ 0, -1, 1, -2, 2, -3, 3, 3 });
+        /// The page blurred by `r` pixels (two and a half points or
+        /// more) at `sx`, `sy`, in lanes `wide` (others keep `col`): read
+        /// from the backdrop's coarser copies (`ui.Backdrop.level`), two
+        /// of them a lane, weighed to look as the shader's sixteen
+        /// readings on a spiral of radius r do. Those spread by 0.234 r²
+        /// a side; a smooth blur that spreads by 0.325 r² comes nearest
+        /// to them on the GPUs.
+        fn levels(in: *const Lanes, col: [3]V, sx: V, sy: V, r: V, wide: m.B) [3]V {
+            // Copy l, read between its texels, spreads by (4^l - 1/3) / 4:
+            // the two around 4^l = v, mixed.
+            const v = s(1.3) * r * r + s(1);
+            const bits: @Vector(m.n, i32) = @bitCast(v);
+            const top: @Vector(m.n, i32) = @splat(levels_n - 1);
+            const l0 = @min(top, ((bits >> @splat(23)) - @as(@Vector(m.n, i32), @splat(127))) >> @splat(1));
+            const area: V = @bitCast((l0 + l0 + @as(@Vector(m.n, i32), @splat(127))) << @splat(23));
+            const t = m.clamp((v / area - s(1)) * s(1.0 / 3.0), 0, 1);
+            var out = col;
+            var left = wide;
+            while (@reduce(.Or, left)) {
+                const all: [m.n]i32 = l0;
+                const l = all[std.simd.firstTrue(left).?];
+                const these = left & (l0 == @as(@Vector(m.n, i32), @splat(l)));
+                const lo = in.backdrop.level(@intCast(l));
+                const hi = in.backdrop.level(@intCast(l + 1));
+                const a = lo.sampleLanes(m.n, sx, sy);
+                const b = hi.sampleLanes(m.n, sx, sy);
+                inline for (0..3) |i| out[i] = @select(f32, these, a[i] + (b[i] - a[i]) * t, out[i]);
+                left = left & !these;
             }
             return out;
         }
 
-        fn add(acc: *[3]V, c: [3]V) void {
-            inline for (0..3) |i| acc[i] += c[i];
+        const levels_n: i32 = @typeInfo(@FieldType(Lanes, "backdrop")).pointer.child.levels;
+
+        /// The backdrop at the lanes' own pixels: `sampleLanes` there,
+        /// read straight from its texels where they are the pixels (all
+        /// eight in it), which is what sampling gives at their centers.
+        fn here(in: *const Lanes) [3]V {
+            const b = in.backdrop;
+            const x: [m.n]f32 = in.x;
+            const fx0: f32 = @floatFromInt(b.x0);
+            const fy0: f32 = @floatFromInt(b.y0);
+            const fw: f32 = @floatFromInt(b.w);
+            const fh: f32 = @floatFromInt(b.h);
+            if (b.down != 1 or x[0] - 0.5 < fx0 or x[m.n - 1] - 0.5 - fx0 >= fw or in.y - 0.5 < fy0 or in.y - 0.5 - fy0 >= fh)
+                return b.sampleLanes(m.n, in.x, @splat(in.y));
+            const first: usize = @intFromFloat(x[0] - 0.5 - fx0);
+            const j: usize = @intFromFloat(in.y - 0.5 - fy0);
+            const row = b.pix[4 * (j * b.w + first) ..][0 .. 4 * m.n];
+            var out: [3][m.n]f32 = undefined;
+            inline for (0..m.n) |l| inline for (0..3) |c| {
+                out[c][l] = row[4 * l + c];
+            };
+            return .{ out[0], out[1], out[2] };
+        }
+
+        /// The field lane by lane, where there is no table.
+        fn fieldAt(f: radial.Field, dist: V) [4]V {
+            const d: [m.n]f32 = dist;
+            var out: [4][m.n]f32 = undefined;
+            for (d, 0..) |x, l| {
+                const v = f.at(x);
+                for (0..4) |c| out[c][l] = v[c];
+            }
+            return .{ out[0], out[1], out[2], out[3] };
         }
 
         pub fn color(in: *const Lanes) [3]V {
             const k = param(in, 15);
             const on = m.lanesOf(in.active);
-            const px = (in.x - s(in.rect[0])) / s(k);
+            const px = (in.x - s(in.rect[0])) * s(1 / k);
             const py = s((in.y - in.rect[1]) / k);
             const o0 = u(in, "o");
             const o1 = param(in, comptime at(sh, "o") + 1);
@@ -89,54 +119,50 @@ pub fn Lean(comptime sh: *const ui.shader.Shader) type {
             const dy = py - s(o1);
             const dist = @sqrt(dx * dx + dy * dy);
             const has = dist > s(0.001);
-            const dirx = @select(f32, has, dx / dist, s(0));
-            const diry = @select(f32, has, dy / dist, s(0));
+            const inv = s(1) / dist;
+            const dirx = @select(f32, has, dx * inv, s(0));
+            const diry = @select(f32, has, dy * inv, s(0));
             const span = u(in, "span");
             const reach = u(in, "reach");
             const within = s(1) - m.smoothstep(0.6 * reach, reach, dist);
-            if (@reduce(.And, (within <= s(0)) | !on)) return m.finish(in.active, in.backdrop.sampleLanes(m.n, in.x, @splat(in.y)));
-            const scale = u(in, "scale");
-            const ring = u(in, "ring");
-            const near = m.exp(-dist / s(0.45 * span));
-            const pull = s(u(in, "gather") * 0.16) * near;
-            var mx = dx * pull;
-            var my = dy * pull;
-            var blur = s(u(in, "haze") * 16 * scale) * near * near * m.smoothstep(48, 48 + 0.22 * span, dist);
-            const uu = (dist - s(u(in, "front"))) / s(u(in, "width"));
-            const crest = m.exp(-uu * uu);
-            const tu = (uu + s(2.6)) / s(1.4);
-            const trough = m.exp(-tu * tu);
-            const push = (crest * s(22) - trough * s(8)) * s(ring * scale);
-            mx -= dirx * push;
-            my -= diry * push;
-            const wu = (uu * s(0.5) + s(0.2)) / s(0.9);
-            blur += s(14 * scale * ring) * m.exp(-wu * wu);
-            mx *= within;
-            my *= within;
-            blur *= within;
-            const shown = m.smoothstep(0.2, 1.2, @sqrt(mx * mx + my * my) + blur);
+            if (@reduce(.And, (within <= s(0)) | !on)) return m.finish(in.active, here(in));
+            const f: radial.Field = .{
+                .span = span,
+                .reach = reach,
+                .scale = u(in, "scale"),
+                .gather = u(in, "gather"),
+                .haze = u(in, "haze"),
+                .front = u(in, "front"),
+                .width = u(in, "width"),
+                .ring = u(in, "ring"),
+            };
+            const field = if (radial.of(f)) |t| t.read(dist) else fieldAt(f, dist);
+            const mx = dirx * field[0];
+            const my = diry * field[0];
+            const blur = field[1];
+            const shown = field[3];
             const live = (shown > s(0)) & on;
-            if (!@reduce(.Or, live)) return m.finish(in.active, in.backdrop.sampleLanes(m.n, in.x, @splat(in.y)));
+            if (!@reduce(.Or, live)) return m.finish(in.active, here(in));
             // Where to read, in the frame's pixels.
             const sx = in.x + mx * s(k);
             const sy = s(in.y) + my * s(k);
-            var col = in.backdrop.sampleLanes(m.n, sx, sy);
             const r = blur * s(k);
             const few = (r >= s(0.4 * k)) & live;
-            if (@reduce(.Or, few)) {
-                const many = (blur >= s(2.5)) & live;
-                var acc5 = col;
-                var acc16 = col;
-                if (@reduce(.Or, many)) acc16 = wide(in, col, sx, sy, r);
-                if (@reduce(.Or, few & !many)) {
-                    for (cross) |o| add(&acc5, in.backdrop.sampleLanes(m.n, sx + s(o[0]) * r, sy + s(o[1]) * r));
+            const many = (blur >= s(2.5)) & live;
+            // The copies give what the wide blur shows: the sharp page
+            // only where it blurs less.
+            var col: [3]V = @splat(s(0));
+            if (!@reduce(.And, many | !live)) col = in.backdrop.sampleLanes(m.n, sx, sy);
+            if (@reduce(.Or, few & !many)) {
+                var acc = col;
+                for (cross) |o| {
+                    const c = in.backdrop.sampleLanes(m.n, sx + s(o[0]) * r, sy + s(o[1]) * r);
+                    inline for (0..3) |i| acc[i] += c[i];
                 }
-                inline for (0..3) |i| {
-                    const soft = @select(f32, many, acc16[i], acc5[i] / s(5));
-                    col[i] = @select(f32, few, soft, col[i]);
-                }
+                inline for (0..3) |i| col[i] = @select(f32, few & !many, acc[i] * s(0.2), col[i]);
             }
-            const split = crest * s(ring * 2 * scale) * within * s(k);
+            if (@reduce(.Or, many)) col = levels(in, col, sx, sy, r, many);
+            const split = field[2] * s(k);
             const splits = (split > s(0.3 * k)) & live;
             if (@reduce(.Or, splits)) {
                 const red = in.backdrop.sampleLanes(m.n, sx + dirx * split, sy + diry * split);
@@ -147,9 +173,9 @@ pub fn Lean(comptime sh: *const ui.shader.Shader) type {
             const sh_ = @select(f32, live, shown, s(0));
             // Where every lane shows the lean whole, what is under adds 0.
             if (@reduce(.And, (sh_ == s(1)) | !on)) return m.finish(in.active, col);
-            const here = in.backdrop.sampleLanes(m.n, in.x, @splat(in.y));
+            const under = here(in);
             var out: [3]V = undefined;
-            inline for (0..3) |i| out[i] = col[i] * sh_ + here[i] * (s(1) - sh_);
+            inline for (0..3) |i| out[i] = col[i] * sh_ + under[i] * (s(1) - sh_);
             return m.finish(in.active, out);
         }
     };

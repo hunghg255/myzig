@@ -2,8 +2,8 @@
 
 Liquid glass for native UI, learned from the liquid-glass kit by Bilal
 Abdullah Gürşen. Use it for glass that moves: panes, cards, badges,
-buttons that swell under the pointer, and a lens that slides between
-choices.
+buttons that swell under the pointer, the kit's controls and menus, and
+a page that turns behind a band of colour.
 
 What is under a pane shows through it:
 
@@ -16,7 +16,9 @@ What is under a pane shows through it:
 
 The package is `plugins/liquid` (module `liquid`). See
 [Plugins](../plugins.md) for adding it to an app. The `liquid` example
-(`zig build run-liquid`) shows every piece.
+(`zig build run-liquid`) is laid out as the kit's docs: a page for each
+component, its demo on a light-grey stage, and a theme switch at the top
+right that turns the page.
 
 ```zig
 const liquid = @import("liquid");
@@ -98,6 +100,119 @@ Behavior:
 - Buttons and the group's items take focus and keys, as `ui.button` does.
 - Reduced motion jumps to each target.
 
+## Controls
+
+```zig
+_ = liquid.switchControl(c, &s.on, .{ .label = "Notifications", .description = "Banners and sounds" });
+_ = liquid.slider(c, &s.brightness, .{ .label = "Brightness", .start_icon = "moon", .end_icon = "sun" });
+_ = liquid.checkbox(c, &s.remember, "Remember this device", .{});
+```
+
+Each returns true when the user changed it. The track or box is drawn
+flat; over it is a white pill that turns to clear glass while held
+(`liquid.knob(press, height)`).
+
+| function | | sizes, after the kit |
+|---|---|---|
+| `switchControl(c, *bool, opts)` | the knob slides, swelling ×1.55 into a lens while it travels | track 28 high |
+| `slider(c, *f32, opts)` | a value from 0 to 1; the thumb opens into a wide lens while held | track 12, thumb 50×26, lens 92×45 |
+| `checkbox(c, *bool, label, opts)` | the box fills as the check comes in, under a cap of glass ×1.2 | box 20 |
+
+- `liquid.Tokens` holds the kit's colours: `.light` and `.dark`, accent `#3291FF`.
+- A press springs on ω 16, ζ 0.6; the knob on ω 15, ζ 0.7.
+- `SliderOptions` is comptime: its icons are Lucide's names.
+
+## Tabs, actions and groups
+
+| function | returns | |
+|---|---|---|
+| `tabs(c, labels, chosen, opts)` | the choice | the chosen item on a white pill; a clear lens slides to a new one |
+| `actionButton(c, *ActionState, label, opts)` | true on the press | its arrow is a droplet that melts in; then `pending`, then `success` |
+| `slideToConfirm(c, *SlideState, label, opts)` | true once, past 9/10 | let go earlier and the thumb springs back |
+| `buttonGroup(c, items, opts)` | the item clicked | one body of glass that swells under the pointer |
+
+- An `ActionState` holds when it was pressed; set it to `.{}` to start over.
+- `ActionOptions.takes` is how long the action takes, 1.4 s by default.
+- A `GroupItem`'s `icon` is an SVG document, such as `ui.lucide.svg("archive")`.
+- `liquid.pill(dark)` is the glass these use: white on a light page, smoky on a dark one.
+
+## Menus and popups
+
+```zig
+s.speed = liquid.select(c, &s.select, &.{ "Standard", "Express" }, s.speed, "Choose a speed", .{});
+if (liquid.menu(c, &s.menu, .{ .label = "Options", .chevron = true }, &.{
+    .{ .label = "Edit", .icon = ui.lucide.svg("pencil") },
+    .{ .label = "Share", .icon = ui.lucide.svg("share") },
+}, .{})) |picked| s.run(picked);
+```
+
+The trigger's glass grows out of it into the panel, as one body, and
+shrinks back to close.
+
+| function | |
+|---|---|
+| `popup(c, *PopupState, trigger, opts)` | a panel to fill: returns `?Panel`, close it with `Panel.end()` |
+| `menu(c, *PopupState, trigger, items, opts)` | the item picked, if one was |
+| `select(c, *PopupState, options, chosen, placeholder, opts)` | the choice, with a check on it |
+| `menuItem(c, item, tokens, dark)` | one row of a panel; true when clicked |
+
+- A `Trigger` has `label`, `icon`, `chevron`, `round`, `width`, `height` and `weight`.
+- `PopupOptions` places the panel: `width`, `above`, `center`, `gap`.
+- A press outside the panel shuts it.
+- It grows on ω 15, ζ 0.72, and shuts on ω 20, ζ 1.
+
+## Panels and fields
+
+| function | |
+|---|---|
+| `dialog(c, *bool, opts)` | a pane over the dimmed window; fill it, then `c.end()` twice |
+| `accordion(c, items, open, tone)` | pills that open into cards; returns the open one |
+| `toast(c, *ToastState, news, tone)` | stands at the foot of the window for 4 s |
+| `field(c, *ui.TextBuffer, opts)` | a frosted text field, with a clear button once typed in |
+| `reel(c, wheels, opts)` | wheels of values that turn like a drum |
+
+- `liquid.Tone` is `tokens` and `dark` together.
+- A press on the dimmed window shuts a dialog. It rises on ω 14, ζ 0.55.
+- Set `ToastState.since` to `c.time` to show a toast.
+- A reel turns a step for each notch of the wheel, or to a row clicked.
+
+## Page turn
+
+```zig
+const Look = enum { light, dark };
+sweep: liquid.Sweep(Look) = .{ .look = .light },
+
+// the theme's button, pressed at `center`:
+s.sweep.turn(c, .dark, center, .{ .tune = .{ .palette = .to_dark }, .old_bg = white, .new_bg = black });
+// the view:
+s.sweep.draw(c, s, page); // fn page(s: *State, c: *ui.Context, look: Look) void
+```
+
+`Sweep` turns a page drawn in one look to another, as the kit's theme
+switch does:
+
+1. For 620 ms the page leans in towards the point, blurred in a ring
+   around it, and darkens a little away from it.
+2. A band of colour comes down the window in 2.7 s, its ends trailing its
+   middle. The new page is behind it.
+3. Under the band the old page runs into the new one.
+4. A ripple runs out of the point as the page lets go.
+
+| `Tune` field | Default | |
+|---|---|---|
+| `gather`, `snap` | 0.62, 0.44 | the lean, and the blow after it, in seconds |
+| `release`, `run` | 0.22, 2.7 | the lean letting go, and the band crossing |
+| `tight`, `curve` | 28, 0.12 | how narrow the band is, how far its ends trail |
+| `alpha`, `brightness`, `swell` | 1.1, 1.15, 0.15 | its strength, colour and highlights |
+| `soft`, `dusk` | 1.2, 0.09 | how far the pages run together; how much the page darkens |
+| `palette` | `.to_dark` | `.to_dark`, `.to_light` or `.kit`, a cosine palette |
+| `from` | `.top` | the side the band leaves: top, bottom, left or right |
+
+- `draw` asks for a frame every frame while it turns, and none after.
+- The old page takes no press while it shows. The new page's widgets keep their state.
+- Under reduced motion, or with a turn on the screen, the look changes at once.
+- `Options.old_bg` and `new_bg` are the pages' background colours: each side fades towards the other's.
+
 ## Frames
 
 - Glass at rest asks for no frames. Only springs ask, while they move.
@@ -142,9 +257,26 @@ A shader effect costs more on the CPU than a plain blur: its twin runs
 the whole program, eight pixels at a time. The hillclimb scene `liquid`
 measures it.
 
+The page turn, 1280×800 at 1x, the showcase's page, ms a frame:
+
+| | CPU renderer | Vulkan on lavapipe |
+|---|---|---|
+| no turn | 2 | 12 |
+| leaning in, 0.3 s | about 34 | 60 |
+| band crossing, 0.9 to 2.6 s | 16 to 38 | 43 to 76 |
+
+It is over the 4 ms that the CPU renderer budgets for it. On a GPU it is
+a full-window effect of about 60 operations a pixel. lavapipe runs
+Vulkan on the CPU, so its numbers are no GPU's.
+
 ## Tests
 
 ```sh
 cd plugins/liquid
-zig build test     # widgets through ui.Tester, frames, damage, the shader on Vulkan
+zig build test     # widgets through ui.Tester, frames, damage, the shaders on Vulkan
 ```
+
+The page turn's tests follow its timeline through `ui.Tester`, check
+the band's colours and the blocked old page, and compare Vulkan with the
+CPU renderer. The CPU's eight-pixel twin matches its one-pixel twin to
+the bit.

@@ -1,6 +1,6 @@
 # liquid
 
-Kính lỏng cho native UI, học từ bộ liquid-glass của Bilal Abdullah Gürşen. Dùng nó cho kính biết chuyển động: tấm kính, card, badge, nút phồng lên dưới con trỏ, và một thấu kính trượt giữa các lựa chọn.
+Kính lỏng cho native UI, học từ bộ liquid-glass của Bilal Abdullah Gürşen. Dùng nó cho kính biết chuyển động: tấm kính, card, badge, nút phồng lên dưới con trỏ, các control và menu của bộ kit, và một trang lật qua sau một dải màu.
 
 Thứ nằm dưới một tấm kính hiện xuyên qua nó:
 
@@ -9,7 +9,7 @@ Thứ nằm dưới một tấm kính hiện xuyên qua nó:
 - được nhuộm màu và làm mờ;
 - được chiếu sáng: một đường viền sáng hướng về nguồn sáng, một vệt tối bên trong nó, một lớp bóng sáng phía trên.
 
-Package là `plugins/liquid` (module `liquid`). Xem [Plugin](../plugins.md) để thêm nó vào app. Ví dụ `liquid` (`zig build run-liquid`) có đủ mọi phần.
+Package là `plugins/liquid` (module `liquid`). Xem [Plugin](../plugins.md) để thêm nó vào app. Ví dụ `liquid` (`zig build run-liquid`) được bày như trang docs của bộ kit: mỗi component một trang, demo đặt trên một sân khấu xám nhạt, và nút đổi theme ở góc trên bên phải lật trang.
 
 ```zig
 const liquid = @import("liquid");
@@ -87,6 +87,123 @@ Hành vi:
 - Nút và các mục của group nhận focus và phím, như `ui.button`.
 - Giảm chuyển động thì nhảy thẳng tới đích.
 
+<a id="controls"></a>
+
+## Control
+
+```zig
+_ = liquid.switchControl(c, &s.on, .{ .label = "Notifications", .description = "Banners and sounds" });
+_ = liquid.slider(c, &s.brightness, .{ .label = "Brightness", .start_icon = "moon", .end_icon = "sun" });
+_ = liquid.checkbox(c, &s.remember, "Remember this device", .{});
+```
+
+Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô được vẽ phẳng; bên trên là một viên thuốc trắng hóa thành kính trong khi được giữ (`liquid.knob(press, height)`).
+
+| hàm | | kích thước, theo bộ kit |
+|---|---|---|
+| `switchControl(c, *bool, opts)` | núm trượt qua, phồng ×1.55 thành thấu kính khi đang đi | rãnh cao 28 |
+| `slider(c, *f32, opts)` | giá trị từ 0 đến 1; núm mở thành thấu kính rộng khi giữ | rãnh 12, núm 50×26, thấu kính 92×45 |
+| `checkbox(c, *bool, label, opts)` | ô đầy màu khi dấu check hiện vào, dưới một nắp kính ×1.2 | ô 20 |
+
+- `liquid.Tokens` chứa màu của bộ kit: `.light` và `.dark`, màu nhấn `#3291FF`.
+- Bấm thì lò xo ω 16, ζ 0.6; núm thì ω 15, ζ 0.7.
+- `SliderOptions` là comptime: icon của nó là tên của Lucide.
+
+<a id="tabs-actions-and-groups"></a>
+
+## Tab, nút hành động và nhóm nút
+
+| hàm | trả về | |
+|---|---|---|
+| `tabs(c, labels, chosen, opts)` | lựa chọn | mục được chọn nằm trên viên thuốc trắng; một thấu kính trong trượt tới mục mới |
+| `actionButton(c, *ActionState, label, opts)` | true khi bấm | mũi tên là một giọt kính tan vào nút; rồi `pending`, rồi `success` |
+| `slideToConfirm(c, *SlideState, label, opts)` | true một lần, quá 9/10 | thả sớm hơn thì núm bật về |
+| `buttonGroup(c, items, opts)` | mục được bấm | một khối kính phồng lên dưới con trỏ |
+
+- `ActionState` giữ lúc nó được bấm; đặt nó về `.{}` để bắt đầu lại.
+- `ActionOptions.takes` là thời gian hành động chạy, mặc định 1.4 giây.
+- `icon` của một `GroupItem` là tài liệu SVG, như `ui.lucide.svg("archive")`.
+- `liquid.pill(dark)` là loại kính chúng dùng: trắng trên trang sáng, khói trên trang tối.
+
+<a id="menus-and-popups"></a>
+
+## Menu và popup
+
+```zig
+s.speed = liquid.select(c, &s.select, &.{ "Standard", "Express" }, s.speed, "Choose a speed", .{});
+if (liquid.menu(c, &s.menu, .{ .label = "Options", .chevron = true }, &.{
+    .{ .label = "Edit", .icon = ui.lucide.svg("pencil") },
+    .{ .label = "Share", .icon = ui.lucide.svg("share") },
+}, .{})) |picked| s.run(picked);
+```
+
+Kính của nút mở lớn ra thành panel, như một khối, và co lại vào nút khi đóng.
+
+| hàm | |
+|---|---|
+| `popup(c, *PopupState, trigger, opts)` | một panel để điền: trả về `?Panel`, đóng bằng `Panel.end()` |
+| `menu(c, *PopupState, trigger, items, opts)` | mục được chọn, nếu có |
+| `select(c, *PopupState, options, chosen, placeholder, opts)` | lựa chọn, có dấu check |
+| `menuItem(c, item, tokens, dark)` | một dòng của panel; true khi được bấm |
+
+- Một `Trigger` có `label`, `icon`, `chevron`, `round`, `width`, `height` và `weight`.
+- `PopupOptions` đặt vị trí panel: `width`, `above`, `center`, `gap`.
+- Bấm ra ngoài panel thì nó đóng.
+- Nó mở trên lò xo ω 15, ζ 0.72, và đóng trên ω 20, ζ 1.
+
+<a id="panels-and-fields"></a>
+
+## Panel và ô nhập
+
+| hàm | |
+|---|---|
+| `dialog(c, *bool, opts)` | một tấm kính trên cửa sổ bị làm tối; điền nó, rồi gọi `c.end()` hai lần |
+| `accordion(c, items, open, tone)` | các viên thuốc mở thành card; trả về mục đang mở |
+| `toast(c, *ToastState, news, tone)` | đứng ở chân cửa sổ 4 giây |
+| `field(c, *ui.TextBuffer, opts)` | một ô nhập bằng kính mờ, có nút xóa khi đã gõ |
+| `reel(c, wheels, opts)` | các bánh xe giá trị quay như một cái trống |
+
+- `liquid.Tone` gộp `tokens` và `dark`.
+- Bấm vào cửa sổ bị làm tối thì dialog đóng. Nó nổi lên trên lò xo ω 14, ζ 0.55.
+- Đặt `ToastState.since` bằng `c.time` để hiện toast.
+- Một reel quay một bước cho mỗi nấc của bánh xe chuột, hoặc tới dòng được bấm.
+
+<a id="page-turn"></a>
+
+## Lật trang
+
+```zig
+const Look = enum { light, dark };
+sweep: liquid.Sweep(Look) = .{ .look = .light },
+
+// the theme's button, pressed at `center`:
+s.sweep.turn(c, .dark, center, .{ .tune = .{ .palette = .to_dark }, .old_bg = white, .new_bg = black });
+// the view:
+s.sweep.draw(c, s, page); // fn page(s: *State, c: *ui.Context, look: Look) void
+```
+
+`Sweep` lật một trang vẽ ở một kiểu sang kiểu khác, như nút đổi theme của bộ kit:
+
+1. Trong 620 ms trang nghiêng vào điểm được bấm, mờ đi thành một vòng quanh nó, và tối đi một chút ở xa nó.
+2. Một dải màu đi xuống cửa sổ trong 2.7 giây, hai đầu chậm hơn phần giữa. Trang mới nằm sau nó.
+3. Dưới dải màu, trang cũ hòa vào trang mới.
+4. Một gợn sóng chạy ra từ điểm bấm khi trang buông ra.
+
+| Trường của `Tune` | Mặc định | |
+|---|---|---|
+| `gather`, `snap` | 0.62, 0.44 | lúc nghiêng vào, và cú đẩy sau đó, tính bằng giây |
+| `release`, `run` | 0.22, 2.7 | lúc buông ra, và lúc dải màu đi qua |
+| `tight`, `curve` | 28, 0.12 | dải màu hẹp đến đâu, hai đầu chậm đến đâu |
+| `alpha`, `brightness`, `swell` | 1.1, 1.15, 0.15 | độ đậm, màu và điểm sáng của nó |
+| `soft`, `dusk` | 1.2, 0.09 | hai trang hòa vào nhau xa đến đâu; trang tối đi bao nhiêu |
+| `palette` | `.to_dark` | `.to_dark`, `.to_light` hoặc `.kit`, một bảng màu cosin |
+| `from` | `.top` | cạnh dải màu rời đi: trên, dưới, trái hoặc phải |
+
+- `draw` xin frame ở mỗi frame khi đang lật, và không xin sau đó.
+- Trang cũ không nhận bấm khi nó còn hiện. Widget của trang mới giữ state của chúng.
+- Khi giảm chuyển động, hoặc khi đang có một lần lật trên màn hình, kiểu đổi ngay lập tức.
+- `Options.old_bg` và `new_bg` là màu nền của hai trang: mỗi bên nhạt dần về màu của bên kia.
+
 <a id="frames"></a>
 
 ## Frame
@@ -123,11 +240,23 @@ Trên renderer CPU, 900×640 ở 2x, 20 tấm kính 130×100:
 
 Một effect có shader tốn trên CPU hơn một lớp blur đơn thuần: bản tương ứng của nó chạy cả chương trình, tám pixel một lúc. Scene hillclimb `liquid` đo điều này.
 
+Lật trang, 1280×800 ở 1x, trang của ví dụ, ms một frame:
+
+| | renderer CPU | Vulkan trên lavapipe |
+|---|---|---|
+| không lật | 2 | 12 |
+| đang nghiêng vào, 0.3 giây | khoảng 34 | 60 |
+| dải màu đi qua, 0.9 đến 2.6 giây | 16 đến 38 | 43 đến 76 |
+
+Con số này vượt 4 ms mà renderer CPU dành cho nó. Trên GPU nó là một effect phủ cả cửa sổ, khoảng 60 phép tính mỗi pixel. lavapipe chạy Vulkan trên CPU, nên số của nó không phải của một GPU.
+
 <a id="tests"></a>
 
 ## Test
 
 ```sh
 cd plugins/liquid
-zig build test     # widgets through ui.Tester, frames, damage, the shader on Vulkan
+zig build test     # widgets through ui.Tester, frames, damage, the shaders on Vulkan
 ```
+
+Các test của lật trang theo dòng thời gian của nó qua `ui.Tester`, kiểm tra màu của dải, trang cũ bị chặn bấm, và so Vulkan với renderer CPU. Bản tám pixel của CPU khớp từng bit với bản một pixel.

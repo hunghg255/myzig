@@ -131,6 +131,15 @@ in ZSL and Zig, the glass of
 [`eb79ea7`](https://github.com/bilalgursen/liquid-glass/tree/eb79ea775ff7f099145a2731c4468dc756337fbf),
 MIT License, Copyright (c) 2026 Bilal Abdullah Gürşen: its edge bend and
 colour split, its rim light, GLOW and LIGHT, and its springs (press,
-hover wobble, the tabs lens's slide). No source file is copied. The
+hover wobble, the tabs lens's slide), the sizes and springs of its
+controls, and its page turn. No source file is copied. The
 license is kept verbatim in
 [`third_party/licenses/liquid-glass-MIT.txt`](third_party/licenses/liquid-glass-MIT.txt).
+
+The page turn (`liquid.Sweep`: `sweep_band.zsl`, `sweep_lean.zsl`,
+`sweep_time.zig`) ports the kit's band and lean (`glass-sweep.ts`,
+`glass-gather.ts`) with their numbers. The kit states that both are
+ported from glimm (glimm.dev, MIT, Copyright Noman Ijaz): its band, its
+page lean and its theme demo's timing. glimm's own license text was not
+reachable when this was written; it is credited here and in the
+shaders' headers as the kit credits it.

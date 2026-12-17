@@ -36,7 +36,19 @@ file of the kit is copied (`THIRD_PARTY_NOTICES.md`).
   press flashing where it was pressed.
 - `widgets.zig`: `card`, `badge`, and `group`, a segmented control whose
   lens slides on a spring (ω14 ζ.75), swelling and clearing on the way.
-- `liquid.zsl`: the shader.
+- `controls.zig`: `switchControl`, `slider` and `checkbox`, a white pill
+  that turns to clear glass while held, at the kit's sizes and colours
+  (`Tokens`).
+- `pieces.zig`: `tabs`, `actionButton`, `slideToConfirm`, `buttonGroup`,
+  and `pill`, the glass they use.
+- `menus.zig`: `popup`, `menu` and `select`, whose glass grows out of the
+  trigger into the panel.
+- `panels.zig`: `dialog`, `accordion`, `toast` and `field`.
+- `reel.zig`: `reel`, wheels that turn like a drum.
+- `sweep.zig`, `sweep_time.zig`, `sweep_band.zsl`, `sweep_lean.zsl`:
+  `Sweep`, the kit's page turn: the page leans in towards a point, then a
+  band of colour crosses the window with the new page behind it.
+- `liquid.zsl`: the material's shader.
 
 Glass at rest asks for no frames; springs ask while they move. A swelling
 button redraws only its own rect (with its shadow and what it reads).
@@ -50,8 +62,10 @@ zig build test                              # widgets through ui.Tester, frames,
 zig build check -Dtarget=x86_64-linux-gnu   # type-check another platform
 ```
 
-## Left out (later phases of `rfc/liquid.md`)
+## Left out (see `rfc/liquid.md`)
 
-Motion on myzig's own widgets (dialog, input, slider, switch, checkbox,
-popover, menu), droplets and bodies of several shapes, the rim mirroring
-its neighbours, and the waves.
+Bodies of several shapes that melt into one another (the select's neck,
+the search field's buds, the input's shake), the rim mirroring its
+neighbours, and Distortion Waves' ring wave. The page turn costs more
+than 4 ms a frame on the CPU renderer; the GPU renderers are its smooth
+path.

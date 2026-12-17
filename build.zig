@@ -39,6 +39,13 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{.{ .name = "myzig", .module = myzig }},
     });
+    // Liquid glass (plugins/liquid's sources), for the liquid example.
+    const liquid = b.createModule(.{
+        .root_source_file = b.path("plugins/liquid/src/liquid.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "myzig", .module = myzig }},
+    });
     // The name it had before (nanoui), for apps that still import it.
     b.modules.put(b.graph.arena, "nanoui", myzig) catch @panic("OOM");
     const os = target.result.os.tag;
@@ -100,7 +107,7 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = b.path(b.fmt("examples/{s}/main.zig", .{name})),
                 .target = target,
                 .optimize = optimize,
-                .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "loading", .module = loading } },
+                .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "loading", .module = loading }, .{ .name = "liquid", .module = liquid } },
             }),
             // Zig's own x86_64 backend miscompiles calls into WebKitGTK's
             // JavaScriptCore (a crash at the first call): LLVM on Linux.
@@ -184,7 +191,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path(b.fmt("examples/{s}/main.zig", .{name})),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "loading", .module = loading } },
+            .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "loading", .module = loading }, .{ .name = "liquid", .module = liquid } },
         }) });
         const run_test = b.addRunArtifact(t);
         test_step.dependOn(&run_test.step);

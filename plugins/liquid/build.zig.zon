@@ -1,0 +1,15 @@
+.{
+    .name = .myzig_liquid,
+    .version = "0.1.28",
+    .fingerprint = 0xc212175d9146a245,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .myzig = .{ .path = "../.." },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "README.md",
+    },
+}

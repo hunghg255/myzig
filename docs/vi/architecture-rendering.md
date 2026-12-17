@@ -243,7 +243,7 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 - `ui.effect.vulkan` cho biết shader có mang SPIR-V không: bản build Vulkan trên Linux và test. Hiệu ứng của riêng bạn dùng nó để chỉ nhúng SPIR-V khi cần, nên app khác không phải giữ nó. Plugin glass làm vậy (`glass.spv`, build lại bằng `zig build vk-shaders` trong `plugins/glass`).
 - Shader ZSL và shader box sinh SPIR-V ngay lúc Zig compile, trong bản build Vulkan và test (`ui/shader/spirv.zig`). Không cần chạy công cụ ngoài nào.
 - Module đó là module của hiệu ứng thường (`vk_fx_effect.spv`), với `effect_color` được thay bằng các hàm của shader. Pass bao quanh chúng là output của glslang từ `gl_fx.glsl`, nên khớp với OpenGL.
-- Tham số hiệu ứng nằm trong một uniform buffer, set 1, vì push constant đã đầy.
+- Tham số hiệu ứng nằm trong một uniform buffer, set 1, vì push constant đã đầy. Module của một shader rộng bắt đầu từ `vk_fx_effect_wide.spv`.
 - Bộ nhớ được cấp phát con (`vk_alloc.zig`): buffer hoặc image lấy một đoạn của block 16 MiB, nên không bao giờ chạm giới hạn số lần cấp phát của thiết bị (thường 4096).
   - Buffer và image có block riêng, nên `bufferImageGranularity` không bao giờ áp dụng. Block host là coherent và được map liên tục.
   - Tài nguyên lớn hơn 4 MiB có block riêng. Block rỗng được giải phóng, trừ một block cho mỗi loại bộ nhớ và mỗi kiểu.

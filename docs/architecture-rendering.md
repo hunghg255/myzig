@@ -373,8 +373,8 @@ not grow. See [the RFC](../rfc/vulkan.md) for the plan.
 - That module is the plain effect's (`vk_fx_effect.spv`) with its
   `effect_color` replaced by the shader's functions. The pass around them
   is glslang's output of `gl_fx.glsl`, so it matches OpenGL.
-- Effect params go in a uniform buffer, set 1, because the push
-  constants are full.
+- Effect params go in a uniform buffer, set 1: the push constants are
+  full. A wide shader's module starts from `vk_fx_effect_wide.spv`.
 - Memory is sub-allocated (`vk_alloc.zig`): a buffer or an image takes a
   range of a 16 MiB block, so the device's cap on allocations (often 4096)
   is never near.

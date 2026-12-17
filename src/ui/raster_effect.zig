@@ -89,12 +89,13 @@ pub const Plan = struct {
     q: Round,
     shader: ?*const effect.Shader,
     params: *const [4][4]f32,
+    more: *const [4][4]f32,
     scale: f32,
 
     /// The plan of effect `i`, or null when it draws nothing.
     pub fn of(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale: f32, a: [4]usize) ?Plan {
         const row: usize = @intFromFloat(i.uv[0]);
-        if (row + effect.rows_per_effect > rows.len) return null;
+        _ = effect.blockOf(rows, row) orelse return null;
         const r: [4]f32 = .{ i.rect[0] * scale, i.rect[1] * scale, i.rect[2] * scale, i.rect[3] * scale };
         var p: Plan = .{
             .i = i,
@@ -104,6 +105,7 @@ pub const Plan = struct {
             .q = .of(r, i.radius * scale),
             .shader = effect.shaderOf(rows, row),
             .params = effect.paramsOf(rows, row),
+            .more = effect.moreOf(rows, row),
             .scale = scale,
         };
         if (p.b.texels()[0] == 0) return null;
@@ -241,7 +243,7 @@ pub const Plan = struct {
                     const covs: [n_lanes]f32 = cov;
                     const pxs: [n_lanes]f32 = px;
                     for (0..n) |l| if (!(covs[l] <= 0)) {
-                        const in: effect.Input = .{ .p = .{ pxs[l], py }, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .backdrop = &p.b };
+                        const in: effect.Input = .{ .p = .{ pxs[l], py }, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .more = p.more, .backdrop = &p.b };
                         const e = sh.cpu(&in);
                         inline for (0..3) |ch| each[ch][l] = e[ch];
                     };

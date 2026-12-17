@@ -22,8 +22,9 @@
 //!
 //! where `EffectIn` holds `p` (the pixel's center, in the frame's pixels),
 //! `rect` (x, y, w, h) and `radius` of the shape in pixels, and `params`
-//! (four float4s); `backdrop_at(i, p)` (Metal: `backdrop_at(i, backdrop,
-//! p)`) samples the backdrop there, premultiplied, as `Input.sample` does.
+//! (four float4s, eight for a `Shader.wide` one); `backdrop_at(i, p)`
+//! (Metal: `backdrop_at(i, backdrop, p)`) samples the backdrop there,
+//! premultiplied, as `Input.sample` does.
 const std = @import("std");
 const builtin = @import("builtin");
 const options = @import("build_options");
@@ -39,6 +40,9 @@ pub const Effect = struct {
     shader: ?*const Shader = null,
     /// The shader's parameters, as it reads them.
     params: [4][4]f32 = @splat(.{ 0, 0, 0, 0 }),
+    /// A wide shader's (`Shader.wide`) parameters 16 to 31, its
+    /// `params[4..8]`; others ignore them.
+    more: [4][4]f32 = @splat(.{ 0, 0, 0, 0 }),
 };
 
 pub const Shader = struct {
@@ -56,6 +60,12 @@ pub const Shader = struct {
     /// `effect.spirv(@embedFile("tint.spv"))`. Empty draws the effect
     /// there without its shader; other renderers ignore it.
     spirv: []const u32 = &.{},
+    /// Whether it reads eight float4s of params, not four (`Effect.more`
+    /// after `params`): its effect's mark takes four rows more, and the
+    /// GPUs compile it with `FX_WIDE` defined (Vulkan's SPIR-V declares
+    /// `vec4 params[8]`). A ZSL shader is wide when its uniforms take more
+    /// than fifteen floats.
+    wide: bool = false,
 };
 
 /// Whether shaders carry SPIR-V: only builds that may draw with Vulkan
@@ -83,6 +93,8 @@ pub const Input = struct {
     rect: [4]f32,
     radius: f32,
     params: *const [4][4]f32,
+    /// A wide shader's params 16 to 31 (`Effect.more`); zero for others.
+    more: *const [4][4]f32 = &no_params,
     backdrop: *const Backdrop,
 
     /// The blurred backdrop at (x, y), in the frame's pixels.
@@ -92,8 +104,12 @@ pub const Input = struct {
 };
 
 /// Rows of an effect's mark: the blur and the shader (its address, in
-/// three exact parts), then its parameters.
+/// three exact parts), then its parameters; a wide shader's (`Shader.wide`)
+/// take `wide_rows` more, its `Effect.more`.
 pub const rows_per_effect = 5;
+pub const wide_rows = 4;
+
+const no_params: [4][4]f32 = @splat(@splat(0));
 
 pub fn encode(e: *const Effect) [rows_per_effect][4]f32 {
     const a: usize = if (e.shader) |s| @intFromPtr(s) else 0;
@@ -113,8 +129,36 @@ pub fn shaderOf(rows: []const [4]f32, row: usize) ?*const Shader {
     return @ptrFromInt(@as(usize, @intCast(w)));
 }
 
+/// Whether the effect whose rows start at `row` has a wide shader.
+pub fn wideAt(rows: []const [4]f32, row: usize) bool {
+    const s = shaderOf(rows, row) orelse return false;
+    return s.wide;
+}
+
+/// How many rows the effect at `row` takes, or null when `rows` hold
+/// fewer: a renderer draws it only then.
+pub fn blockOf(rows: []const [4]f32, row: usize) ?usize {
+    if (row + rows_per_effect > rows.len) return null;
+    const n: usize = if (wideAt(rows, row)) rows_per_effect + wide_rows else rows_per_effect;
+    return if (row + n > rows.len) null else n;
+}
+
 pub fn paramsOf(rows: []const [4]f32, row: usize) *const [4][4]f32 {
     return @ptrCast(rows[row + 1 ..][0..4]);
+}
+
+/// A wide shader's params 16 to 31 (zero for others), once `blockOf`
+/// said its rows are there.
+pub fn moreOf(rows: []const [4]f32, row: usize) *const [4][4]f32 {
+    if (!wideAt(rows, row)) return &no_params;
+    return @ptrCast(rows[row + rows_per_effect ..][0..wide_rows]);
+}
+
+/// All the params of the effect at `row`: four float4s, or eight for a
+/// wide shader, as the GPUs upload them.
+pub fn allParamsOf(rows: []const [4]f32, row: usize) []const [4]f32 {
+    const n: usize = if (wideAt(rows, row)) 4 + wide_rows else 4;
+    return rows[row + 1 ..][0..n];
 }
 
 /// Paints a box's effect mark, in place of its background.
@@ -122,6 +166,7 @@ pub fn paint(p: anytype, e: *const Effect, st: *const types.Style, rect4: [4]f32
     const c = p.c;
     const row: u32 = @intCast(p.rows.items.len);
     p.rows.appendSlice(c.alloc(), &encode(e)) catch return;
+    if (e.shader) |s| if (s.wide) p.rows.appendSlice(c.alloc(), &e.more) catch return;
     p.out.append(c.gpa, .{
         .rect = rect4,
         .color = .{ 0, 0, 0, 0 },
@@ -173,4 +218,23 @@ test "an effect's shader rides in its rows" {
     try std.testing.expectEqual(&S.shader, shaderOf(&rows, 0).?);
     try std.testing.expectEqual(@as(f32, 9), paramsOf(&rows, 0)[3][3]);
     try std.testing.expect(shaderOf(&encode(&.{}), 0) == null);
+    try std.testing.expectEqual(@as(?usize, rows_per_effect), blockOf(&rows, 0));
+    try std.testing.expectEqual(@as(f32, 0), moreOf(&rows, 0)[3][3]);
+}
+
+test "a wide shader's effect takes four rows more, its params 16 to 31" {
+    const S = struct {
+        fn color(_: *const Input) [3]f32 {
+            return .{ 1, 0, 0 };
+        }
+        const shader: Shader = .{ .name = "wide", .cpu = color, .wide = true };
+    };
+    const e: Effect = .{ .shader = &S.shader, .params = @splat(.{ 1, 1, 1, 1 }), .more = .{ @splat(2), @splat(3), @splat(4), .{ 0, 0, 0, 7 } } };
+    var rows: [rows_per_effect + wide_rows][4]f32 = undefined;
+    rows[0..rows_per_effect].* = encode(&e);
+    rows[rows_per_effect..].* = e.more;
+    try std.testing.expectEqual(@as(?usize, rows_per_effect + wide_rows), blockOf(&rows, 0));
+    try std.testing.expect(blockOf(rows[0..rows_per_effect], 0) == null);
+    try std.testing.expectEqual(@as(f32, 7), moreOf(&rows, 0)[3][3]);
+    try std.testing.expectEqual(@as(usize, 8), allParamsOf(&rows, 0).len);
 }

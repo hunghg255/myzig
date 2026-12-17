@@ -38,7 +38,7 @@ test "type errors, with where they are" {
     try expectError("pub fn fragment(pos: vec2) vec4 { const x: f32 = 1 / 2; return vec4(x); }", "integer division of constants");
     try expectError("pub fn fragment(pos: vec2) vec4 { return mix(vec3(0), vec4(1), 0.5); }", "mix() of a vec3 and a vec4");
     try expectError("pub fn fragment(pos: vec2) f32 { return 1; }", "'fragment' is 'fn fragment(pos: vec2) vec4'");
-    try expectError("uniform a: vec4;\nuniform b: vec4;\nuniform c: vec4;\nuniform d: vec4;\n" ++ frag, "4:9: the uniforms take more than 15 floats");
+    try expectError("uniform a: vec4;\nuniform b: vec4;\nuniform c: vec4;\nuniform d: vec4;\nuniform e: vec4;\nuniform f: vec4;\nuniform g: vec4;\nuniform h: vec4;\n" ++ frag, "8:9: the uniforms take more than 31 floats");
     try expectError("pub fn fragment(pos: vec2) vec4 { var u: u32 = 5000000000; return vec4(f32(u)); }", "does not fit in a u32");
     try expectError("pub fn fragment(pos: vec2) vec4 { if (1 < 2 < 3) { } return vec4(0); }", "comparisons don't chain");
     try expectError("pub fn fragment(pos: vec2) vec4 { break; }", "'break' outside of a loop");

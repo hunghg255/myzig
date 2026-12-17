@@ -139,7 +139,7 @@ pub fn boundsOf(i: *const gpu.Instance, rows: []const [4]f32, w: u32, h: u32, sc
 /// How many rows from `at` the instance of kind `kind` reads: a gradient's
 /// (its stops), an effect's.
 fn blockOf(kind: f32, rows: []const [4]f32, at: usize) ?usize {
-    if (kind == gpu.Kind.effect) return effect.rows_per_effect;
+    if (kind == gpu.Kind.effect) return effect.blockOf(rows, at);
     if (kind == gpu.Kind.gradient) {
         if (at >= rows.len) return null;
         return 2 + 2 * @as(usize, @intFromFloat(@max(rows[at][1], 0)));
@@ -168,8 +168,11 @@ pub fn same(a: *const gpu.Instance, ra: []const [4]f32, b: *const gpu.Instance, 
     if (kind == gpu.Kind.gradient or kind == gpu.Kind.effect) {
         const sa: usize = @intFromFloat(@max(x.uv[0], 0));
         const sb: usize = @intFromFloat(@max(y.uv[0], 0));
+        // The block's first row says how long it is (a gradient's count,
+        // an effect's shader): the same rows are as long. `rb`'s shader
+        // is not read, as the frame before may hold one gone since.
         const n = blockOf(kind, ra, sa) orelse return false;
-        if (n != (blockOf(kind, rb, sb) orelse return false) or !sameRows(ra, sa, rb, sb, n)) return false;
+        if (!sameRows(ra, sa, rb, sb, n)) return false;
         x.uv[0] = 0;
         y.uv[0] = 0;
     }
@@ -343,7 +346,7 @@ fn readsOf(i: *const gpu.Instance, rows: []const [4]f32, w: u32, h: u32, scale: 
     }
     if (i.kind != gpu.Kind.effect) return null;
     const row: usize = @intFromFloat(@max(i.uv[0], 0));
-    if (row + effect.rows_per_effect > rows.len) return null;
+    _ = effect.blockOf(rows, row) orelse return null;
     const s = scale;
     const b = backdrop.Backdrop.of(.{ i.rect[0] * s, i.rect[1] * s, i.rect[2] * s, i.rect[3] * s }, rows[row][0] * s, w, h);
     const a = raster_fx.area(w, h, i.rect, i.clip, scale) orelse return null;

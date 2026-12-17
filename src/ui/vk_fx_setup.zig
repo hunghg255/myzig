@@ -109,7 +109,8 @@ pub const Kit = struct {
 /// An effect's params as a pass binds them: set 1 at a dynamic offset.
 pub const Bound = struct { set: t.DescriptorSet, offset: u32 };
 
-/// The effects' params for set 1 (`vec4 params[4]`, 64 bytes an effect),
+/// The effects' params for set 1 (`vec4 params[4]`, 64 bytes an effect;
+/// a wide shader's `vec4 params[8]`, 128, which the binding's range spans),
 /// in slots of a host buffer `slot` bytes apart (Vulkan's largest
 /// `minUniformBufferOffsetAlignment`), each effect pass at its slot's
 /// dynamic offset. A frame takes slots from the first; when they run out,
@@ -137,7 +138,7 @@ pub const Params = struct {
             try vk.check(d.vkCreateDescriptorPool(c.device, &pool_info, null, &b.pool));
             const set_info: s.DescriptorSetAllocateInfo = .{ .descriptor_pool = b.pool, .descriptor_set_count = 1, .set_layouts = @ptrCast(&k.params_layout) };
             try vk.check(d.vkAllocateDescriptorSets(c.device, &set_info, @ptrCast(&b.set)));
-            const info: s.DescriptorBufferInfo = .{ .buffer = b.buf.buffer, .offset = 0, .range = 64 };
+            const info: s.DescriptorBufferInfo = .{ .buffer = b.buf.buffer, .offset = 0, .range = 128 };
             const write: s.WriteDescriptorSet = .{ .dst_set = b.set, .dst_binding = 0, .descriptor_type = .uniform_buffer_dynamic, .buffer_info = @ptrCast(&info) };
             d.vkUpdateDescriptorSets(c.device, 1, @ptrCast(&write), 0, null);
             return b;
@@ -150,8 +151,9 @@ pub const Params = struct {
         }
     };
 
-    /// Writes `values` into the next slot: the set to bind and its offset.
-    pub fn put(ps: *Params, c: *const mem.Ctx, k: *const Kit, values: *const [4][4]f32) !Bound {
+    /// Writes `values` (four vec4s, or a wide shader's eight) into the
+    /// next slot: the set to bind and its offset.
+    pub fn put(ps: *Params, c: *const mem.Ctx, k: *const Kit, values: []const [4]f32) !Bound {
         if (ps.used == ps.now.slots) {
             var next = try Block.init(c, k, @max(16, ps.now.slots * 2));
             errdefer next.deinit(c);
@@ -160,7 +162,8 @@ pub const Params = struct {
             ps.used = 0;
         }
         const offset = ps.used * slot;
-        @memcpy(ps.now.buf.map[offset..][0..64], std.mem.asBytes(values));
+        const bytes = std.mem.sliceAsBytes(values);
+        @memcpy(ps.now.buf.map[offset..][0..bytes.len], bytes);
         ps.used += 1;
         return .{ .set = ps.now.set, .offset = offset };
     }

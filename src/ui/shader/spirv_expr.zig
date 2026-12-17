@@ -92,14 +92,14 @@ fn param4(e: *Fn, k: u32) u32 {
     return e.m.result(op.load, e.ty(.vec4), &.{at});
 }
 
-/// Float `at` of the sixteen params.
+/// Float `at` of the params (sixteen, or a wide shader's thirty-two).
 fn paramFloat(e: *Fn, at: u32) u32 {
     return e.m.result(op.composite_extract, e.ty(.f32), &.{ param4(e, at / 4), at % 4 });
 }
 
-/// Pixels a point: `params[3].w`.
+/// Pixels a point: `params[3].w` (a wide shader's `params[7].w`).
 pub fn scale(e: *Fn) u32 {
-    return paramFloat(e, 15);
+    return paramFloat(e, e.p.scaleAt());
 }
 
 /// `backdrop_at(i, p)`, through the function's vec2 variable.

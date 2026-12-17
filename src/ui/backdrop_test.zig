@@ -87,13 +87,14 @@ fn drawOne(gpa: std.mem.Allocator, out: gpu.Pixels, i: *const gpu.Instance, rows
     if (b.pix.len == 0) return;
     const shader = effect.shaderOf(rows, row);
     const params = effect.paramsOf(rows, row);
+    const more = effect.moreOf(rows, row);
     const inv = 1 / scale;
     for (a[1]..a[3]) |y| for (a[0]..a[2]) |x| {
         const px = @as(f32, @floatFromInt(x)) + 0.5;
         const py = @as(f32, @floatFromInt(y)) + 0.5;
         const cov = std.math.clamp(0.5 - sdRound(r, radius, px, py), 0, 1) * raster.clipCover(i, px * inv, py * inv, inv);
         if (cov <= 0) continue;
-        const in: effect.Input = .{ .p = .{ px, py }, .rect = r, .radius = radius, .params = params, .backdrop = &b };
+        const in: effect.Input = .{ .p = .{ px, py }, .rect = r, .radius = radius, .params = params, .more = more, .backdrop = &b };
         const c = if (shader) |s| s.cpu(&in) else b.sample(px, py);
         raster.blend(out.bytes, (y * out.width + x) * 4, c[0] * cov, c[1] * cov, c[2] * cov, cov);
     };
@@ -109,6 +110,18 @@ const Lens = struct {
         return .{ c[2], c[0] * 0.5 + 0.2, c[1] };
     }
     const shader: effect.Shader = .{ .name = "lens", .cpu = color };
+};
+
+/// The lens, its strength among a wide shader's params (`Effect.more`).
+const WideLens = struct {
+    fn color(in: *const effect.Input) [3]f32 {
+        const cx = in.rect[0] + in.rect[2] / 2;
+        const cy = in.rect[1] + in.rect[3] / 2;
+        const k = in.more[3][2];
+        const c = in.sample(cx + (in.p[0] - cx) * k, cy + (in.p[1] - cy) * k);
+        return .{ c[1], c[2] * in.more[0][0], c[0] };
+    }
+    const shader: effect.Shader = .{ .name = "wide-lens", .cpu = color, .wide = true };
 };
 
 fn randomFrame(rand: std.Random, bytes: []u8, w: usize, h: usize) void {
@@ -205,7 +218,7 @@ test "effects drawn eight pixels at a time are those drawn one at a time" {
     }
 }
 
-test "effects one after another, on several cores, are those drawn one at a time" {
+test "effects one after another, wide ones among them, on several cores, are those drawn one at a time" {
     const gpa = testing.allocator;
     var prng = std.Random.DefaultPrng.init(5);
     const rand = prng.random();
@@ -222,24 +235,34 @@ test "effects one after another, on several cores, are those drawn one at a time
         @memcpy(many, one);
         // Effects of every kind, overlapping one another: each reads what
         // those before it drew.
-        var rows: [12 * effect.rows_per_effect][4]f32 = undefined;
+        // Wide ones among them: their rows take four more.
+        var rows_buf: [12 * (effect.rows_per_effect + effect.wide_rows)][4]f32 = undefined;
+        var at: usize = 0;
         var list: [12]gpu.Instance = undefined;
         for (&list, 0..) |*i, k| {
             const e: effect.Effect = .{
                 .blur = if (k % 4 == 3) 0 else rand.float(f32) * 24,
-                .shader = if (k % 3 == 2) &Lens.shader else null,
+                .shader = if (k % 6 == 5) &WideLens.shader else if (k % 3 == 2) &Lens.shader else null,
                 .params = .{ .{ 0.7, 0, 0, 0 }, @splat(0), @splat(0), @splat(0) },
+                .more = .{ .{ 0.8, 0, 0, 0 }, @splat(0), @splat(0), .{ 0, 0, 0.6, 0 } },
             };
-            rows[k * effect.rows_per_effect ..][0..effect.rows_per_effect].* = effect.encode(&e);
+            const row = at;
+            rows_buf[at..][0..effect.rows_per_effect].* = effect.encode(&e);
+            at += effect.rows_per_effect;
+            if (k % 6 == 5) {
+                rows_buf[at..][0..effect.wide_rows].* = e.more;
+                at += effect.wide_rows;
+            }
             const x = @as(f32, @floatFromInt(k % 4)) * 150 + rand.float(f32) * 60 - 20;
             const y = @as(f32, @floatFromInt(k / 4)) * 120 + rand.float(f32) * 40 - 10;
-            i.* = .{ .rect = .{ x, y, 120 + rand.float(f32) * 60, 90 + rand.float(f32) * 40 }, .color = @splat(0), .radius = rand.float(f32) * 24, .uv = .{ @floatFromInt(k * effect.rows_per_effect), 0, 0, 0 }, .kind = gpu.Kind.effect };
+            i.* = .{ .rect = .{ x, y, 120 + rand.float(f32) * 60, 90 + rand.float(f32) * 40 }, .color = @splat(0), .radius = rand.float(f32) * 24, .uv = .{ @floatFromInt(row), 0, 0, 0 }, .kind = gpu.Kind.effect };
             if (k % 5 == 1) i.clip = .{ x + 10, y + 5, x + 100, y + 70 };
         }
+        const rows = rows_buf[0..at];
         const scale: f32 = if (n % 2 == 0) 1 else 1.5;
-        for (&list) |*i| try drawOne(gpa, .{ .bytes = one, .width = w, .height = h }, i, &rows, scale);
+        for (&list) |*i| try drawOne(gpa, .{ .bytes = one, .width = w, .height = h }, i, rows, scale);
         var markers: damage.Markers = .{ .part = null };
-        raster_effects.draw(gpa, &s, .{ .bytes = many, .width = w, .height = h }, &list, &rows, scale, &markers);
+        raster_effects.draw(gpa, &s, .{ .bytes = many, .width = w, .height = h }, &list, rows, scale, &markers);
         try testing.expectEqualSlices(u8, one, many);
     }
 }

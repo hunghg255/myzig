@@ -9,6 +9,15 @@
 //   `effect_color`, appended after this source with its entry point;
 // - `layer`: a blurred layer drawn over what was under it; `clear`: its
 //   area made transparent.
+//
+// With `FX_WIDE` (an effect.Shader.wide's pass) the params are eight
+// float4s: the four more follow `target`.
+
+#ifdef FX_WIDE
+#define FX_PARAMS 8
+#else
+#define FX_PARAMS 4
+#endif
 
 cbuffer Fx : register(b0) {
     float4 area;      // the pixels drawn: x, y, w, h in the target
@@ -20,6 +29,9 @@ cbuffer Fx : register(b0) {
     float4 params[4]; // the effect's parameters
     float4 origin;    // the backdrop's corner in the target, its texels across and down
     float4 target;    // the target's size in pixels
+#ifdef FX_WIDE
+    float4 more[4];   // a wide shader's params 16 to 31
+#endif
 };
 
 Texture2D<float4> src : register(t0);
@@ -96,7 +108,7 @@ struct EffectIn {
     float2 p;
     float4 rect;
     float radius;
-    float4 params[4];
+    float4 params[FX_PARAMS];
 };
 
 // The blurred backdrop at p, in the target's pixels: premultiplied RGB,
@@ -258,7 +270,14 @@ EffectIn effect_in(VOut v) {
     i.p = floor(v.pos.xy) + 0.5;
     i.rect = shape;
     i.radius = shape2.x;
+#ifdef FX_WIDE
+    for (int k = 0; k < 4; k++) {
+        i.params[k] = params[k];
+        i.params[k + 4] = more[k];
+    }
+#else
     i.params = params;
+#endif
     return i;
 }
 

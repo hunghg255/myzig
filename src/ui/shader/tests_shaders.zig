@@ -116,4 +116,44 @@ pub const ring = shader.compile("test-ring",
     \\}
 );
 
-pub const all = [_]*const shader.Shader{ &rings, &noise, &lens, &ring };
+/// A wide shader (`effect.Shader.wide`): twenty-four floats of uniforms,
+/// a vec2 across the sixteenth, ints and a bool past it, the box's size
+/// and the backdrop (the pixels a point are then the 32nd float).
+pub const wide = shader.compile("test-wide",
+    \\uniform a: vec4;
+    \\uniform b: vec4;
+    \\uniform c: vec3;
+    \\uniform d: vec4;
+    \\uniform e: vec2;
+    \\uniform f: vec4;
+    \\uniform g: f32;
+    \\uniform n: i32;
+    \\uniform on: bool;
+    \\pub fn fragment(pos: vec2) vec4 {
+    \\    const t = pos / size();
+    \\    var col = mix(a.rgb, b.rgb, t.x) * c + d.xyz * t.y;
+    \\    col = col * (0.5 + 0.5 * e.x) + f.rgb * e.y;
+    \\    if (on) {
+    \\        col = col.bgr;
+    \\    }
+    \\    col += vec3(f32(n) * 0.01 * pixel_scale());
+    \\    const under = backdrop(pos * 0.5).rgb;
+    \\    const alpha = clamp(a.a * g + f.a * t.y + d.w * under.g, 0, 1);
+    \\    return vec4(col * alpha, alpha);
+    \\}
+);
+
+/// The wide test shader's values: every uniform set, past the sixteenth float.
+pub const wide_values = .{
+    .a = [4]f32{ 0.9, 0.2, 0.1, 0.6 },
+    .b = [4]f32{ 0.1, 0.3, 0.95, 1 },
+    .c = [3]f32{ 0.8, 0.9, 0.7 },
+    .d = [4]f32{ 0.05, 0.2, 0.1, 0.3 },
+    .e = [2]f32{ 0.5, 0.25 },
+    .f = [4]f32{ 0.3, 0.6, 0.2, 0.2 },
+    .g = 0.9,
+    .n = 7,
+    .on = true,
+};
+
+pub const all = [_]*const shader.Shader{ &rings, &noise, &lens, &ring, &wide };

@@ -10,7 +10,14 @@ using namespace metal;
 // transparent past the ends; dir: the blur's direction and the source's
 // texels; shape (pixels), shape2: its radius in pixels, pixels a point,
 // its clip's rounding; clip (points); params; origin: the backdrop's
-// corner in the frame, its texels; target: the size drawn into.
+// corner in the frame, its texels; target: the size drawn into. With
+// `FX_WIDE` (an effect.Shader.wide's pass) the params are eight float4s:
+// the four more follow `target`.
+#ifdef FX_WIDE
+#define FX_PARAMS 8
+#else
+#define FX_PARAMS 4
+#endif
 struct Fx {
     float4 area;
     float4 info;
@@ -21,6 +28,9 @@ struct Fx {
     float4 params[4];
     float4 origin;
     float4 target;
+#ifdef FX_WIDE
+    float4 more[4];
+#endif
 };
 
 struct FxOut {
@@ -90,7 +100,7 @@ struct EffectIn {
     float2 p;
     float4 rect;
     float radius;
-    float4 params[4];
+    float4 params[FX_PARAMS];
     float down;
     float4 origin;
 };
@@ -249,6 +259,9 @@ static EffectIn effect_in(FxOut v, constant Fx &fx) {
     i.rect = fx.shape;
     i.radius = fx.shape2.x;
     for (int k = 0; k < 4; k++) i.params[k] = fx.params[k];
+#ifdef FX_WIDE
+    for (int k = 0; k < 4; k++) i.params[k + 4] = fx.more[k];
+#endif
     i.down = fx.info.x;
     i.origin = fx.origin;
     return i;

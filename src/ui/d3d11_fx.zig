@@ -56,6 +56,13 @@ const Constants = extern struct {
     target: [4]f32 = @splat(0),
 };
 
+/// A wide shader's pass constants (`Fx` with `FX_WIDE`): its params 16 to
+/// 31 after the others, in a buffer of their own.
+const WideConstants = extern struct {
+    k: Constants,
+    more: [4][4]f32,
+};
+
 /// A texture drawn into and read: its views.
 const Tex = struct {
     tex: ?Object = null,
@@ -144,6 +151,8 @@ pub const Passes = struct {
     clear: ?Object = null,
     plain: ?Object = null,
     constants: ?Object = null,
+    /// `WideConstants`' buffer, made when a wide shader first draws.
+    constants_wide: ?Object = null,
     replace: ?Object = null,
     /// Each effect's pixel shader, by its `Shader`'s address (null: it
     /// failed to compile, and draws as the plain one).
@@ -165,6 +174,7 @@ pub const Passes = struct {
         while (it.next()) |v| release(v.*);
         p.effects.deinit(gpa);
         inline for (.{ "vs", "down", "blur", "layer", "clear", "plain", "constants", "replace" }) |f| release(@field(p, f));
+        release(p.constants_wide);
         p.* = .{};
     }
 
@@ -179,7 +189,7 @@ pub const Passes = struct {
         p.blur = try pixelShader(device, source, "blur");
         p.layer = try pixelShader(device, source, "layer");
         p.clear = try pixelShader(device, source, "clear");
-        p.plain = try effectShader(device, plain_color);
+        p.plain = try effectShader(device, plain_color, false);
         const cb: d3d.BufferDesc = .{ .width = @sizeOf(Constants), .usage = d3d.usage_default, .bind = d3d.bind_constant_buffer };
         if (failed(call(device, d3d.dev.create_buffer, .{ &cb, @as(?*const d3d.SubresourceData, null), &p.constants }))) return error.Buffer;
         // Blending off: what is drawn replaces what is there.
@@ -213,7 +223,7 @@ pub const Passes = struct {
 
     fn drawEffect(p: *Passes, f: Frame, i: *const gpu.Instance, rows: []const [4]f32) !void {
         const row: usize = @intFromFloat(i.uv[0]);
-        if (row + effect.rows_per_effect > rows.len) return;
+        _ = effect.blockOf(rows, row) orelse return;
         const a = raster_fx.area(f.w, f.h, i.rect, i.clip, f.scale) orelse return;
         const s = f.scale;
         const shape: [4]f32 = .{ i.rect[0] * s, i.rect[1] * s, i.rect[2] * s, i.rect[3] * s };
@@ -248,7 +258,10 @@ pub const Passes = struct {
             .origin = .{ @floatFromInt(b.x0), @floatFromInt(b.y0), @floatFromInt(tw), @floatFromInt(th) },
         };
         k.params = effect.paramsOf(rows, row).*;
-        p.passInto(f, ps, t0, k, true);
+        // A wide shader's (or the plain pass standing in for it, which
+        // reads the first part of the larger buffer) takes eight float4s.
+        const more = if (effect.wideAt(rows, row)) effect.moreOf(rows, row) else null;
+        p.run(f.r, ps, t0.srv, f.target, f.w, f.h, k, more, true);
     }
 
     fn beginLayer(p: *Passes, f: Frame, i: *const gpu.Instance) !void {
@@ -296,19 +309,26 @@ pub const Passes = struct {
 
     /// A pass from `src` into texture `dst`, blending off.
     fn pass(p: *Passes, r: *Renderer, ps: Object, src: Tex, dst: Tex, k: Constants, blend: bool) void {
-        p.run(r, ps, src.srv, dst.rtv.?, dst.w, dst.h, k, blend);
+        p.run(r, ps, src.srv, dst.rtv.?, dst.w, dst.h, k, null, blend);
     }
 
     /// A pass from `src` into the frame's target.
     fn passInto(p: *Passes, f: Frame, ps: Object, src: ?Tex, k: Constants, blend: bool) void {
-        p.run(f.r, ps, if (src) |s| s.srv else null, f.target, f.w, f.h, k, blend);
+        p.run(f.r, ps, if (src) |s| s.srv else null, f.target, f.w, f.h, k, null, blend);
     }
 
-    fn run(p: *Passes, r: *Renderer, ps: Object, src: ?Object, rtv: Object, w: u32, h: u32, k_in: Constants, blend: bool) void {
+    /// A pass of pixel shader `ps`; `more`, a wide shader's params 16 to
+    /// 31, go in `WideConstants`' buffer.
+    fn run(p: *Passes, r: *Renderer, ps: Object, src: ?Object, rtv: Object, w: u32, h: u32, k_in: Constants, more: ?*const [4][4]f32, blend: bool) void {
         const c = r.context;
         var k = k_in;
         k.target = .{ @floatFromInt(w), @floatFromInt(h), 0, 0 };
-        callAs(void, c, d3d.ctx.update_subresource, .{ p.constants.?, @as(u32, 0), @as(?*const d3d.Box, null), &k, @as(u32, 0), @as(u32, 0) });
+        var cb = p.constants.?;
+        if (more) |m| {
+            cb = p.wideBuffer(r.device) orelse return;
+            const wk: WideConstants = .{ .k = k, .more = m.* };
+            callAs(void, c, d3d.ctx.update_subresource, .{ cb, @as(u32, 0), @as(?*const d3d.Box, null), &wk, @as(u32, 0), @as(u32, 0) });
+        } else callAs(void, c, d3d.ctx.update_subresource, .{ cb, @as(u32, 0), @as(?*const d3d.Box, null), &k, @as(u32, 0), @as(u32, 0) });
         // Not scissored to a frame's part: passes draw into textures too.
         callAs(void, c, d3d.ctx.rs_set_state, .{r.rasterizer});
         const none = [3]?Object{ null, null, null };
@@ -322,7 +342,7 @@ pub const Passes = struct {
         callAs(void, c, d3d.ctx.ia_set_primitive_topology, .{d3d.topology_triangle_strip});
         callAs(void, c, d3d.ctx.vs_set_shader, .{ p.vs, @as(?*const ?Object, null), @as(u32, 0) });
         callAs(void, c, d3d.ctx.ps_set_shader, .{ ps, @as(?*const ?Object, null), @as(u32, 0) });
-        const cbs = [1]?Object{p.constants};
+        const cbs = [1]?Object{cb};
         callAs(void, c, d3d.ctx.vs_set_constant_buffers, .{ @as(u32, 0), @as(u32, 1), &cbs });
         callAs(void, c, d3d.ctx.ps_set_constant_buffers, .{ @as(u32, 0), @as(u32, 1), &cbs });
         const views = [1]?Object{src};
@@ -331,12 +351,21 @@ pub const Passes = struct {
         callAs(void, c, d3d.ctx.ps_set_shader_resources, .{ @as(u32, 0), @as(u32, 1), none[0..1] });
     }
 
+    /// `WideConstants`' buffer, made the first time a wide shader draws.
+    fn wideBuffer(p: *Passes, device: Object) ?Object {
+        if (p.constants_wide == null) {
+            const desc: d3d.BufferDesc = .{ .width = @sizeOf(WideConstants), .usage = d3d.usage_default, .bind = d3d.bind_constant_buffer };
+            if (failed(call(device, d3d.dev.create_buffer, .{ &desc, @as(?*const d3d.SubresourceData, null), &p.constants_wide }))) p.constants_wide = null;
+        }
+        return p.constants_wide;
+    }
+
     /// The pixel shader of an effect, compiled the first time it draws.
     fn shaderFor(p: *Passes, device: Object, s: ?*const effect.Shader) Object {
         const shader = s orelse return p.plain.?;
         if (shader.hlsl.len == 0) return p.plain.?;
         const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.plain.?;
-        if (!gop.found_existing) gop.value_ptr.* = effectShader(device, shader.hlsl) catch |e| blk: {
+        if (!gop.found_existing) gop.value_ptr.* = effectShader(device, shader.hlsl, shader.wide) catch |e| blk: {
             std.log.warn("myzig: effect {s}: {s}", .{ shader.name, @errorName(e) });
             break :blk null;
         };
@@ -356,9 +385,11 @@ fn pixelShader(device: Object, src: []const u8, entry: [*:0]const u8) !Object {
     return ps.?;
 }
 
-/// The effect pass with `color`, a shader's `effect_color`.
-fn effectShader(device: Object, color: []const u8) !Object {
-    const src = try std.mem.concat(gpa, u8, &.{ source, "\n", color, effect_main });
+/// The effect pass with `color`, a shader's `effect_color`; a wide
+/// shader's with `FX_WIDE` defined (eight float4s of params).
+fn effectShader(device: Object, color: []const u8, wide: bool) !Object {
+    const head: []const u8 = if (wide) "#define FX_WIDE 1\n" else "";
+    const src = try std.mem.concat(gpa, u8, &.{ head, source, "\n", color, effect_main });
     defer gpa.free(src);
     return pixelShader(device, src, "effect_ps");
 }

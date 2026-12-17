@@ -161,6 +161,7 @@ test {
     _ = @import("shader/tests_compile.zig");
     _ = @import("shader/tests_gpu.zig");
     _ = @import("shader/tests_spirv.zig");
+    _ = @import("shader/tests_wide.zig");
     _ = @import("tests_raster_dither.zig");
     _ = @import("tests_widgets_more.zig");
     _ = @import("keycode.zig");

@@ -44,7 +44,10 @@
 //! drawn under the box at its point `p`, blurred by the effect's blur).
 //!
 //! Uniforms share the effect's sixteen floats: fifteen are theirs (a
-//! vec3 takes three), the last holds the pixels a point.
+//! vec3 takes three), the last holds the pixels a point. Past fifteen,
+//! up to thirty-one, the shader is wide (`effect.Shader.wide`): its
+//! effect carries thirty-two floats, four rows more, and the last holds
+//! the pixels a point.
 const std = @import("std");
 const ir = @import("ir.zig");
 const check = @import("check.zig");
@@ -82,6 +85,7 @@ pub fn compile(comptime name: []const u8, comptime src: []const u8) Shader {
             .glsl = &B.glsl,
             .msl = &B.msl,
             .spirv = if (with_spirv) &B.Spirv.words else &.{},
+            .wide = B.program.wide,
         },
         .uniforms = &B.uniforms,
     };
@@ -115,7 +119,7 @@ fn Built(comptime name: []const u8, comptime src: []const u8) type {
                 @setEvalBranchQuota(400_000_000);
                 var m: spirv.Module = undefined;
                 var o: spirv.Out = .{};
-                if (spirv.build(&program, &spirv.base, &m, &o)) |e| @compileError("shader '" ++ name ++ "': SPIR-V: " ++ e);
+                if (spirv.build(&program, if (program.wide) &spirv.base_wide else &spirv.base, &m, &o)) |e| @compileError("shader '" ++ name ++ "': SPIR-V: " ++ e);
                 break :o o;
             };
             const words = out.array();
@@ -145,24 +149,32 @@ pub fn checkSource(p: *ir.Program, src: []const u8, msg: []u8) ?[]const u8 {
     return null;
 }
 
+/// The params of shader `s`, as `params` packs them: four float4s, or
+/// eight for a wide one (`effect.Shader.wide`: the effect's `params`,
+/// then its `more`).
+pub fn Params(comptime s: *const Shader) type {
+    return [if (s.effect.wide) 8 else 4][4]f32;
+}
+
 /// The effect's parameters for shader `s` with `values` (a struct whose
 /// fields are uniforms: numbers, arrays or vectors of floats, `ui.Color`
-/// for vec3 and vec4, `ui.Point` for vec2), at `scale` pixels a point.
-pub fn params(comptime s: *const Shader, values: anytype, scale: f32) [4][4]f32 {
+/// for vec3 and vec4, `ui.Point` for vec2), at `scale` pixels a point,
+/// which take the last float.
+pub fn params(comptime s: *const Shader, values: anytype, scale: f32) Params(s) {
     const Values = @TypeOf(values);
-    var out: [4][4]f32 = @splat(@splat(0));
-    const flat: *[16]f32 = @ptrCast(&out);
+    var out: Params(s) = @splat(@splat(0));
+    const flat: []f32 = @as(*[out.len * 4]f32, @ptrCast(&out));
     inline for (@typeInfo(Values).@"struct".field_names) |field| {
         const u = comptime s.uniform(field) orelse
             @compileError("shader '" ++ s.effect.name ++ "' has no uniform '" ++ field ++ "'");
         set(u, flat, @field(values, field));
     }
-    flat[15] = scale;
+    flat[flat.len - 1] = scale;
     return out;
 }
 
-/// Sets uniform `u` in `flat` to `v`.
-pub fn set(comptime u: Uniform, flat: *[16]f32, v: anytype) void {
+/// Sets uniform `u` in `flat` (the params' floats) to `v`.
+pub fn set(comptime u: Uniform, flat: []f32, v: anytype) void {
     const V = @TypeOf(v);
     const at = u.offset;
     switch (u.ty) {

@@ -25,8 +25,11 @@ pub const fx_blur = words("vk_spv/vk_fx_blur.spv");
 pub const fx_layer = words("vk_spv/vk_fx_layer.spv");
 pub const fx_clear = words("vk_spv/vk_fx_clear.spv");
 pub const fx_effect = words("vk_spv/vk_fx_effect.spv");
+/// The base of wide ZSL shaders' modules (`shader/spirv.zig`, at compile
+/// time): Vulkan apps do not draw from it.
+pub const fx_effect_wide = words("vk_spv/vk_fx_effect_wide.spv");
 
-const all = .{ vert, frag, fx_vert, fx_down, fx_blur, fx_layer, fx_clear, fx_effect };
+const all = .{ vert, frag, fx_vert, fx_down, fx_blur, fx_layer, fx_clear, fx_effect, fx_effect_wide };
 
 test "each module is SPIR-V: the magic number, whole words, aligned" {
     inline for (all) |m| {
@@ -37,7 +40,7 @@ test "each module is SPIR-V: the magic number, whole words, aligned" {
 }
 
 test "the committed files are whole words" {
-    inline for (.{ "vert", "frag", "fx_vert", "fx_down", "fx_blur", "fx_layer", "fx_clear", "fx_effect" }) |name| {
+    inline for (.{ "vert", "frag", "fx_vert", "fx_down", "fx_blur", "fx_layer", "fx_clear", "fx_effect", "fx_effect_wide" }) |name| {
         const bytes = @embedFile("vk_spv/vk_" ++ name ++ ".spv");
         try std.testing.expect(bytes.len % 4 == 0);
     }

@@ -45,6 +45,8 @@ const Constants = extern struct {
     params: [4][4]f32 = @splat(@splat(0)),
     origin: [4]f32 = @splat(0),
     target: [4]f32 = @splat(0),
+    /// A wide shader's params 16 to 31 (`fx[12..15]`, with `FX_WIDE`).
+    more: [4][4]f32 = @splat(@splat(0)),
 };
 
 /// A texture drawn into and read, and its framebuffer.
@@ -79,6 +81,8 @@ const Tex = struct {
 const Program = struct {
     id: u32 = 0,
     fx: i32 = -1,
+    /// The vec4s of `fx`: 12, or 16 for a wide shader's.
+    n_fx: i32 = 12,
 
     fn deinit(p: *Program) void {
         if (p.id != 0) gl.api.glDeleteProgram(p.id);
@@ -204,7 +208,7 @@ pub const Passes = struct {
 
     fn drawEffect(p: *Passes, f: Frame, i: *const gpu.Instance, rows: []const [4]f32) void {
         const row: usize = @intFromFloat(i.uv[0]);
-        if (row + effect.rows_per_effect > rows.len) return;
+        _ = effect.blockOf(rows, row) orelse return;
         const a = raster_fx.area(f.w, f.h, i.rect, i.clip, f.scale) orelse return;
         const s = f.scale;
         const shape: [4]f32 = .{ i.rect[0] * s, i.rect[1] * s, i.rect[2] * s, i.rect[3] * s };
@@ -237,6 +241,7 @@ pub const Passes = struct {
             .origin = .{ @floatFromInt(b.x0), @floatFromInt(b.y0), @floatFromInt(tw), @floatFromInt(th) },
         };
         k.params = effect.paramsOf(rows, row).*;
+        k.more = effect.moreOf(rows, row).*;
         pass(p.programFor(effect.shaderOf(rows, row)), t0.tex, f.fb, f.w, f.h, k, true, true);
     }
 
@@ -281,10 +286,15 @@ pub const Passes = struct {
         const shader = s orelse return p.plain;
         if (shader.glsl.len == 0) return p.plain;
         const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.plain;
-        if (!gop.found_existing) gop.value_ptr.* = program(p.es, "#define EFFECT 1\n", shader.glsl) catch |e| blk: {
-            std.log.warn("myzig: effect {s}: {s}", .{ shader.name, @errorName(e) });
-            break :blk null;
-        };
+        if (!gop.found_existing) {
+            // A wide shader's params are eight vec4s: `fx` holds 16.
+            const head: []const u8 = if (shader.wide) "#define FX_WIDE 1\n" else "";
+            gop.value_ptr.* = programOf(p.es, head, "#define EFFECT 1\n", shader.glsl) catch |e| blk: {
+                std.log.warn("myzig: effect {s}: {s}", .{ shader.name, @errorName(e) });
+                break :blk null;
+            };
+            if (gop.value_ptr.*) |*prog| prog.n_fx = if (shader.wide) 16 else 12;
+        }
         return gop.value_ptr.* orelse p.plain;
     }
 };
@@ -320,7 +330,7 @@ fn pass(prog: Program, src: u32, fb: u32, w: u32, h: u32, k_in: Constants, blend
     g.glBindFramebuffer(gl.framebuffer, fb);
     g.glViewport(0, 0, @intCast(w), @intCast(h));
     g.glUseProgram(prog.id);
-    g.glUniform4fv(prog.fx, 12, @ptrCast(&k));
+    g.glUniform4fv(prog.fx, prog.n_fx, @ptrCast(&k));
     g.glActiveTexture(gl.texture0);
     g.glBindTexture(gl.texture_2d, src);
     if (blend) {
@@ -331,12 +341,18 @@ fn pass(prog: Program, src: u32, fb: u32, w: u32, h: u32, k_in: Constants, blend
 }
 
 fn program(es: bool, define: []const u8, color: []const u8) !Program {
+    return programOf(es, "", define, color);
+}
+
+/// `program`, with `head` before both stages' source: `FX_WIDE`'s define
+/// for a wide shader, as `fx` must be as long in both.
+fn programOf(es: bool, head: []const u8, define: []const u8, color: []const u8) !Program {
     const g = &gl.api;
     const version: []const u8 = if (es) "#version 300 es\n" else "#version 330 core\n";
-    const vs = try compile(gl.vertex_shader, &.{ version, "#define VERTEX 1\n", source });
+    const vs = try compile(gl.vertex_shader, &.{ version, head, "#define VERTEX 1\n", source });
     defer g.glDeleteShader(vs);
     const tail: []const u8 = if (color.len > 0) effect_main else "";
-    const fs = try compile(gl.fragment_shader, &.{ version, define, source, color, tail });
+    const fs = try compile(gl.fragment_shader, &.{ version, head, define, source, color, tail });
     defer g.glDeleteShader(fs);
     const id = g.glCreateProgram();
     g.glAttachShader(id, vs);

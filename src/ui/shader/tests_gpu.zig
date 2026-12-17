@@ -28,7 +28,8 @@ test "every test shader's HLSL compiles in Direct3D's effect pass" {
     const d3d = @import("../d3d11_api.zig");
     const gpa = testing.allocator;
     for (shaders.all) |s| {
-        const src = try std.mem.concat(gpa, u8, &.{ @embedFile("../d3d11_fx.hlsl"), "\n", s.effect.hlsl, hlsl_main });
+        const head: []const u8 = if (s.effect.wide) "#define FX_WIDE 1\n" else "";
+        const src = try std.mem.concat(gpa, u8, &.{ head, @embedFile("../d3d11_fx.hlsl"), "\n", s.effect.hlsl, hlsl_main });
         defer gpa.free(src);
         const code = d3d.compile(gpa, src, "effect_ps", "ps_4_0") catch |e| {
             if (e == error.NoShaderCompiler) return error.SkipZigTest;
@@ -49,7 +50,8 @@ test "every test shader's GLSL compiles for OpenGL 3.3 and OpenGL ES 3.0" {
         if (!gl.load()) return error.SkipZigTest;
         const g = &gl.api;
         for (shaders.all) |s| {
-            const parts = [_][]const u8{ if (es) "#version 300 es\n" else "#version 330 core\n", "#define EFFECT 1\n", gl_fx.source, s.effect.glsl, gl_fx.effect_main };
+            const define: []const u8 = if (s.effect.wide) "#define EFFECT 1\n#define FX_WIDE 1\n" else "#define EFFECT 1\n";
+            const parts = [_][]const u8{ if (es) "#version 300 es\n" else "#version 330 core\n", define, gl_fx.source, s.effect.glsl, gl_fx.effect_main };
             var ptrs: [parts.len][*]const u8 = undefined;
             var lens: [parts.len]i32 = undefined;
             for (parts, 0..) |part, k| {
@@ -90,6 +92,8 @@ const Scene = struct {
             _ = box.shaderBox(c, &shaders.rings, .{ .time = s.time, .tint = ui.Color{ .r = 0.1, .g = 0.3, .b = 0.9, .a = 0.8 }, .center = .{ 0.4, 0.5 } }, .{ .absolute = true, .offset = .{ .x = 10, .y = 8 }, .width = .{ .px = 120 }, .height = .{ .px = 70 }, .radius = 14 });
             c.end();
             _ = box.shaderBoxWith(c, &shaders.lens, .{ .strength = 0.35, .tint = ui.Color.white, .frosted = true }, .{ .absolute = true, .offset = .{ .x = 150, .y = 5 }, .width = .{ .px = 80 }, .height = .{ .px = 80 }, .radius = 40 }, .{ .blur = 1.5 });
+            c.end();
+            _ = box.shaderBoxWith(c, &shaders.wide, shaders.wide_values, .{ .absolute = true, .offset = .{ .x = 236, .y = 10 }, .width = .{ .px = 40 }, .height = .{ .px = 66 }, .radius = 6 }, .{ .blur = 1 });
             c.end();
         }
         _ = box.shaderBox(c, &shaders.noise, .{ .seed = 0x9e3779b9, .octaves = 4, .scale = 18 }, .{ .width = .fill, .height = .{ .px = 60 }, .radius = 8 });

@@ -106,7 +106,17 @@ Trường không ứng với uniform nào là lỗi compile. Uniform bị bỏ q
 - `time`, một `f32`, nếu bỏ qua thì lấy đồng hồ của context (`c.time`), và khi đó box vẽ lại mọi frame. Tự đưa `time` vào để đóng băng nó (như test làm) hoặc để nó bắt đầu từ 0.
 - `pointer`, một `vec2`, nếu bỏ qua thì là vị trí con trỏ, tính bằng điểm của box. Đặt `c.wants_moves = true` để có frame mỗi khi con trỏ di chuyển.
 
-Các uniform dùng chung mười sáu số thực của effect. Mười lăm số là của chúng (một `vec3` chiếm ba), số cuối giữ số pixel trên một điểm. `ui.shader.params(&shader, values, scale)` đóng gói các giá trị vào tham số của effect, cho một `ui.Effect` tự dựng bằng tay.
+Các uniform dùng chung các số thực của effect, và số cuối giữ số pixel trên một điểm. Một `vec3` chiếm ba số.
+
+| Uniform chiếm | Effect mang | Chi phí |
+|---|---|---|
+| tối đa 15 số | 16 số, `Effect.params` | không có |
+| 16 đến 31 số | 32 số, `params` rồi `Effect.more` | thêm 4 hàng (64 byte), chỉ cho effect đó |
+| hơn 31 số | lỗi compile | |
+
+Shader có hơn 15 số là shader rộng (`Shader.wide`). Chỉ các effect của nó phải trả: mỗi GPU upload 128 byte tham số cho chúng, thay vì 64. Mã GPU của nó được compile với `FX_WIDE`.
+
+`ui.shader.params(&shader, values, scale)` đóng gói các giá trị vào tham số của effect, cho một `ui.Effect` tự dựng bằng tay. Nó trả về bốn `[4]f32`, hoặc tám với shader rộng: bốn cái đầu vào `params`, phần còn lại vào `more`.
 
 <a id="the-language"></a>
 

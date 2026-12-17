@@ -128,11 +128,12 @@ Rolling numbers and the date reel are not glass; they come last, if wanted.
   `hello` grow by 80 bytes; hillclimb hashes are unchanged.
 - `liquid.melt` draws one body of several shapes with it, the kit's
   `melt`: the action button's droplet buds off and melts in, the
-  select's list swells out on a neck that snaps, and the field's clear
-  button pinches off. A failed field shakes and raises its message.
+  select's list swells out on a neck that snaps, the field's clear
+  button pinches off, and the search field's layers bud off. A failed
+  field shakes and raises its message.
 - Still approximated: a menu's glass grows from the trigger's box to
-  the panel's; the search field's layers do not bud; toasts have no
-  lean or ripple.
+  the panel's; the search has no completion or layer chips; toasts have
+  no lean or ripple.
 - `examples/liquid` is now the kit's docs: a sidebar of its 22 pages,
   each demo on its stage and grid, in a light and a dark look.
 - Numbers (1280×800, 1x, Tester timing in ReleaseFast): see

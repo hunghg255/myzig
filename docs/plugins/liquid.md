@@ -179,6 +179,7 @@ neck that stretches and snaps, as the kit's.
 | `accordion(c, items, open, tone)` | pills that open into cards; returns the open one |
 | `toast(c, *ToastState, news, tone)` | stands at the foot of the window for 4 s |
 | `field(c, *ui.TextBuffer, opts)` | a frosted text field; its clear button is a droplet of it |
+| `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | the result picked; its layers bud off as droplets |
 | `reel(c, wheels, opts)` | wheels of values that turn like a drum |
 
 - `liquid.Tone` is `tokens` and `dark` together.
@@ -189,6 +190,10 @@ neck that stretches and snaps, as the kit's.
 - Set `FieldOptions.invalid_at` to `c.time` when the value fails. The
   field shakes for 0.2 s, two points each way.
 - Then `message` rises in under it as a pill, and goes up and out 2 s later.
+- Left empty for `layers_after` (2 s) under focus or the pointer, a
+  search field's layers bud off its end, up to three.
+- A droplet's press looks in that layer alone. Typed in, the field grows
+  down into its results, at most `limit`.
 - A reel turns a step for each notch of the wheel, or to a row clicked.
 
 ## Melted glass
@@ -200,8 +205,8 @@ liquid.melt.drops(c, .{ .x = 90, .y = 24, .hx = 90, .hy = 24 }, &.{
 ```
 
 One body of glass made of several shapes, melted by a smooth minimum, as
-the kit's `melt`. The action button, the select and the field draw theirs
-with it.
+the kit's `melt`. The action button, the select, the field and the search
+field draw theirs with it.
 
 | function | |
 |---|---|

@@ -49,6 +49,8 @@ file of the kit is copied (`THIRD_PARTY_NOTICES.md`).
 - `select.zig`: `select`, whose list swells out on a neck that snaps.
 - `input.zig`: `field`, whose clear button is a droplet; a failed value
   shakes it and raises its message.
+- `search.zig`: `search`, whose layers bud off as droplets when it is
+  left empty, and which grows down into its results.
 - `menus.zig`: `popup` and `menu`, whose glass grows out of the trigger
   into the panel.
 - `panels.zig`: `dialog`, `accordion` and `toast`.

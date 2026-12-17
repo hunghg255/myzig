@@ -170,6 +170,7 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
 | `accordion(c, items, open, tone)` | các viên thuốc mở thành card; trả về mục đang mở |
 | `toast(c, *ToastState, news, tone)` | đứng ở chân cửa sổ 4 giây |
 | `field(c, *ui.TextBuffer, opts)` | một ô nhập bằng kính mờ; nút xóa là một giọt kính của nó |
+| `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | kết quả được chọn; các lớp của nó tách ra thành giọt |
 | `reel(c, wheels, opts)` | các bánh xe giá trị quay như một cái trống |
 
 - `liquid.Tone` gộp `tokens` và `dark`.
@@ -180,6 +181,10 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
 - Đặt `FieldOptions.invalid_at` bằng `c.time` khi giá trị sai. Ô nhập lắc
   trong 0.2 giây, mỗi bên hai điểm.
 - Rồi `message` hiện lên dưới nó thành một viên thuốc, và bay lên biến mất sau 2 giây.
+- Để trống trong `layers_after` (2 giây) khi có focus hoặc con trỏ, các lớp
+  của ô tìm kiếm tách ra khỏi đầu ô, tối đa ba giọt.
+- Bấm một giọt thì chỉ tìm trong lớp đó. Khi gõ, ô lớn xuống thành danh sách
+  kết quả, tối đa `limit`.
 - Một reel quay một bước cho mỗi nấc của bánh xe chuột, hoặc tới dòng được bấm.
 
 <a id="melted-glass"></a>
@@ -193,7 +198,7 @@ liquid.melt.drops(c, .{ .x = 90, .y = 24, .hx = 90, .hy = 24 }, &.{
 ```
 
 Một khối kính làm từ nhiều hình, tan vào nhau bằng một hàm min mượt, như `melt`
-của kit. Action button, select và ô nhập vẽ kính của chúng bằng nó.
+của kit. Action button, select, ô nhập và ô tìm kiếm vẽ kính của chúng bằng nó.
 
 | hàm | |
 |---|---|

@@ -15,6 +15,11 @@ const material = @import("material.zig");
 const button_mod = @import("button.zig");
 const widgets = @import("widgets.zig");
 const sweep_mod = @import("sweep.zig");
+const controls = @import("controls.zig");
+const pieces = @import("pieces.zig");
+const menus = @import("menus.zig");
+const panels = @import("panels.zig");
+const reel_mod = @import("reel.zig");
 
 pub const Material = material.Material;
 pub const State = material.State;
@@ -42,6 +47,53 @@ pub const badge = widgets.badge;
 pub const GroupOptions = widgets.GroupOptions;
 pub const group = widgets.group;
 pub const slide_spring = widgets.slide_spring;
+
+pub const Tokens = controls.Tokens;
+pub const knob = controls.knob;
+pub const SwitchOptions = controls.SwitchOptions;
+pub const switchControl = controls.switchControl;
+pub const SliderOptions = controls.SliderOptions;
+pub const slider = controls.slider;
+pub const CheckboxOptions = controls.CheckboxOptions;
+pub const checkbox = controls.checkbox;
+
+pub const pill = pieces.pill;
+pub const TabsOptions = pieces.TabsOptions;
+pub const tabs = pieces.tabs;
+pub const ActionState = pieces.ActionState;
+pub const ActionOptions = pieces.ActionOptions;
+pub const actionButton = pieces.actionButton;
+pub const SlideState = pieces.SlideState;
+pub const SlideOptions = pieces.SlideOptions;
+pub const slideToConfirm = pieces.slideToConfirm;
+pub const GroupItem = pieces.GroupItem;
+pub const ButtonGroupOptions = pieces.ButtonGroupOptions;
+pub const buttonGroup = pieces.buttonGroup;
+
+pub const PopupState = menus.PopupState;
+pub const Trigger = menus.Trigger;
+pub const PopupOptions = menus.PopupOptions;
+pub const Panel = menus.Panel;
+pub const popup = menus.popup;
+pub const MenuItem = menus.Item;
+pub const menuItem = menus.item;
+pub const select = menus.select;
+pub const menu = menus.menu;
+
+pub const Tone = panels.Tone;
+pub const AccordionItem = panels.AccordionItem;
+pub const accordion = panels.accordion;
+pub const DialogOptions = panels.DialogOptions;
+pub const dialog = panels.dialog;
+pub const ToastState = panels.ToastState;
+pub const ToastNews = panels.ToastNews;
+pub const toast = panels.toast;
+pub const FieldOptions = panels.FieldOptions;
+pub const field = panels.field;
+
+pub const ReelOptions = reel_mod.ReelOptions;
+pub const Wheel = reel_mod.Wheel;
+pub const reel = reel_mod.reel;
 
 pub const Sweep = sweep_mod.Sweep;
 pub const SweepOptions = sweep_mod.Options;

@@ -33,6 +33,10 @@ pub const Options = struct {
     /// The label's size and colour.
     size: f32 = 16,
     color: ui.Color = .white,
+    /// Room around the label.
+    padding: ui.Edges = .xy(26, 13),
+    /// An SVG document drawn before the label (`ui.lucide.svg("play")`).
+    icon: ?[]const u8 = null,
     /// Tells buttons of the same label apart.
     key: ?[]const u8 = null,
 };
@@ -96,8 +100,9 @@ pub fn button(c: *ui.Context, label: []const u8, opts: Options) Button {
         .light = if (it.hovered) lean(opts.material.light, c.input.mouse, r) else null,
     });
     c.end();
-    _ = c.open(.{ .width = if (opts.width == .auto) .auto else .fill, .padding = .xy(26, 13), .align_items = .center, .justify = .center }, null);
-    ui.text(c, label, .{ .size = opts.size, .weight = .bold, .color = opts.color });
+    _ = c.open(.{ .direction = .row, .gap = opts.size * 0.45, .width = if (opts.width == .auto) .auto else .fill, .padding = opts.padding, .align_items = .center, .justify = .center }, null);
+    if (opts.icon) |svg| _ = ui.svg(c, svg, .{ .width = opts.size, .height = opts.size, .crisp = true, .color = opts.color });
+    if (label.len > 0) ui.text(c, label, .{ .size = opts.size, .weight = .bold, .color = opts.color });
     c.end();
     return .{ .clicked = it.clicked, .hovered = it.hovered, .pressed = it.pressed, .scale = s };
 }

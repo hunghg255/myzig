@@ -109,30 +109,36 @@ pub fn Shell(comptime State: type) type {
             c.end();
             c.end();
             const stage = c.open(.{ .width = .fill, .height = .{ .px = 420 }, .background = k.stage, .align_items = .center, .justify = .center, .clip = true }, "stage");
-            grid(c, k, stage);
+            if (p.grid) grid(c, k, stage);
             s.demo(c, look);
             c.end();
             c.end();
         }
 
-        /// The stage's grid: lines every 40 points, fading out to its edges.
+        /// The grid some demos stand on, as the kit's: 13 by 7 cells of 40
+        /// points about the middle, each drawing its top and left line,
+        /// fainter the further it is from the middle.
         fn grid(c: *ui.Context, k: *const theme.Colors, stage: u32) void {
             const r = c.rects.get(c.node(stage).id) orelse return;
+            const cols: f32 = 13;
+            const rows: f32 = 7;
             const step: f32 = 40;
-            const n: usize = @intFromFloat(@ceil(r.w / step));
-            const m: usize = @intFromFloat(@ceil(r.h / step));
-            for (0..n) |i| {
-                c.keyed(i);
-                const x = @as(f32, @floatFromInt(i)) * step + @mod(r.w / 2, step);
-                const fade = 1 - std.math.clamp(@abs(x - r.w / 2) / (r.w * 0.42), 0, 1);
-                _ = c.leaf(.{ .absolute = true, .offset = .{ .x = x, .y = 0 }, .width = .{ .px = 1 }, .height = .{ .px = r.h }, .background = k.rail.alpha(k.rail.a * 2 * fade) }, .none, "v");
-            }
-            for (0..m) |j| {
-                c.keyed(1000 + j);
-                const y = @as(f32, @floatFromInt(j)) * step + @mod(r.h / 2, step);
-                const fade = 1 - std.math.clamp(@abs(y - r.h / 2) / (r.h * 0.42), 0, 1);
-                _ = c.leaf(.{ .absolute = true, .offset = .{ .x = 0, .y = y }, .width = .{ .px = r.w }, .height = .{ .px = 1 }, .background = k.rail.alpha(k.rail.a * 2 * fade) }, .none, "h");
-            }
+            const x0 = r.w / 2 - cols * step / 2;
+            const y0 = r.h / 2 - rows * step / 2;
+            for (0..7) |j| for (0..13) |i| {
+                const col: f32 = @floatFromInt(i);
+                const row: f32 = @floatFromInt(j);
+                const dx = (col - (cols - 1) / 2.0) / (cols / 2.0);
+                const dy = (row - (rows - 1) / 2.0) / (rows / 2.0);
+                const fade = std.math.clamp((1 - @sqrt(dx * dx + dy * dy)) / 0.45, 0, 1);
+                if (fade <= 0) continue;
+                const line = k.line.alpha(fade);
+                c.keyed(j * 13 + i);
+                _ = c.open(.{ .absolute = true, .offset = .{ .x = x0 + col * step, .y = y0 + row * step }, .width = .{ .px = step }, .height = .{ .px = step } }, null);
+                _ = c.leaf(.{ .absolute = true, .width = .fill, .height = .{ .px = 1 }, .background = line }, .none, "t");
+                _ = c.leaf(.{ .absolute = true, .width = .{ .px = 1 }, .height = .fill, .background = line }, .none, "l");
+                c.end();
+            };
         }
 
         fn aside(c: *ui.Context, k: *const theme.Colors) void {

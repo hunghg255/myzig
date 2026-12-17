@@ -25,6 +25,11 @@ pub const State = struct {
 
     pub fn demo(s: *State, c: *ui.Context, look: Look) void {
         s.demos.draw(c, pages.all[s.page].slug, look);
+        // The sweep's demo turns the page, as the theme's switch does.
+        if (s.demos.show.turn) |at| {
+            s.demos.show.turn = null;
+            s.switchTheme(c, at);
+        }
     }
 
     /// The theme's switch was pressed at `center`: the page turns.

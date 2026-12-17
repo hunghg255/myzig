@@ -15,8 +15,8 @@ pub const Colors = struct {
     /// The preview's panel, where a demo stands.
     stage: ui.Color,
     surface: ui.Color,
-    /// The grid lines on the stage.
-    rail: ui.Color,
+    /// The lines of the grid some demos stand on (black or white, 10%).
+    line: ui.Color,
     improved: ui.Color,
     brand: ui.Color,
 };
@@ -31,7 +31,7 @@ pub const light: Colors = .{
     .border_strong = .{ .a = 0.14 },
     .stage = .hex(0xececee),
     .surface = .hex(0xffffff),
-    .rail = .{ .r = 10.0 / 255.0, .g = 20.0 / 255.0, .b = 40.0 / 255.0, .a = 0.075 },
+    .line = .{ .a = 0.1 },
     .improved = .hex(0x1b5bcc),
     .brand = .hex(0x3291ff),
 };
@@ -46,7 +46,7 @@ pub const dark: Colors = .{
     .border_strong = .{ .r = 1, .g = 1, .b = 1, .a = 0.14 },
     .stage = .hex(0x121315),
     .surface = .hex(0x0d0e10),
-    .rail = .{ .r = 220.0 / 255.0, .g = 230.0 / 255.0, .b = 1, .a = 0.08 },
+    .line = .{ .r = 1, .g = 1, .b = 1, .a = 0.1 },
     .improved = .hex(0x7cb0ff),
     .brand = .hex(0x3291ff),
 };

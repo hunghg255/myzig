@@ -38,11 +38,12 @@ const band_rows = 64;
 /// worth waking a thread of the pool (`raster_pool.zig`) for.
 const work_per_core = 1 << 18;
 const pool = @import("raster_pool.zig");
+const sched = @import("raster_sched.zig");
 const max_workers = pool.max;
 
 /// About how much drawing a frame is: clearing it, and the pixels its
 /// instances cover, a shadow's costing more.
-fn work(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f32, scale: f32, part: [4]usize) usize {
+pub fn work(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f32, scale: f32, part: [4]usize) usize {
     var total = (part[2] - part[0]) * (part[3] - part[1]) / 4;
     for (instances) |*i| {
         const b = boundsOf(out, i, rows, scale) orelse continue;
@@ -57,7 +58,7 @@ fn work(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f32, 
     return total;
 }
 
-const Frame = struct {
+pub const Frame = struct {
     out: gpu.Pixels,
     instances: []const gpu.Instance,
     rows: []const [4]f32,
@@ -85,7 +86,8 @@ const Frame = struct {
         }
     }
 
-    fn bandRows(f: *const Frame, y0: usize, y1: usize) void {
+    /// Draws rows [y0, y1) of the part.
+    pub fn bandRows(f: *const Frame, y0: usize, y1: usize) void {
         const p = f.part;
         if (f.clear) |px| f.clearRows(px, y0, y1);
         for (f.instances, 0..) |*i, k| {
@@ -118,7 +120,8 @@ const Frame = struct {
         for (y0..y1) |y| {
             const at = y * f.out.width;
             var span: [2]usize = .{ p[2], p[2] };
-            if (lb) |b| if (y >= b[1] and y < b[3]) {
+            // (A part beside the quad meets none of its columns.)
+            if (lb) |b| if (y >= b[1] and y < b[3] and @max(b[0], p[0]) < @min(b[2], p[2])) {
                 span = inner.span(@max(b[0], p[0]), @min(b[2], p[2]), y);
             };
             if (span[0] == span[1]) {
@@ -144,6 +147,16 @@ pub fn draw(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictur
 /// effects and layers that meet the part must lie in it (`damage.grow`),
 /// and those outside are not drawn.
 pub fn drawPart(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictures: Pictures, scale: f32, clear: types.Color, part_in: [4]usize) void {
+    drawWith(true, out, instances, mask, pictures, scale, clear, part_in);
+}
+
+/// `drawPart` part by part, each effect between them (`raster_sched.zig`
+/// draws the same pixels): for tests.
+pub fn drawPartByPart(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictures: Pictures, scale: f32, clear: types.Color, part_in: [4]usize) void {
+    drawWith(false, out, instances, mask, pictures, scale, clear, part_in);
+}
+
+fn drawWith(comptime one_job: bool, out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pictures: Pictures, scale: f32, clear: types.Color, part_in: [4]usize) void {
     const part: [4]usize = .{ @min(part_in[0], out.width), @min(part_in[1], out.height), @min(part_in[2], out.width), @min(part_in[3], out.height) };
     if (part[2] <= part[0] or part[3] <= part[1]) return;
     const px: [4]u8 = .{ unit(clear.b), unit(clear.g), unit(clear.r), 255 };
@@ -154,6 +167,8 @@ pub fn drawPart(out: gpu.Pixels, instances: []const gpu.Instance, mask: Mask, pi
     var first = true;
     var layers: fx.Layers = .{};
     defer layers.deinit();
+    // Effects and no layers: one job for all the cores.
+    if (one_job and sched.handles(fr.instances) and sched.draw(out, fr, mask, pictures, scale, @bitCast(px), part, &markers, &layers.scratch)) return;
     var k: usize = 0;
     while (k < fr.instances.len) {
         if (!fx.marker(fr.instances[k].kind)) {
@@ -188,7 +203,7 @@ fn segment(out: gpu.Pixels, instances: []const gpu.Instance, rows: []const [4]f3
 }
 
 /// The pixels an instance covers, whichever path draws it.
-fn boundsOf(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale: f32) ?[4]usize {
+pub fn boundsOf(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale: f32) ?[4]usize {
     if (xf.general(i)) return xf.bounds(out.width, out.height, i, rows, scale);
     return bounds(out, i, scale);
 }

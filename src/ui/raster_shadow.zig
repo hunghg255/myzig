@@ -146,6 +146,7 @@ pub fn shadow(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, 
     const cy = i.rect[1] + hh;
     var mid: Mid = .{ .curved = Edge.of(hw, hh, r).at(0), .x0 = b[0] };
     const keep = b[2] - b[0] <= Mid.max_mid;
+    const mirror: ?Mirror = if (i.clip_round <= 0) .of(sh.cx, scale, sh.inv, b[0], b[2]) else null;
     for (b[1]..b[3]) |y| {
         const wy = raster.centerOf(y, sh.inv);
         var s = samples(wy - cy, hw, hh, r, sigma);
@@ -156,10 +157,37 @@ pub fn shadow(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, 
         const shared = std.mem.indexOfScalar(bool, &s.kept, true) != null;
         if (shared and !mid.ready) mid.fill(sh, b[2]);
         const m: ?*const Mid = if (shared) &mid else null;
+        if (hole[0] == b[2]) if (mirror) |mr| {
+            sh.drawMirrored(out, s, m, mr, wy, y, b[0], b[2]);
+            continue;
+        };
         sh.draw(out, s, m, wy, y, b[0], hole[0]);
         sh.draw(out, s, m, wy, y, hole[1], b[2]);
     }
 }
+
+/// A shadow's columns in mirror image about its middle: the centers of
+/// columns `x` and `m - x` lie the very same distance either side of it
+/// (checked bit for bit), for `x` from `lo` to the middle. At -px, the
+/// erf `term` finds are those at px negated (`erf` is odd to the bit), so
+/// a run of eight right of the middle gives the run left of it too.
+const Mirror = struct {
+    m: usize,
+    lo: usize,
+
+    fn of(cx: f32, scale: f32, inv: f32, x0: usize, x1: usize) ?Mirror {
+        const mf = 2 * cx * scale - 1;
+        if (!(mf >= 0 and mf < 1 << 24) or mf != @round(mf)) return null;
+        const m: usize = @intFromFloat(mf);
+        const lo = @max(x0, (m + 1) -| x1);
+        // Columns left of the middle (the middle one, if any, mirrors itself).
+        for (lo..@max(lo, @min(m - m / 2, x1))) |x| {
+            if (m - x >= x1) return null;
+            if (raster.centerOf(x, inv) - cx != -(raster.centerOf(m - x, inv) - cx)) return null;
+        }
+        return .{ .m = m, .lo = lo };
+    }
+};
 
 const Cover = @import("raster_fill.zig").Cover;
 
@@ -172,27 +200,142 @@ const Row = struct {
 
     /// Pixels [x0, x1) of row `y` (`wy` its center), `s` its samples.
     fn draw(sh: Row, out: gpu.Pixels, s: Samples, mid: ?*const Mid, wy: f32, y: usize, x0: usize, x1: usize) void {
-        const c = sh.i.color;
         const plain = sh.i.clip_round <= 0;
         const row = y * out.width * 4;
+        // The same for every run of pixels: x moves by eight.
+        const dither = run.dither(x0, y);
         var x = x0;
         while (x < x1) : (x += lanes) {
             const wx = run.centers(x, sh.inv);
             const av = alphaOf(wx - @as(V, @splat(sh.cx)), s, sh.k, mid, x);
             if (plain and x + lanes <= x1) {
-                // No clip to cut it: alpha * c[3] * 1, as below.
-                const raw = av * @as(V, @splat(c[3]));
-                const zero: V = @splat(0);
-                const a = @select(f32, raw > zero, @max(zero, @min(raw + run.dither(x, y), @as(V, @splat(1)))), zero);
-                run.blendRun(out.bytes, row + x * 4, .{ @as(V, @splat(c[2])) * a, @as(V, @splat(c[1])) * a, @as(V, @splat(c[0])) * a, a }, lanes);
+                // No clip to cut it: alpha * c[3] * 1, as `pixels`.
+                sh.plainRun(out, av, dither, row, x);
                 continue;
             }
-            const alpha: [lanes]f32 = av;
-            const wxs: [lanes]f32 = wx;
-            for (0..@min(lanes, x1 - x)) |l| {
-                const a = raster.ditherAlpha(alpha[l] * c[3] * raster.clipCover(sh.i, wxs[l], wy, sh.inv), raster.ditherAt(x + l, y));
-                raster.blend(out.bytes, row + (x + l) * 4, c[0] * a, c[1] * a, c[2] * a, a);
+            sh.pixels(out, av, wx, wy, y, x, x1);
+        }
+    }
+
+    /// Pixels [x, min(x + 8, x1)) of row `y`, of alpha `av`, a pixel at a
+    /// time (clipped, or at the row's end).
+    fn pixels(sh: Row, out: gpu.Pixels, av: V, wx: V, wy: f32, y: usize, x: usize, x1: usize) void {
+        const c = sh.i.color;
+        const row = y * out.width * 4;
+        const alpha: [lanes]f32 = av;
+        const wxs: [lanes]f32 = wx;
+        for (0..@min(lanes, x1 - x)) |l| {
+            const a = raster.ditherAlpha(alpha[l] * c[3] * raster.clipCover(sh.i, wxs[l], wy, sh.inv), raster.ditherAt(x + l, y));
+            raster.blend(out.bytes, row + (x + l) * 4, c[0] * a, c[1] * a, c[2] * a, a);
+        }
+    }
+
+    /// Eight pixels from `x` of alpha `av`, unclipped, as `draw` blends them.
+    inline fn plainRun(sh: Row, out: gpu.Pixels, av: V, dither: V, row: usize, x: usize) void {
+        const c = sh.i.color;
+        const raw = av * @as(V, @splat(c[3]));
+        const zero: V = @splat(0);
+        const a = @select(f32, raw > zero, @max(zero, @min(raw + dither, @as(V, @splat(1)))), zero);
+        run.blendRun(out.bytes, row + x * 4, .{ @as(V, @splat(c[2])) * a, @as(V, @splat(c[1])) * a, @as(V, @splat(c[0])) * a, a }, lanes);
+    }
+
+    /// Pixels [x0, x1) of row `y`, unclipped, as `draw` draws them: runs
+    /// of eight right of the middle, each with the run left of it that
+    /// mirrors it (`Mirror`), and the columns left over on their own.
+    fn drawMirrored(sh: Row, out: gpu.Pixels, s: Samples, mid: ?*const Mid, mr: Mirror, wy: f32, y: usize, x0: usize, x1: usize) void {
+        const right = mr.m / 2 + 1;
+        // Runs whose mirrors are all from `mr.lo` on.
+        const g = if (right >= x1 or mr.m + 1 < right + mr.lo) 0 else @min((x1 - right) / lanes, (mr.m + 1 - right - mr.lo) / lanes);
+        if (g == 0) return sh.draw(out, s, mid, wy, y, x0, x1);
+        const end = right + g * lanes;
+        const left = mr.m + 1 - end;
+        sh.draw(out, s, mid, wy, y, x0, left);
+        sh.draw(out, s, mid, wy, y, mr.m + 1 - right, right);
+        sh.draw(out, s, mid, wy, y, end, x1);
+        const row = y * out.width * 4;
+        const dither_r = run.dither(right, y);
+        const dither_l = run.dither(left, y);
+        const rev = comptime blk: {
+            var v: [lanes]i32 = undefined;
+            for (&v, 0..) |*e, l| e.* = lanes - 1 - l;
+            break :blk v;
+        };
+        const half: V = @splat(0.5);
+        const kv: V = @splat(sh.k);
+        var x = right;
+        while (x < end) : (x += lanes) {
+            const xl = mr.m - (x + lanes - 1);
+            const px = run.centers(x, sh.inv) - @as(V, @splat(sh.cx));
+            var ar: V = @splat(0);
+            var al: V = @splat(0);
+            for (0..4) |j| {
+                var dr: V = undefined;
+                var dl: V = undefined;
+                const kept = mid != null and s.kept[j];
+                if (kept) {
+                    const m = mid.?;
+                    dr = m.d[x - m.x0 ..][0..lanes].*;
+                    const l: V = m.d[xl - m.x0 ..][0..lanes].*;
+                    dl = @shuffle(f32, l, undefined, rev);
+                } else {
+                    // `term`'s erf, and the mirrors' from them.
+                    const curved: V = @splat(s.curved[j]);
+                    const em = erf((px - curved) * kv);
+                    const ep = erf((px + curved) * kv);
+                    dr = (half + half * ep) - (half + half * em);
+                    dl = (half + half * -em) - (half + half * -ep);
+                }
+                const w = @as(V, @splat(s.weight[j]));
+                const st = @as(V, @splat(s.step));
+                ar += dr * w * st;
+                al += dl * w * st;
             }
+            sh.plainRun(out, ar, dither_r, row, x);
+            sh.plainRun(out, @shuffle(f32, al, undefined, rev), dither_l, row, xl);
         }
     }
 };
+
+test "shadows in mirror image about their middle are what the per-pixel path draws" {
+    const gpa = std.testing.allocator;
+    var prng: std.Random.DefaultPrng = .init(0x3177);
+    const rnd = prng.random();
+    const w = 360;
+    const h = 220;
+    const a = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(a);
+    const b = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(b);
+    for (0..60) |_| {
+        // Boxes on a quarter-point grid, so their middles fall on or
+        // between pixels: their columns mirror one another, some cut by
+        // the frame's edges. A clip with corners far away takes the
+        // per-pixel path, unmirrored.
+        var plain: [12]gpu.Instance = undefined;
+        var cut: [12]gpu.Instance = undefined;
+        const scale: f32 = switch (rnd.uintLessThan(u8, 4)) {
+            0 => 1,
+            1, 2 => 2,
+            else => 1.5,
+        };
+        for (&plain, &cut) |*p, *q| {
+            const quarter = struct {
+                fn f(r: std.Random, lo: f32, hi: f32) f32 {
+                    return @round((lo + r.float(f32) * (hi - lo)) * 4) / 4;
+                }
+            }.f;
+            p.* = .{
+                .rect = .{ quarter(rnd, -40, 200), quarter(rnd, -20, 120), quarter(rnd, 1, 120), quarter(rnd, 1, 80) },
+                .color = .{ rnd.float(f32), rnd.float(f32), rnd.float(f32), 0.1 + rnd.float(f32) * 0.9 },
+                .radius = if (rnd.boolean()) quarter(rnd, 0, 30) else -quarter(rnd, 0, 30),
+                .border_width = 0.5 + rnd.float(f32) * 16,
+                .kind = gpu.Kind.shadow,
+            };
+            q.* = p.*;
+            q.clip_round = gpu.clipRound(8, 15);
+        }
+        raster.draw(.{ .bytes = a, .width = w, .height = h }, &plain, .{ .pixels = &.{}, .size = 0 }, .{}, scale, .{ .r = 0.9, .g = 0.8, .b = 0.6 });
+        raster.draw(.{ .bytes = b, .width = w, .height = h }, &cut, .{ .pixels = &.{}, .size = 0 }, .{}, scale, .{ .r = 0.9, .g = 0.8, .b = 0.6 });
+        try std.testing.expectEqualSlices(u8, b, a);
+    }
+}

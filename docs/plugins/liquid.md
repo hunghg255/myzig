@@ -135,8 +135,8 @@ On the CPU renderer, 900×640 at 2x, 20 panes of 130×100:
 
 | | ms a frame |
 |---|---|
-| one button swelling, drawn in part | 0.8 |
-| all 20 panes drawn whole | about 14 |
+| one button swelling, drawn in part | 0.7 |
+| all 20 panes drawn whole | about 12 |
 
 A shader effect costs more on the CPU than a plain blur: its twin runs
 the whole program, eight pixels at a time. The hillclimb scene `liquid`

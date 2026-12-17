@@ -145,7 +145,7 @@ Renderer CPU vẽ nguyên khối; pixel của nó vẫn giống hệt.
 | Direct3D 11 | `ui/d3d11.zig`, `d3d11.hlsl` (biên dịch trước thành `d3d11.cso`), `d3d11_fx.*` | Windows, vẽ vào một flip sequential swap chain |
 | OpenGL | `ui/gl.zig`, `gl.glsl`, `gl_fx.*`, nạp qua `gl_api.zig` (libepoxy) | Linux, trong một GtkGLArea (`gl_gtk.zig`); OpenGL 3.3 core hoặc ES 3.0 |
 | WebGL 2 | `ui/webgl.zig`, `webgl_shaders.zig` (`gl.glsl` dưới dạng GLSL ES 3.0) | trình duyệt; context nằm trong `web/host_gl.js` |
-| CPU | `ui/raster.zig`, `raster_lanes.zig`, `raster_fill.zig`, `raster_shadow.zig`, `raster_xf.zig`, `raster_fx.zig`, `raster_pool.zig` | mọi nơi: phương án dự phòng, `ui.Tester` ngoài macOS, bản tham chiếu |
+| CPU | `ui/raster.zig`, `raster_lanes.zig`, `raster_fill.zig`, `raster_shadow.zig`, `raster_xf.zig`, `raster_fx.zig`, `raster_pool.zig`, `raster_sched.zig` | mọi nơi: phương án dự phòng, `ui.Tester` ngoài macOS, bản tham chiếu |
 
 Mỗi renderer GPU dùng một pipeline. Nó upload các instance của frame và các hàng atlas đã đổi từ lần trước (`dirty`). Rồi nó vẽ các instance trong một lệnh. Metal và Direct3D 11 đưa ảnh thẳng vào texture, không giữ bản sao image atlas trong bộ nhớ.
 
@@ -218,6 +218,7 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 - Mỗi pixel giống hệt khi vẽ riêng nó, nên các dải có thể vẽ theo thứ tự bất kỳ.
 - Các core là thread của `raster_pool.zig`. Chúng khởi động khi một frame cần lần đầu, rồi chờ trên futex giữa các frame. Khởi động thread mỗi frame tốn ngang vẽ một frame nhỏ.
 - Frame được chia cho nhiều core khi mỗi core có khoảng 2¹⁸ pixel việc.
+- Frame có effect là một job (`raster_sched.zig`), không phải một job mỗi phần.
 - Bước xóa bỏ qua các pixel mà instance đầu tiên tô kín, bất kể bên dưới là gì, để không ghi hai lần. Điều này áp dụng khi instance đó là quad đặc không bị clip góc, như nền cửa sổ (`Frame.clearRows`, `raster_fill.zig`).
 - Trong một instance, phần giống nhau dọc một hàng hay một cột chỉ tính một lần. Vùng tô đặc được copy, texel rỗng được bỏ qua.
 - `raster_lanes.zig` tính tám pixel một lúc.

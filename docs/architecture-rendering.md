@@ -216,7 +216,7 @@ The CPU renderer draws them whole; its pixels are the same.
 | Direct3D 11 | `ui/d3d11.zig`, `d3d11.hlsl` (compiled ahead to `d3d11.cso`), `d3d11_fx.*` | Windows, into a flip sequential swap chain |
 | OpenGL | `ui/gl.zig`, `gl.glsl`, `gl_fx.*`, loaded through `gl_api.zig` (libepoxy) | Linux, in a GtkGLArea (`gl_gtk.zig`); OpenGL 3.3 core or ES 3.0 |
 | WebGL 2 | `ui/webgl.zig`, `webgl_shaders.zig` (`gl.glsl` as GLSL ES 3.0) | browsers; the context lives in `web/host_gl.js` |
-| CPU | `ui/raster.zig`, `raster_lanes.zig`, `raster_fill.zig`, `raster_shadow.zig`, `raster_xf.zig`, `raster_fx.zig`, `raster_pool.zig` | everywhere: the fallback, the Tester off macOS, the reference |
+| CPU | `ui/raster.zig`, `raster_lanes.zig`, `raster_fill.zig`, `raster_shadow.zig`, `raster_xf.zig`, `raster_fx.zig`, `raster_pool.zig`, `raster_sched.zig` | everywhere: the fallback, the Tester off macOS, the reference |
 
 Each GPU renderer uses one pipeline. It uploads the frame's instances
 and the rows of the atlases that changed since it last did (`dirty`).
@@ -325,6 +325,7 @@ BGRA, premultiplied, sRGB-encoded values blended as the GPU blends them.
   first needs them, then wait on a futex between frames. Starting threads
   each frame costs about what drawing a small frame does.
 - A frame is shared from about 2¹⁸ pixels' work a core.
+- With effects, a frame is one job (`raster_sched.zig`), not one per part.
 - The clear skips the pixels the first instance sets to its fill,
   whatever is under them, so they are not written twice. This holds when
   that instance is an opaque quad nothing clips the corners of, as a

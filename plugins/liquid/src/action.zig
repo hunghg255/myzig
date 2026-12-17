@@ -28,8 +28,6 @@ const height: f32 = 48;
 const pad_left: f32 = 24;
 const apart_room: f32 = 78;
 const merged_room: f32 = 42;
-/// The gap between the droplet and the body, × the height.
-const gap: f32 = 0.25;
 /// Hovered, the glass grows by this × its height, each way on its spring.
 const hover_grow: f32 = 0.08;
 /// Merged, the icon sits this far in from the droplet's middle.
@@ -134,17 +132,12 @@ pub fn actionButton(c: *ui.Context, s: *ActionState, label: []const u8, opts: Ac
     if (it.rect) |r| {
         const w = r.w;
         const k = lerp(1, 1.08, std.math.clamp(press, -0.12, 1.15)) / scale;
-        const grow = h * hover_grow;
-        const pull = h * (1 + gap) * t;
-        const hy = h / 2 * k + grow * gy;
-        const drop_x = (w / 2 - h / 2) * k + grow * lerp(gx - gy, gx * 0.5, smooth(0, 0.15, t));
-        const bridge = h * 0.34 * smooth(0, 0.15, t) * (1 - smooth(0.8, 1, t));
-        const dip = @sqrt(hy * hy + (pull * k / 2) * (pull * k / 2)) - hy;
+        var shapes = melt.pill(w, h, t, s.closing, k, h * hover_grow, gx, gy);
         // (Absolute boxes are placed from the host's padding.)
-        const cx = w / 2 - pad_left;
-        const cy = h / 2;
-        const body: melt.Box = .{ .x = cx - pull / 2 * k, .y = cy, .hx = (w / 2 - pull / 2) * k + grow * gx, .hy = hy };
-        const drop: melt.Drop = if (t > 0.001) .{ .x = cx + drop_x, .y = cy, .r = hy, .k = lerp(bridge, @min(bridge, 4 * dip), s.closing) } else .{};
+        shapes[0].x -= pad_left;
+        shapes[1].x -= pad_left;
+        const body = shapes[0];
+        const drop = shapes[1];
         melt.drops(c, body, &.{drop}, .{
             .tint = opts.color,
             .blur = 0,
@@ -155,7 +148,7 @@ pub fn actionButton(c: *ui.Context, s: *ActionState, label: []const u8, opts: Ac
             .flash = lit[0],
             .reach = lit[1],
             .flash_at = at: {
-                const p = if (landing or (state == 2 and !it.pressed)) [2]f32{ r.w / 2, r.h / 2 } else pressPoint(c, it, r);
+                const p = if (landing or (state == 2 and !it.pressed)) [2]f32{ r.w / 2, r.h / 2 } else melt.pressPoint(c, it, r);
                 break :at .{ p[0] - pad_left, p[1] };
             },
         });
@@ -220,15 +213,4 @@ pub fn actionButton(c: *ui.Context, s: *ActionState, label: []const u8, opts: Ac
 
 fn mix(a: ui.Color, b: ui.Color, t: f32) ui.Color {
     return .{ .r = lerp(a.r, b.r, t), .g = lerp(a.g, b.g, t), .b = lerp(a.b, b.b, t), .a = 1 };
-}
-
-/// Where the button was last pressed, in its points: followed while
-/// held, kept as the flash fades.
-fn pressPoint(c: *ui.Context, it: ui.Interaction, r: ui.Rect) [2]f32 {
-    const px = ui.motion.channel(c, it.id, "liquid.px", r.w / 2) orelse return .{ r.w / 2, r.h / 2 };
-    if (it.pressed) px[0].value = std.math.clamp(c.input.mouse.x - r.x, 0, r.w);
-    const x: f32 = @floatCast(px[0].value);
-    const py = ui.motion.channel(c, it.id, "liquid.py", r.h / 2) orelse return .{ x, r.h / 2 };
-    if (it.pressed) py[0].value = std.math.clamp(c.input.mouse.y - r.y, 0, r.h);
-    return .{ x, @floatCast(py[0].value) };
 }

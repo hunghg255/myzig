@@ -123,6 +123,23 @@ fn common(body: Box, l: Look, at: [2]f32) struct { [4]f32, f32, [3]f32, [2]f32, 
     };
 }
 
+/// The kit's pill and its droplet (`glass-layer.tsx`) in a host `w` by
+/// `h`, from its left edge and middle: `t` how far the droplet is apart
+/// (0 merged, 1 apart; its spring overshoots), `closing` how much it is
+/// on its way in (its bridge held flat), `k` the press's scale over the
+/// host's, `grow` the hover's swell and `gx`, `gy` how far it has come.
+pub fn pill(w: f32, h: f32, t: f32, closing: f32, k: f32, grow: f32, gx: f32, gy: f32) struct { Box, Drop } {
+    const pull = h * (1 + 0.25) * t;
+    const hy = h / 2 * k + grow * gy;
+    const drop_x = (w / 2 - h / 2) * k + grow * lerp(gx - gy, gx * 0.5, smooth(0, 0.15, t));
+    const bridge = h * 0.34 * smooth(0, 0.15, t) * (1 - smooth(0.8, 1, t));
+    const dip = @sqrt(hy * hy + (pull * k / 2) * (pull * k / 2)) - hy;
+    const cx = w / 2;
+    const body: Box = .{ .x = cx - pull / 2 * k, .y = h / 2, .hx = (w / 2 - pull / 2) * k + grow * gx, .hy = hy };
+    const drop: Drop = if (t > 0.001) .{ .x = cx + drop_x, .y = h / 2, .r = hy, .k = lerp(bridge, @min(bridge, 4 * dip), closing) } else .{};
+    return .{ body, drop };
+}
+
 /// Draws a body with up to three droplets melted into it, one after
 /// another (droplets of radius 0 are left out).
 pub fn drops(c: *ui.Context, body: Box, ds: []const Drop, l: Look) void {
@@ -200,6 +217,17 @@ pub fn pressLight(c: *ui.Context, id: u64, pressed: bool, h: f32) [2]f32 {
     const a = ui.motion.animateTo(c, id, "liquid.lit", if (held) 1 else 0, crit.of(if (held) 60 else 5.5));
     const spread = if (held) ui.motion.jump(c, id, "liquid.spread", 0) else ui.motion.animateTo(c, id, "liquid.spread", 1, crit.of(5));
     return .{ 3.55 * @max(a, 0), (1.65 + 3 * spread) * h };
+}
+
+/// Where a control was last pressed, in its points: followed while
+/// held, kept as the flash fades.
+pub fn pressPoint(c: *ui.Context, it: ui.Interaction, r: ui.Rect) [2]f32 {
+    const px = ui.motion.channel(c, it.id, "liquid.px", r.w / 2) orelse return .{ r.w / 2, r.h / 2 };
+    if (it.pressed) px[0].value = std.math.clamp(c.input.mouse.x - r.x, 0, r.w);
+    const x: f32 = @floatCast(px[0].value);
+    const py = ui.motion.channel(c, it.id, "liquid.py", r.h / 2) orelse return .{ x, r.h / 2 };
+    if (it.pressed) py[0].value = std.math.clamp(c.input.mouse.y - r.y, 0, r.h);
+    return .{ x, @floatCast(py[0].value) };
 }
 
 /// The kit's spring (`stepSpring` in engine.ts), for motion that takes

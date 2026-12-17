@@ -19,6 +19,7 @@ const controls = @import("controls.zig");
 const pieces = @import("pieces.zig");
 const menus = @import("menus.zig");
 const panels = @import("panels.zig");
+const input = @import("input.zig");
 const reel_mod = @import("reel.zig");
 const action = @import("action.zig");
 const select_mod = @import("select.zig");
@@ -96,8 +97,8 @@ pub const dialog = panels.dialog;
 pub const ToastState = panels.ToastState;
 pub const ToastNews = panels.ToastNews;
 pub const toast = panels.toast;
-pub const FieldOptions = panels.FieldOptions;
-pub const field = panels.field;
+pub const FieldOptions = input.FieldOptions;
+pub const field = input.field;
 
 pub const ReelOptions = reel_mod.ReelOptions;
 pub const Wheel = reel_mod.Wheel;
@@ -113,5 +114,6 @@ pub const sweep_lean = sweep_mod.lean_shader;
 test {
     _ = material;
     _ = melt;
+    _ = input;
     _ = sweep_mod;
 }

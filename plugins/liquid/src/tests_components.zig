@@ -21,6 +21,7 @@ const Demo = struct {
     open: ?usize = null,
     toast: liquid.ToastState = .{},
     text: ui.TextBuffer = .{},
+    bad: ?f64 = null,
     month: usize = 3,
 
     fn view(s: *Demo, c: *ui.Context) void {
@@ -42,7 +43,7 @@ const Demo = struct {
         if (liquid.button(c, "Rename", .{}).clicked) s.dialog = true;
         if (liquid.button(c, "Notify", .{}).clicked) s.toast.since = c.time;
         c.end();
-        _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search") });
+        _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search"), .invalid_at = s.bad, .message = "Enter a word." });
         s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{});
         _ = liquid.reel(c, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{});
         c.end();
@@ -272,22 +273,6 @@ test "a toast stands four seconds, then goes" {
     try testing.expect(s.toast.since == null);
 }
 
-test "a field takes typing, and its clear button empties it" {
-    var s: Demo = .{};
-    var t: ui.Tester = undefined;
-    try tester(&t, &s);
-    defer t.deinit();
-    const f = try at(&t, "Search");
-    t.click(f[0], f[1]);
-    t.typeText("glass");
-    t.frame();
-    try testing.expectEqualStrings("glass", s.text.text());
-    // The clear button sits at the field's right end.
-    const r = t.findText("glass") orelse return error.TextNotFound;
-    t.click(r.x - 40 + 320 - 6 - 17, r.y + r.h / 2);
-    try testing.expectEqual(@as(usize, 0), s.text.len);
-}
-
 test "a reel turns to a row clicked under the band, and a notch of the wheel" {
     var s: Demo = .{};
     var t: ui.Tester = undefined;
@@ -313,4 +298,39 @@ test "under reduced motion the switch's knob is where it goes at once" {
     t.click(p[0], p[1]);
     t.frame();
     try testing.expect(!t.ctx.animating);
+}
+
+test "a field's clear button pinches off while there is text, and clears it" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const r = t.findText("Search") orelse return error.TextNotFound;
+    const f = [2]f32{ r.x + r.w / 2, r.y + r.h / 2 };
+    t.click(f[0], f[1]);
+    t.typeText("glass");
+    t.settle(4);
+    try testing.expectEqualStrings("glass", s.text.text());
+    // The droplet sits at the field's end (the field starts 40 before
+    // its words: padding, icon and gap): its cross clears the text.
+    const end = r.x - 40 + 320 - 20;
+    t.click(end, f[1]);
+    try testing.expectEqual(@as(usize, 0), s.text.len);
+    t.settle(4);
+    try testing.expect(!t.ctx.animating);
+}
+
+test "a field whose value failed shakes, and its message rises in and goes" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    try testing.expect(!t.hasText("Enter a word."));
+    s.bad = t.time;
+    t.advance(0.04);
+    try testing.expect(t.hasText("Enter a word."));
+    try testing.expect(t.ctx.animating);
+    t.advance(2.4);
+    t.frame();
+    try testing.expect(!t.hasText("Enter a word."));
 }

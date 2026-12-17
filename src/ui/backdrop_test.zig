@@ -266,3 +266,81 @@ test "effects one after another, wide ones among them, on several cores, are tho
         try testing.expectEqualSlices(u8, one, many);
     }
 }
+
+/// ZSL shaders drawn eight pixels at a time (`Shader.cpu_lanes`) against
+/// their twins a pixel at a time (`drawOne`).
+const shaders = @import("shader/tests_shaders.zig");
+
+/// The lens test shader, its lane 2's green turned over where it is drawn.
+const Broken = struct {
+    fn lanes(in: *const effect.Lanes) [3]@Vector(effect.lanes, f32) {
+        var c = shaders.lens.effect.cpu_lanes.?(in);
+        if (in.active & (1 << 2) != 0) c[1][2] = 1 - c[1][2];
+        return c;
+    }
+    const shader: effect.Shader = s: {
+        var s = shaders.lens.effect;
+        s.cpu_lanes = lanes;
+        break :s s;
+    };
+};
+
+/// Draws ZSL shader effects over random frames, shapes, blurs, scales and
+/// clips, both ways: error.TestUnexpectedResult when a pixel differs.
+fn compareShaders(list: []const *const effect.Shader, seed: u64, rounds: usize) !void {
+    const gpa = testing.allocator;
+    var prng = std.Random.DefaultPrng.init(seed);
+    const rand = prng.random();
+    const w = 173;
+    const h = 119;
+    const one = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(one);
+    const many = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(many);
+    var s: raster_effects.Scratch = .{};
+    defer s.deinit(gpa);
+    for (0..rounds) |n| {
+        randomFrame(rand, one, w, h);
+        @memcpy(many, one);
+        const scales = [_]f32{ 1, 2, 1.5, 1.25 };
+        const scale = scales[n % scales.len];
+        const sh = list[n % list.len];
+        var e: effect.Effect = .{ .blur = if (n % 3 == 0) 0 else rand.float(f32) * 20, .shader = sh };
+        // Uniforms of every kind from small random bits: floats near 1,
+        // small ints, then the pixels a point.
+        const flat: *[32]f32 = @ptrCast(&e.params);
+        for (flat[0..16]) |*f| f.* = rand.float(f32) * 2;
+        for (&e.more) |*row| for (row) |*f| {
+            f.* = rand.float(f32) * 2;
+        };
+        flat[15] = scale;
+        e.more[3][3] = scale;
+        var rows_buf: [effect.rows_per_effect + effect.wide_rows][4]f32 = undefined;
+        rows_buf[0..effect.rows_per_effect].* = effect.encode(&e);
+        rows_buf[effect.rows_per_effect..].* = e.more;
+        const rows = rows_buf[0 .. effect.rows_per_effect + @as(usize, if (sh.wide) effect.wide_rows else 0)];
+        const pw = @as(f32, @floatFromInt(w)) / scale;
+        const ph = @as(f32, @floatFromInt(h)) / scale;
+        const rect: [4]f32 = .{ rand.float(f32) * pw - 10, rand.float(f32) * ph - 10, rand.float(f32) * 70 + 0.5, rand.float(f32) * 50 + 0.5 };
+        var i: gpu.Instance = .{ .rect = rect, .color = @splat(0), .radius = rand.float(f32) * 30, .kind = gpu.Kind.effect };
+        if (n % 2 == 1) {
+            const cx = rect[0] + rand.float(f32) * 20 - 10;
+            const cy = rect[1] + rand.float(f32) * 20 - 10;
+            i.clip = .{ cx, cy, cx + rand.float(f32) * 80 + 5, cy + rand.float(f32) * 60 + 5 };
+            if (n % 4 == 1) i.clip_round = gpu.clipRound(rand.float(f32) * 20 + 1, @intCast(n % 16));
+        }
+        try drawOne(gpa, .{ .bytes = one, .width = w, .height = h }, &i, rows, scale);
+        var markers: damage.Markers = .{ .part = null };
+        raster_effects.draw(gpa, &s, .{ .bytes = many, .width = w, .height = h }, (&i)[0..1], rows, scale, &markers);
+        if (!std.mem.eql(u8, one, many)) return error.TestUnexpectedResult;
+    }
+}
+
+test "ZSL shader effects drawn eight pixels at a time are their twins drawn a pixel at a time" {
+    // Their ints small enough for their loops: the noise's octaves and
+    // the flow's counts take the bits of floats under 2, which are large.
+    const list = [_]*const effect.Shader{ &shaders.rings.effect, &shaders.lens.effect, &shaders.ring.effect, &shaders.wide.effect };
+    try compareShaders(&list, 13, 60);
+    // A lane drawn wrong is found.
+    try testing.expectError(error.TestUnexpectedResult, compareShaders(&.{&Broken.shader}, 13, 8));
+}

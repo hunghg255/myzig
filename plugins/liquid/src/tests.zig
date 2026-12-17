@@ -323,3 +323,81 @@ test "Vulkan draws liquid glass from the shader's SPIR-V as the CPU renderer doe
 test "OpenGL draws liquid glass from the shader's GLSL as the CPU renderer does" {
     try ui.gpu_testing.withGl(false, bareOn);
 }
+
+/// Panes of every preset and state, with their shadows, at a scale, in a
+/// box that clips them round: drawn by the CPU renderer with `shader`,
+/// the liquid shader or a copy of it.
+const Lanes = struct {
+    shader: *const ui.effect.Shader,
+
+    fn view(s: *Lanes, c: *ui.Context) void {
+        _ = c.open(.{ .width = .fill, .height = .fill, .background = .hex(0x0f172a), .padding = .all(10), .gap = 8 }, null);
+        defer c.end();
+        for (0..12) |i| {
+            c.keyed(i);
+            _ = c.leaf(.{ .width = .fill, .height = .{ .px = 16 }, .radius = 8, .background = .hex(colors[i % colors.len]) }, .none, null);
+        }
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = 6, .y = 12 }, .width = .{ .px = 520 }, .height = .{ .px = 190 }, .radius = 30, .clip = true }, null);
+        defer c.end();
+        const all = [_]liquid.Material{ .frost, .clear, .smoke, .tinted(.hex(0x3b82f6)) };
+        const states = [_]liquid.State{ .{}, .{ .glow = 0.6 }, .{ .press = 1, .press_at = .{ 30, 20 } }, .{ .swell = 1.5, .light = .{ 1, 0.2 } } };
+        for (0..8) |k| {
+            const m = all[k % all.len];
+            const x: f32 = @floatFromInt(10 + (k % 4) * 128);
+            const y: f32 = @floatFromInt(8 + (k / 4) * 96);
+            const p = c.open(.{ .absolute = true, .offset = .{ .x = x + @as(f32, @floatFromInt(k)) * 0.37, .y = y }, .width = .{ .px = 113 }, .height = .{ .px = 77 }, .radius = 26 }, null);
+            liquid.apply(c, p, m, states[(k + k / 4) % states.len]);
+            const e = c.alloc().create(ui.Effect) catch unreachable;
+            e.* = c.node(p).style.effect.?.*;
+            e.shader = s.shader;
+            c.node(p).style.effect = e;
+            c.end();
+        }
+    }
+};
+
+fn renderLanes(sh: *const ui.effect.Shader, scale: f32) !Image {
+    var l: Lanes = .{ .shader = sh };
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&l, Lanes.view), .{ .width = 560, .height = 220, .scale = scale });
+    defer t.deinit();
+    t.frame();
+    const px = try t.render(testing.allocator);
+    return .{ .bytes = px.bytes, .width = px.width };
+}
+
+/// The liquid shader drawn a pixel at a time: without its lanes.
+const one_at_a_time: ui.effect.Shader = s: {
+    var s = liquid.shader.effect;
+    s.cpu_lanes = null;
+    break :s s;
+};
+
+/// Its lanes, lane 6's red turned over where it is drawn.
+const broken: ui.effect.Shader = s: {
+    var s = liquid.shader.effect;
+    s.cpu_lanes = Broken.lanes;
+    break :s s;
+};
+
+const Broken = struct {
+    fn lanes(in: *const ui.effect.Lanes) [3]@Vector(ui.effect.lanes, f32) {
+        var c = liquid.shader.effect.cpu_lanes.?(in);
+        if (in.active & (1 << 6) != 0) c[0][6] = 1 - c[0][6];
+        return c;
+    }
+};
+
+test "liquid glass drawn eight pixels at a time is drawn a pixel at a time, to the bit" {
+    for ([_]f32{ 1, 1.5, 2 }) |scale| {
+        const lanes = try renderLanes(&liquid.shader.effect, scale);
+        defer lanes.deinit(testing.allocator);
+        const one = try renderLanes(&one_at_a_time, scale);
+        defer one.deinit(testing.allocator);
+        try testing.expectEqualSlices(u8, one.bytes, lanes.bytes);
+        // A lane drawn wrong shows.
+        const bad = try renderLanes(&broken, scale);
+        defer bad.deinit(testing.allocator);
+        try testing.expect(!std.mem.eql(u8, one.bytes, bad.bytes));
+    }
+}

@@ -50,6 +50,10 @@ pub const Shader = struct {
     name: []const u8,
     /// The CPU twin: the effect's color (premultiplied, opaque) at a pixel.
     cpu: *const fn (in: *const Input) [3]f32,
+    /// The CPU twin at `lanes` pixels of a row at once, each lane `cpu`'s
+    /// color to the bit (0 where the lane is not `Lanes.active`), or null
+    /// to run `cpu` a pixel at a time. ZSL shaders have one.
+    cpu_lanes: ?*const fn (in: *const Lanes) [3]@Vector(lanes, f32) = null,
     hlsl: []const u8 = "",
     glsl: []const u8 = "",
     msl: []const u8 = "",
@@ -101,6 +105,23 @@ pub const Input = struct {
     pub fn sample(in: *const Input, x: f32, y: f32) [3]f32 {
         return in.backdrop.sample(x, y);
     }
+};
+
+/// Pixels `Shader.cpu_lanes` draws at once.
+pub const lanes = 8;
+
+/// What `Shader.cpu_lanes` gets: pixels of a row, as `Input` for each.
+pub const Lanes = struct {
+    /// The pixels' centers across, and the row's down, in the frame's pixels.
+    x: @Vector(lanes, f32),
+    y: f32,
+    /// The lanes to draw, a bit each (bit l: lane l).
+    active: u8,
+    rect: [4]f32,
+    radius: f32,
+    params: *const [4][4]f32,
+    more: *const [4][4]f32 = &no_params,
+    backdrop: *const Backdrop,
 };
 
 /// Rows of an effect's mark: the blur and the shader (its address, in

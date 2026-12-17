@@ -192,6 +192,7 @@ Một effect cũng có thể tô màu vùng của nó bằng shader: một hàm 
 | `hlsl`, `glsl`, `msl` | mã nguồn cho các GPU |
 | `spirv` | GLSL của nó đã biên dịch trước, cho Vulkan |
 | `cpu` | bản song sinh chạy trên CPU, phải vẽ ra đúng các pixel đó |
+| `cpu_lanes` | tùy chọn: bản song sinh cho tám pixel một lúc (`ui.effect.Lanes`), ra đúng từng bit pixel của `cpu`; ZSL tự tạo |
 | `wide` | nó đọc tám tham số `[4]f32`, thay vì bốn |
 
 Bản song sinh nhận một `ui.effect.Input`:

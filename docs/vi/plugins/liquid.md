@@ -118,10 +118,10 @@ Trên renderer CPU, 900×640 ở 2x, 20 tấm kính 130×100:
 
 | | ms một frame |
 |---|---|
-| một nút đang phồng, vẽ một phần | 1.4 |
-| cả 20 tấm, vẽ toàn bộ | khoảng 40 |
+| một nút đang phồng, vẽ một phần | 0.8 |
+| cả 20 tấm, vẽ toàn bộ | khoảng 14 |
 
-Một effect có shader tốn trên CPU hơn một lớp blur đơn thuần: bản tương ứng của nó chạy cho từng pixel. Scene hillclimb `liquid` đo điều này.
+Một effect có shader tốn trên CPU hơn một lớp blur đơn thuần: bản tương ứng của nó chạy cả chương trình, tám pixel một lúc. Scene hillclimb `liquid` đo điều này.
 
 <a id="tests"></a>
 

@@ -20,6 +20,10 @@ const backdrop = @import("backdrop.zig");
 
 const V = lanes.V;
 const n_lanes = lanes.lanes;
+
+comptime {
+    std.debug.assert(n_lanes == effect.lanes);
+}
 const splat = lanes.splat;
 
 /// Per column of pixels: the texels left and right `sample` reads, and
@@ -239,15 +243,25 @@ pub const Plan = struct {
                 const cov = p.coverAt(px, ay, py);
                 var c: [3]V = @splat(splat(0));
                 if (p.shader) |sh| {
-                    var each: [3][n_lanes]f32 = @splat(@splat(0));
-                    const covs: [n_lanes]f32 = cov;
-                    const pxs: [n_lanes]f32 = px;
-                    for (0..n) |l| if (!(covs[l] <= 0)) {
-                        const in: effect.Input = .{ .p = .{ pxs[l], py }, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .more = p.more, .backdrop = &p.b };
-                        const e = sh.cpu(&in);
-                        inline for (0..3) |ch| each[ch][l] = e[ch];
-                    };
-                    inline for (0..3) |ch| c[ch] = each[ch];
+                    if (sh.cpu_lanes) |twin| {
+                        // The lanes drawn a pixel at a time below: in the row, covered.
+                        const in_row: u8 = @bitCast(std.simd.iota(u8, n_lanes) < @as(@Vector(n_lanes, u8), @splat(@intCast(n))));
+                        const keep = in_row & @as(u8, @bitCast(!(cov <= splat(0))));
+                        if (keep != 0) {
+                            const in: effect.Lanes = .{ .x = px, .y = py, .active = keep, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .more = p.more, .backdrop = &p.b };
+                            c = twin(&in);
+                        }
+                    } else {
+                        var each: [3][n_lanes]f32 = @splat(@splat(0));
+                        const covs: [n_lanes]f32 = cov;
+                        const pxs: [n_lanes]f32 = px;
+                        for (0..n) |l| if (!(covs[l] <= 0)) {
+                            const in: effect.Input = .{ .p = .{ pxs[l], py }, .rect = p.q.r, .radius = p.q.radius, .params = p.params, .more = p.more, .backdrop = &p.b };
+                            const e = sh.cpu(&in);
+                            inline for (0..3) |ch| each[ch][l] = e[ch];
+                        };
+                        inline for (0..3) |ch| c[ch] = each[ch];
+                    }
                 } else {
                     const top = mine.along[(backdrop.clampIndex(fv, p.b.h) - first) * stride ..];
                     const bot = mine.along[(backdrop.clampIndex(fv + 1, p.b.h) - first) * stride ..];

@@ -51,6 +51,7 @@ pub fn reel(c: *ui.Context, wheels: []const Wheel, opts: ReelOptions) bool {
         const col = c.open(.{ .width = .{ .px = w.width }, .height = .fill, .clip = true, .control = true }, null);
         const it = c.interact(col, .{ .focusable = true, .keys = true });
         const n = w.values.len;
+        if (it.hovered) c.wants_wheel = true;
         if (it.hovered and c.input.scroll.y != 0) {
             const step: isize = if (c.input.scroll.y > 0) -1 else 1;
             const next = @as(isize, @intCast(w.index.*)) + step;

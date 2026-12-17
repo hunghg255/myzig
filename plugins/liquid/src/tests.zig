@@ -404,4 +404,5 @@ test "liquid glass drawn eight pixels at a time is drawn a pixel at a time, to t
 
 test {
     _ = @import("tests_sweep.zig");
+    _ = @import("tests_components.zig");
 }

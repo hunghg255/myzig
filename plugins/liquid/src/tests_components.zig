@@ -1,0 +1,285 @@
+//! The kit's components through `ui.Tester`: what a click, a drag, typing
+//! or the wheel does to each, and that their motion settles.
+const std = @import("std");
+const testing = std.testing;
+const liquid = @import("liquid");
+const ui = @import("myzig").ui;
+
+const Demo = struct {
+    on: bool = false,
+    value: f32 = 0.2,
+    checked: bool = false,
+    tab: usize = 0,
+    action: liquid.ActionState = .{},
+    slide: liquid.SlideState = .{},
+    group_hit: ?usize = null,
+    select: liquid.PopupState = .{},
+    speed: ?usize = null,
+    menu: liquid.PopupState = .{},
+    picked: ?usize = null,
+    dialog: bool = false,
+    open: ?usize = null,
+    toast: liquid.ToastState = .{},
+    text: ui.TextBuffer = .{},
+    month: usize = 3,
+
+    fn view(s: *Demo, c: *ui.Context) void {
+        _ = c.open(.{ .width = .fill, .height = .fill, .background = .hex(0xececee), .padding = .all(20), .gap = 24, .direction = .row }, "page");
+        defer c.end();
+        _ = c.open(.{ .gap = 24, .width = .{ .px = 420 } }, "left");
+        _ = liquid.switchControl(c, &s.on, .{ .label = "Wi-Fi" });
+        _ = liquid.slider(c, &s.value, .{ .label = "Volume", .width = 400 });
+        _ = liquid.checkbox(c, &s.checked, "Remember", .{});
+        s.tab = liquid.tabs(c, &.{ "Day", "Week", "Month" }, s.tab, .{});
+        _ = liquid.actionButton(c, &s.action, "Deploy", .{});
+        _ = liquid.slideToConfirm(c, &s.slide, "Slide to stop", .{});
+        if (liquid.buttonGroup(c, &.{ .{ .label = "Archive", .icon = ui.lucide.svg("archive") }, .{ .label = "Report", .icon = ui.lucide.svg("flag") } }, .{})) |k| s.group_hit = k;
+        c.end();
+        _ = c.open(.{ .gap = 24, .width = .{ .px = 420 } }, "right");
+        s.speed = liquid.select(c, &s.select, &.{ "Standard", "Express" }, s.speed, "Choose a speed", .{ .key = "speed" });
+        _ = c.open(.{ .direction = .row, .gap = 16 }, "row");
+        if (liquid.menu(c, &s.menu, .{ .label = "Options" }, &.{ .{ .label = "Edit" }, .{ .label = "Share" } }, .{ .key = "options" })) |k| s.picked = k;
+        if (liquid.button(c, "Rename", .{}).clicked) s.dialog = true;
+        if (liquid.button(c, "Notify", .{}).clicked) s.toast.since = c.time;
+        c.end();
+        _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search") });
+        s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{});
+        _ = liquid.reel(c, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{});
+        c.end();
+        if (liquid.dialog(c, &s.dialog, .{})) |_| {
+            ui.text(c, "Rename Board", .{ .size = 18, .weight = .bold });
+            c.end();
+            c.end();
+        }
+        _ = liquid.toast(c, &s.toast, .{ .title = "Message sent", .description = "To the team", .action = "Undo" }, .{});
+    }
+};
+
+fn tester(t: *ui.Tester, s: *Demo) !void {
+    try t.init(testing.allocator, .init(s, Demo.view), .{ .width = 900, .height = 760, .scale = 1 });
+    t.settle(2);
+}
+
+fn at(t: *ui.Tester, label: []const u8) ![2]f32 {
+    const r = t.findText(label) orelse return error.TextNotFound;
+    return .{ r.x + r.w / 2, r.y + r.h / 2 };
+}
+
+fn effects(t: *ui.Tester) usize {
+    var n: usize = 0;
+    for (t.ctx.nodes.items) |nd| if (nd.style.effect != null) {
+        n += 1;
+    };
+    return n;
+}
+
+test "a switch flips on a click, its knob swelling while it travels, and settles" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const p = try at(&t, "Wi-Fi");
+    t.click(p[0], p[1]);
+    try testing.expect(s.on);
+    t.advance(0.12);
+    try testing.expect(t.ctx.animating);
+    t.settle(3);
+    try testing.expect(!t.ctx.animating);
+    t.click(p[0], p[1]);
+    try testing.expect(!s.on);
+}
+
+test "a slider takes the value where it is pressed" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const l = try at(&t, "Volume");
+    // The track starts at the field's left and is 400 points wide.
+    t.drag(40, l[1] + 34, 320, l[1] + 34);
+    try testing.expect(s.value > 0.6 and s.value < 0.8);
+    t.settle(3);
+    var buf: [8]u8 = undefined;
+    try testing.expect(t.hasText(try std.fmt.bufPrint(&buf, "{d}", .{@as(i32, @intFromFloat(@round(s.value * 100)))})));
+}
+
+test "a checkbox and the tabs take a click; the tabs' lens shows only while it travels" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const r = try at(&t, "Remember");
+    t.click(r[0], r[1]);
+    try testing.expect(s.checked);
+    t.settle(3);
+    const resting = effects(&t);
+    const m = try at(&t, "Month");
+    t.click(m[0], m[1]);
+    try testing.expectEqual(@as(usize, 2), s.tab);
+    t.advance(0.1);
+    try testing.expect(effects(&t) == resting + 1);
+    t.settle(3);
+    try testing.expectEqual(resting, effects(&t));
+}
+
+test "an action button runs, says so, and ends; start over by its state" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const d = try at(&t, "Deploy");
+    t.click(d[0], d[1]);
+    try testing.expect(t.hasText("Deploying"));
+    t.advance(1.6);
+    try testing.expect(t.hasText("Deployed"));
+    s.action = .{};
+    t.settle(2);
+    try testing.expect(t.hasText("Deploy"));
+}
+
+test "slide to confirm confirms past nine tenths and springs back short of it" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const w = try at(&t, "Slide to stop");
+    // The track is 288 wide, centred on its words.
+    const x0 = w[0] - 144 + 30;
+    t.drag(x0, w[1], x0 + 120, w[1]);
+    try testing.expect(!s.slide.done);
+    t.settle(3);
+    t.drag(x0, w[1], x0 + 300, w[1]);
+    try testing.expect(s.slide.done);
+}
+
+test "a button group says which of its buttons was clicked" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const r = try at(&t, "Report");
+    t.click(r[0], r[1]);
+    try testing.expectEqual(@as(?usize, 1), s.group_hit);
+}
+
+test "a select grows its list out of the button, takes a pick, and folds back" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    try testing.expect(!t.hasText("Express"));
+    const b = try at(&t, "Choose a speed");
+    t.click(b[0], b[1]);
+    t.settle(2);
+    const e = try at(&t, "Express");
+    t.click(e[0], e[1]);
+    try testing.expectEqual(@as(?usize, 1), s.speed);
+    t.settle(2);
+    try testing.expect(t.hasText("Express"));
+    try testing.expect(!t.hasText("Standard"));
+}
+
+test "a menu shuts on a press outside it" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const o = try at(&t, "Options");
+    t.click(o[0], o[1]);
+    t.settle(2);
+    try testing.expect(t.hasText("Share"));
+    t.click(880, 740);
+    t.settle(2);
+    try testing.expect(!s.menu.open);
+    try testing.expect(!t.hasText("Share"));
+    try testing.expectEqual(@as(?usize, null), s.picked);
+}
+
+test "a dialog comes up over the page and a press on the dimmed page shuts it" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const r = try at(&t, "Rename");
+    t.click(r[0], r[1]);
+    t.settle(2);
+    try testing.expect(t.hasText("Rename Board"));
+    t.click(20, 740);
+    t.settle(2);
+    try testing.expect(!s.dialog);
+    try testing.expect(!t.hasText("Rename Board"));
+}
+
+test "an accordion's pill opens into its card and shuts again" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    try testing.expect(!t.hasText("Five prayers a day."));
+    const p = try at(&t, "Salah");
+    t.click(p[0], p[1]);
+    t.settle(2);
+    try testing.expectEqual(@as(?usize, 0), s.open);
+    try testing.expect(t.hasText("Five prayers a day."));
+    const q = try at(&t, "Salah");
+    t.click(q[0], q[1]);
+    t.settle(2);
+    try testing.expect(!t.hasText("Five prayers a day."));
+}
+
+test "a toast stands four seconds, then goes" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const n = try at(&t, "Notify");
+    t.click(n[0], n[1]);
+    t.advance(0.5);
+    try testing.expect(t.hasText("Message sent"));
+    t.advance(5);
+    try testing.expect(!t.hasText("Message sent"));
+    try testing.expect(s.toast.since == null);
+}
+
+test "a field takes typing, and its clear button empties it" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const f = try at(&t, "Search");
+    t.click(f[0], f[1]);
+    t.typeText("glass");
+    t.frame();
+    try testing.expectEqualStrings("glass", s.text.text());
+    // The clear button sits at the field's right end.
+    const r = t.findText("glass") orelse return error.TextNotFound;
+    t.click(r.x - 40 + 320 - 6 - 17, r.y + r.h / 2);
+    try testing.expectEqual(@as(usize, 0), s.text.len);
+}
+
+test "a reel turns to a row clicked under the band, and a notch of the wheel" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const m = try at(&t, "Apr");
+    t.click(m[0], m[1] + 34);
+    try testing.expectEqual(@as(usize, 4), s.month);
+    t.settle(2);
+    const n = try at(&t, "May");
+    t.moveTo(n[0], n[1]);
+    t.wheel(n[0], n[1], -40);
+    try testing.expectEqual(@as(usize, 5), s.month);
+}
+
+test "under reduced motion the switch's knob is where it goes at once" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    ui.motion.setReducedMotion(&t.ctx, true);
+    const p = try at(&t, "Wi-Fi");
+    t.click(p[0], p[1]);
+    t.frame();
+    try testing.expect(!t.ctx.animating);
+}

@@ -13,7 +13,7 @@ const Demo = struct {
     action: liquid.ActionState = .{},
     slide: liquid.SlideState = .{},
     group_hit: ?usize = null,
-    select: liquid.PopupState = .{},
+    select: liquid.SelectState = .{},
     speed: ?usize = null,
     menu: liquid.PopupState = .{},
     picked: ?usize = null,
@@ -128,13 +128,44 @@ test "an action button runs, says so, and ends; start over by its state" {
     try tester(&t, &s);
     defer t.deinit();
     const d = try at(&t, "Deploy");
+    try testing.expectEqual(@as(f32, 0), s.action.closing);
     t.click(d[0], d[1]);
+    // The droplet melts in at once, and the new label comes in by letters.
+    try testing.expect(!t.hasText("Deploying"));
+    t.advance(0.4);
     try testing.expect(t.hasText("Deploying"));
+    try testing.expectEqual(@as(f32, 1), s.action.closing);
     t.advance(1.6);
     try testing.expect(t.hasText("Deployed"));
+    try testing.expectEqual(@as(f32, 1), s.action.closing);
     s.action = .{};
-    t.settle(2);
+    t.settle(6);
     try testing.expect(t.hasText("Deploy"));
+    try testing.expectEqual(@as(f32, 0), s.action.closing);
+    try testing.expect(!t.ctx.animating);
+}
+
+test "a select's list swells out on a neck that snaps, and joins the button again as it folds" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    try testing.expect(s.select.joined);
+    const b = try at(&t, "Choose a speed");
+    t.click(b[0], b[1]);
+    // Early on the list hangs from the button by its neck.
+    t.advance(0.05);
+    try testing.expect(s.select.joined);
+    try testing.expect(s.select.spring.x > 0 and s.select.spring.x < 0.9);
+    t.settle(2);
+    try testing.expect(!s.select.joined);
+    try testing.expect(s.select.snapped);
+    try testing.expectEqual(@as(f32, 1), s.select.spring.x);
+    t.click(b[0], b[1]);
+    t.settle(6);
+    try testing.expect(s.select.joined);
+    try testing.expectEqual(@as(f32, 0), s.select.out);
+    try testing.expect(!t.ctx.animating);
 }
 
 test "slide to confirm confirms past nine tenths and springs back short of it" {

@@ -25,7 +25,7 @@ const times = [_][]const u8{ "In an hour", "Tonight", "Tomorrow morning" };
 
 pub const More = struct {
     speed: ?usize = null,
-    select: liquid.PopupState = .{},
+    select: liquid.SelectState = .{},
     dropdown: liquid.PopupState = .{},
     menu: liquid.PopupState = .{},
     popover: liquid.PopupState = .{},
@@ -46,7 +46,7 @@ pub const More = struct {
         if (eq(slug, "select")) {
             _ = c.open(.{ .gap = 8 }, "select-demo");
             ui.text(c, "Delivery", .{ .size = 13, .weight = .medium, .color = k.foreground });
-            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day" }, m.speed, "Choose a speed", opts);
+            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day" }, m.speed, "Choose a speed", .{ .tokens = tone.tokens, .dark = tone.dark });
             c.end();
         } else if (eq(slug, "dropdown-menu")) {
             var o = opts;

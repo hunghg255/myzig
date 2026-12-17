@@ -1,0 +1,36 @@
+// One body of two shapes (`melt.zig`): the control's rounded box and a
+// panel's, melted together by a bridge whose softness peaks at a neck
+// and fades towards the control's far edge on a small one. Points, from
+// the effect box's corner.
+uniform body: vec4;
+uniform radius: f32;
+// The panel: its middle and half size; its radius, the bridge's
+// softness, the neck's middle across (from the body's) and width.
+uniform blob: vec4;
+uniform neck: vec4;
+// How much the softness fades towards the far edge, and how far in.
+uniform fade: vec2;
+
+fn soft(p: vec2) f32 {
+    var k = neck.y;
+    if (neck.w > 0) {
+        const n = (p.x - body.x - neck.z) / neck.w;
+        // A peaked falloff: as the softness drops, the bridge thins
+        // into a thread before it breaks.
+        k *= exp(0.2 - sqrt(n * n + 0.04));
+    }
+    if (fade.x > 0) {
+        const s = sign(blob.y - body.y);
+        const back = smoothstep(-body.w, -body.w + 2 * body.w * max(fade.y, 0.01), (p.y - body.y) * s);
+        k *= mix(1, back, fade.x);
+    }
+    return max(k, 0.001);
+}
+
+fn shape(p: vec2) f32 {
+    const s = sdbox(p - body.xy, body.zw, radius);
+    if (neck.y <= 0) {
+        return min(s, sdbox(p - blob.xy, blob.zw, neck.x));
+    }
+    return melt(sdbox(p - blob.xy, blob.zw, neck.x), s, soft(p));
+}

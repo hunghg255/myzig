@@ -20,6 +20,11 @@ const pieces = @import("pieces.zig");
 const menus = @import("menus.zig");
 const panels = @import("panels.zig");
 const reel_mod = @import("reel.zig");
+const action = @import("action.zig");
+const select_mod = @import("select.zig");
+
+/// One body of several shapes: droplets and necks (`melt.zig`).
+pub const melt = @import("melt.zig");
 
 pub const Material = material.Material;
 pub const State = material.State;
@@ -60,9 +65,9 @@ pub const checkbox = controls.checkbox;
 pub const pill = pieces.pill;
 pub const TabsOptions = pieces.TabsOptions;
 pub const tabs = pieces.tabs;
-pub const ActionState = pieces.ActionState;
-pub const ActionOptions = pieces.ActionOptions;
-pub const actionButton = pieces.actionButton;
+pub const ActionState = action.ActionState;
+pub const ActionOptions = action.ActionOptions;
+pub const actionButton = action.actionButton;
 pub const SlideState = pieces.SlideState;
 pub const SlideOptions = pieces.SlideOptions;
 pub const slideToConfirm = pieces.slideToConfirm;
@@ -77,8 +82,11 @@ pub const Panel = menus.Panel;
 pub const popup = menus.popup;
 pub const MenuItem = menus.Item;
 pub const menuItem = menus.item;
-pub const select = menus.select;
 pub const menu = menus.menu;
+
+pub const SelectState = select_mod.SelectState;
+pub const SelectOptions = select_mod.SelectOptions;
+pub const select = select_mod.select;
 
 pub const Tone = panels.Tone;
 pub const AccordionItem = panels.AccordionItem;
@@ -104,5 +112,6 @@ pub const sweep_lean = sweep_mod.lean_shader;
 
 test {
     _ = material;
+    _ = melt;
     _ = sweep_mod;
 }

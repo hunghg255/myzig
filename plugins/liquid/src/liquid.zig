@@ -14,6 +14,7 @@
 const material = @import("material.zig");
 const button_mod = @import("button.zig");
 const widgets = @import("widgets.zig");
+const sweep_mod = @import("sweep.zig");
 
 pub const Material = material.Material;
 pub const State = material.State;
@@ -42,6 +43,15 @@ pub const GroupOptions = widgets.GroupOptions;
 pub const group = widgets.group;
 pub const slide_spring = widgets.slide_spring;
 
+pub const Sweep = sweep_mod.Sweep;
+pub const SweepOptions = sweep_mod.Options;
+pub const SweepTune = sweep_mod.Tune;
+pub const SweepPalette = sweep_mod.Palette;
+pub const SweepSide = sweep_mod.Side;
+pub const sweep_band = sweep_mod.band_shader;
+pub const sweep_lean = sweep_mod.lean_shader;
+
 test {
     _ = material;
+    _ = sweep_mod;
 }

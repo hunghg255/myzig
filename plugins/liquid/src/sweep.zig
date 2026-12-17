@@ -1,0 +1,228 @@
+//! A page that turns behind a band of colour, as the liquid-glass kit's
+//! theme switch turns its page (`sweepPage` in its glass-sweep.ts, MIT,
+//! Bilal Abdullah Gürşen, after glimm's "Toggle the theme" demo): the page
+//! leans in towards what was pressed for 620 ms, darkening a little away
+//! from it; then a wide band of colour comes down the window with the new
+//! page behind it, the old one running into it under the band, while the
+//! lean lets go and a ripple runs out of the point, blurring the old page
+//! as it passes.
+//!
+//!     const Look = enum { light, dark };
+//!     sweep: liquid.Sweep(Look) = .{ .look = .light },
+//!
+//!     // the theme button:
+//!     if (clicked) s.sweep.turn(c, .dark, center_of_button, .{ .old_bg = white, .new_bg = black });
+//!     // the view:
+//!     s.sweep.draw(c, s, page);   // fn page(s: *State, c: *ui.Context, look: Look) void
+//!
+//! myzig draws the whole window, so where the kit pictures the old page
+//! and cuts the picture, this draws both pages, live: the old one under,
+//! leaned by an effect (`sweep_lean.zsl`), the new one over it, clipped to
+//! what the band has passed, and the band over both (`sweep_band.zsl`).
+const std = @import("std");
+const ui = @import("myzig").ui;
+const time = @import("sweep_time.zig");
+
+pub const Tune = time.Tune;
+pub const Palette = time.Palette;
+pub const Side = time.Side;
+pub const Frame = time.Frame;
+
+pub const band_shader = ui.shader.compile("liquid.sweep", @embedFile("sweep_band.zsl"));
+pub const lean_shader = ui.shader.compile("liquid.lean", @embedFile("sweep_lean.zsl"));
+
+/// What `turn` takes besides the new look.
+pub const Options = struct {
+    tune: Tune = .{},
+    /// The two pages' backgrounds: under the band each page fades
+    /// towards the other's.
+    old_bg: ui.Color = .white,
+    new_bg: ui.Color = .black,
+};
+
+/// A page drawn in looks of type `Look` (a theme), which turns from one to
+/// another behind a band.
+pub fn Sweep(comptime Look: type) type {
+    return struct {
+        const Self = @This();
+
+        /// The look the page has, or turns to.
+        look: Look,
+        /// The look it turns from, while it turns.
+        was: ?Look = null,
+        /// When the turn began, on the context's clock.
+        began: f64 = 0,
+        /// The point the page leans in towards, in the window's points.
+        point: ui.Point = .{},
+        opts: Options = .{},
+
+        /// Turns the page to `to`, leaning in towards `point` (the middle of
+        /// what was pressed, in the window's points). Under reduced motion,
+        /// or with the turn on the screen already, the look changes at once.
+        pub fn turn(s: *Self, c: *ui.Context, to: Look, point: ui.Point, opts: Options) void {
+            c.changed = true;
+            if (s.was != null or ui.motion.reduced(c)) {
+                s.look = to;
+                return;
+            }
+            s.was = s.look;
+            s.look = to;
+            s.began = c.time;
+            s.point = point;
+            s.opts = opts;
+        }
+
+        /// Whether a turn is on the screen.
+        pub fn turning(s: *const Self) bool {
+            return s.was != null;
+        }
+
+        /// Where the turn is now, if one is on the screen.
+        pub fn frame(s: *const Self, c: *const ui.Context) ?Frame {
+            if (s.was == null) return null;
+            const f = time.at(s.opts.tune, @floatCast(c.time - s.began));
+            return if (f.phase == .done) null else f;
+        }
+
+        /// Draws the page: `page(ctx, c, look)` draws it in a look. While
+        /// it turns, the old look and the new one, and the band.
+        pub fn draw(s: *Self, c: *ui.Context, ctx: anytype, comptime page: fn (@TypeOf(ctx), *ui.Context, Look) void) void {
+            const f_ = s.frame(c);
+            if (f_ == null) s.was = null;
+            const root = c.open(.{ .width = .fill, .height = .fill }, "liquid.sweep");
+            _ = root;
+            defer c.end();
+            const f = f_ orelse {
+                whole(c, ctx, page, s.look, null);
+                return;
+            };
+            c.animationFrame();
+            const k = s.opts.tune;
+            const w = c.size.w;
+            const h = c.size.h;
+            const sideways = k.from == .left or k.from == .right;
+            const along = if (sideways) w else h;
+            const old = s.was.?;
+            if (f.phase == .lean) {
+                // Only the old page, leaning in.
+                whole(c, ctx, page, old, null);
+                s.lean(c, f);
+            } else {
+                const showing_old = f.progress < time.gone(k, along);
+                if (showing_old) {
+                    c.keyed("old");
+                    _ = c.open(.{ .absolute = true, .width = .{ .px = w }, .height = .{ .px = h } }, null);
+                    page(ctx, c, old);
+                    c.end();
+                    s.lean(c, f);
+                    // The old page takes no press: what is under the band
+                    // and behind it is the new one's.
+                    const block = c.leaf(.{ .absolute = true, .width = .{ .px = w }, .height = .{ .px = h } }, .none, "liquid.sweep.block");
+                    _ = c.interact(block, .{});
+                }
+                // The new page, cut on a line half the curve behind the crest.
+                const tr = time.travel(k);
+                const at = tr[0] + f.progress * (tr[1] - tr[0]);
+                const cut = std.math.clamp((at - 0.5 * k.curve) * along, 0, along);
+                whole(c, ctx, page, s.look, if (showing_old) .{ .from = k.from, .cut = cut } else null);
+            }
+            s.band(c, f, along);
+        }
+
+        const Cut = struct { from: Side, cut: f32 };
+
+        /// The page in `look`, at the window's size, keyed alike whether a
+        /// turn cuts it or not (its widgets keep their state); cut to what
+        /// the band has passed when `cut` is given.
+        fn whole(c: *ui.Context, ctx: anytype, comptime page: anytype, look: Look, cut: ?Cut) void {
+            var outer: ui.Style = .{ .absolute = true, .width = .fill, .height = .fill };
+            var inner: ui.Style = .{ .absolute = true, .width = .fill, .height = .fill };
+            if (cut) |k| {
+                const w = c.size.w;
+                const h = c.size.h;
+                outer.clip = true;
+                inner.width = .{ .px = w };
+                inner.height = .{ .px = h };
+                switch (k.from) {
+                    .top => outer.height = .{ .px = k.cut },
+                    .left => outer.width = .{ .px = k.cut },
+                    .bottom => {
+                        outer.offset = .{ .y = h - k.cut };
+                        outer.height = .{ .px = k.cut };
+                        inner.offset = .{ .y = k.cut - h };
+                    },
+                    .right => {
+                        outer.offset = .{ .x = w - k.cut };
+                        outer.width = .{ .px = k.cut };
+                        inner.offset = .{ .x = k.cut - w };
+                    },
+                }
+            }
+            _ = c.open(outer, "page");
+            _ = c.open(inner, "inner");
+            page(ctx, c, look);
+            c.end();
+            c.end();
+        }
+
+        /// The lean of the old page, over the field around the point.
+        fn lean(s: *Self, c: *ui.Context, f: Frame) void {
+            if (f.gather <= 0 and f.haze <= 0 and f.ring <= 0) return;
+            const span = @max(120, @min(c.size.w, c.size.h));
+            const reach = span * 1.15;
+            const x0 = @max(0, @floor(s.point.x - reach));
+            const y0 = @max(0, @floor(s.point.y - reach));
+            const x1 = @min(c.size.w, @ceil(s.point.x + reach));
+            const y1 = @min(c.size.h, @ceil(s.point.y + reach));
+            if (x1 - x0 < 8 or y1 - y0 < 8) return;
+            const fx = ui.shaderEffect(c, &lean_shader, .{
+                .o = [2]f32{ s.point.x - x0, s.point.y - y0 },
+                .span = span,
+                .reach = reach,
+                .scale = std.math.clamp(span / 600, 0.25, 1),
+                .gather = f.gather,
+                .haze = f.haze,
+                .front = f.along * reach,
+                .width = 0.5 * reach / @sqrt(28.0),
+                .ring = f.ring,
+            }, null, .{});
+            _ = c.leaf(.{ .absolute = true, .offset = .{ .x = x0, .y = y0 }, .width = .{ .px = x1 - x0 }, .height = .{ .px = y1 - y0 }, .effect = fx }, .none, "liquid.lean");
+        }
+
+        /// The band over the window.
+        fn band(s: *Self, c: *ui.Context, f: Frame, along: f32) void {
+            const k = s.opts.tune;
+            const tr = time.travel(k);
+            const sideways = k.from == .left or k.from == .right;
+            const across = if (sideways) s.point.y / c.size.h else s.point.x / c.size.w;
+            const ob = s.opts.old_bg;
+            const nb = s.opts.new_bg;
+            const fx = ui.shaderEffect(c, &band_shader, .{
+                .progress = f.progress,
+                .alpha = std.math.clamp(f.strength * k.alpha, 0, 1.5),
+                .clock = @as(f32, @floatCast(c.time - s.began)),
+                .hue = k.hue,
+                .center = std.math.clamp(across, 0, 1),
+                .curve = k.curve,
+                .tight = k.tight,
+                .travel = tr,
+                .brightness = k.brightness,
+                .swell = k.swell,
+                .dusk = f.dusk,
+                .origin = [2]f32{ s.point.x, s.point.y },
+                .side = @as(f32, @floatFromInt(@backingInt(k.from))),
+                .pal_a = k.palette.a,
+                .pal_b = k.palette.b,
+                .pal_d = k.palette.d,
+                .zone = if (f.phase == .run) time.zone(k, along) else 0,
+                .old_bg = [3]f32{ ob.r, ob.g, ob.b },
+                .new_bg = [3]f32{ nb.r, nb.g, nb.b },
+            }, null, .{});
+            _ = c.leaf(.{ .absolute = true, .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h }, .effect = fx }, .none, "liquid.band");
+        }
+    };
+}
+
+test {
+    _ = time;
+}

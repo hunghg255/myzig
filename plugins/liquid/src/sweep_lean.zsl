@@ -1,0 +1,86 @@
+// The page leaning in towards a point: every point reads the page further
+// out, so what is around the point is drawn in towards it, softening in a
+// ring around it; and a ripple, a crest that pushes the page on and a
+// trough that pulls it back, blurred just behind the crest, with a hairline
+// of colour either side of it. Only where it moves the page by a fifth of
+// a point or more does it differ from the page.
+//
+// Ported from the liquid-glass kit (MIT, Bilal Abdullah Gürşen), its gather
+// (glass-gather.ts, FRAGMENT), which is glimm's (glimm.dev, MIT, Noman
+// Ijaz), with its numbers (GATHER). The kit blurs from a picture's mip
+// levels; this reads the page itself, sixteen times on a golden-angle
+// spiral.
+// The point, in the box's points.
+uniform o: vec2;
+// The length the lean is measured by, and where the field ends.
+uniform span: f32;
+uniform reach: f32;
+// How hard the page moves, by the span (0.25 to 1).
+uniform scale: f32;
+uniform gather: f32;
+uniform haze: f32;
+// The crest, in points from the point; its half-width; its strength.
+uniform front: f32;
+uniform width: f32;
+uniform ring: f32;
+
+// GATHER's pull, falloff, haze, crest, trough, wake and split.
+const pull = 0.16;
+const falloff = 0.45;
+const haze_px = 16.0;
+const crest_px = 22.0;
+const trough_px = 8.0;
+const wake_px = 14.0;
+const split_px = 2.0;
+
+fn soft(p: vec2, r: f32) vec3 {
+    if (r < 0.4) {
+        return backdrop(p).rgb;
+    }
+    var acc = backdrop(p).rgb;
+    for (0..15) |i| {
+        const fi = f32(i) + 1;
+        const a = fi * 2.39996;
+        acc += backdrop(p + vec2(cos(a), sin(a)) * (sqrt(fi / 16) * r)).rgb;
+    }
+    return acc / 16;
+}
+
+pub fn fragment(pos: vec2) vec4 {
+    const d = pos - o;
+    const dist = length(d);
+    var dir = vec2(0);
+    if (dist > 0.001) {
+        dir = d / dist;
+    }
+    const within = 1 - smoothstep(0.6 * reach, reach, dist);
+    if (within <= 0) {
+        return vec4(0);
+    }
+    const near = exp(-dist / (falloff * span));
+    var move = d * (gather * pull * near);
+    var blur = haze * haze_px * scale * near * near * smoothstep(48, 48 + 0.22 * span, dist);
+
+    const u = (dist - front) / width;
+    const crest = exp(-u * u);
+    const tu = (u + 2.6) / 1.4;
+    const trough = exp(-tu * tu);
+    move -= dir * ((crest * crest_px - trough * trough_px) * ring * scale);
+    const wu = (u * 0.5 + 0.2) / 0.9;
+    blur += wake_px * scale * ring * exp(-wu * wu);
+
+    move *= within;
+    blur *= within;
+    const shown = smoothstep(0.2, 1.2, length(move) + blur);
+    if (shown <= 0) {
+        return vec4(0);
+    }
+    const sp = pos + move;
+    var col = soft(sp, blur);
+    const split = crest * ring * split_px * scale * within;
+    if (split > 0.3) {
+        col.r = backdrop(sp + dir * split).r;
+        col.b = backdrop(sp - dir * split).b;
+    }
+    return vec4(col * shown, shown);
+}

@@ -89,6 +89,9 @@ pub const popup = menus.popup;
 pub const MenuItem = menus.Item;
 pub const menuItem = menus.item;
 pub const menu = menus.menu;
+/// The springs and numbers of a popup that opens over its trigger.
+pub const MorphSprings = @import("morph.zig").Springs;
+pub const morph_tune = @import("morph.zig").tune;
 
 pub const SelectState = select_mod.SelectState;
 pub const SelectOptions = select_mod.SelectOptions;
@@ -137,4 +140,5 @@ test {
     _ = search_mod;
     _ = sweep_mod;
     _ = gather_mod;
+    _ = @import("morph.zig");
 }

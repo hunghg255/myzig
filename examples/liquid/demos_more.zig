@@ -64,7 +64,8 @@ pub const More = struct {
             c.end();
         } else if (eq(slug, "dropdown-menu")) {
             var o = opts;
-            o.center = true;
+            o.over = true;
+            o.width = 200;
             o.key = "options";
             _ = liquid.menu(c, &m.dropdown, .{ .label = "Options", .chevron = true, .height = 48 }, &.{
                 .{ .label = "Edit", .icon = ui.lucide.svg("pencil") },
@@ -85,7 +86,7 @@ pub const More = struct {
         } else if (eq(slug, "popover")) {
             var o = opts;
             o.width = 300;
-            o.center = true;
+            o.over = true;
             o.key = "remind";
             const label = if (m.reminder) |r| times[r] else "Remind me";
             if (liquid.popup(c, &m.popover, .{ .label = label, .icon = ui.lucide.svg("alarm-clock"), .height = 44 }, o)) |p| {

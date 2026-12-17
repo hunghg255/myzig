@@ -126,6 +126,11 @@ Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô
   nó tách ra lại trên lò xo chậm của kit, ω 5, ζ 0.72.
 - Mỗi label mới hiện ra từng chữ, mỗi chữ 0.25 giây, cách nhau 0.01 giây.
 - `ActionOptions.color` là màu kính, mặc định `#0a6cff`.
+- `ActionOptions.sweep` lật trang khi hành động thành công, như `sweep` của kit.
+  Lúc đó nút được vẽ đè lên trang, nên phần nghiêng và dải màu chạy bên dưới nó.
+- Khi thành công, nó đặt `ActionState.turn`. Nơi gọi xoá cờ này và lật một
+  `Sweep` với `liquid.action_sweep`, từ `liquid.sweepFrom(c, rect, .top)`.
+  `ActionState.rect` là vị trí gần nhất của nút.
 - `icon` của một `GroupItem` là tài liệu SVG, như `ui.lucide.svg("archive")`.
 - `liquid.pill(dark)` là loại kính chúng dùng: trắng trên trang sáng, khói trên trang tối.
 
@@ -153,11 +158,25 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
 
 - Một `Trigger` có `label`, `icon`, `chevron`, `round`, `width`, `height` và `weight`.
 - `PopupOptions` đặt vị trí panel: `width`, `above`, `center`, `gap`.
-- Bấm ra ngoài panel thì nó đóng.
+- Bấm ra ngoài panel, hoặc nhấn Escape, thì nó đóng.
+- `PopupOptions.over` mở panel đè lên nút, căn giữa trên nút, như dropdown menu
+  với `over="center"` và popover của kit (MORPH):
+  - Cú bấm ném nút xuống. Label của nó biến mất ngay.
+  - 0.1 giây sau, card lớn ra từ khung của nút. Cạnh phải đi xa hơn chạy trên
+    ω 30, ζ 1; cạnh kia trên ω 16, ζ 0.58.
+  - Nó được nhấc cao hơn chỗ của nó 60 điểm, rồi hạ xuống trên ω 9.
+  - Trên đường đi nó là viên thuốc, và lấy góc bo của mình khi ổn định (ω 12).
+    Nội dung hiện ra cùng nó, lớn theo mức kính đã mở.
+  - Khi đóng, nội dung biến mất trong 0.12 giây và card trượt về nút trên ω 14, ζ 1.
 - Nó mở trên lò xo ω 15, ζ 0.72, và đóng trên ω 20, ζ 1.
-- Select mở trên ω 11, ζ 1 và đóng trên ω 26, ζ 0.7. Cổ của nó đứt khi đi được
-  một phần mười đường, kèm một cú giật lại.
+- Select mở trên ω 11, ζ 1. Cổ của nó đứt khi đi được một phần mười đường,
+  kèm một cú giật lại.
 - Các lựa chọn của nó hiện lên lần lượt, cách nhau 0.06 giây.
+- Nó đóng bằng cách phát ngược lúc mở, nhanh gấp 26/11, như của kit. Phần cuối
+  đã ổn định của lúc mở được bỏ qua.
+- Khi mở, nó tô sáng lựa chọn đang chọn, hoặc lựa chọn đầu. Một lần chọn làm
+  danh sách sáng lên ở chỗ bấm.
+- `SelectOptions.disabled` liệt kê các lựa chọn hiện ở 40% và không chọn được.
 - `SelectOptions` có `tokens`, `dark`, `width` (256), `height` (48) và `gap` (12).
 
 <a id="panels-and-fields"></a>
@@ -168,14 +187,22 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
 |---|---|
 | `dialog(c, *bool, opts)` | một tấm kính trên cửa sổ bị làm tối; điền nó, rồi gọi `c.end()` hai lần |
 | `accordion(c, items, open, tone)` | các viên thuốc mở thành card; trả về mục đang mở |
-| `toast(c, *ToastState, news, tone)` | đứng ở chân cửa sổ 4 giây |
+| `toast(c, *ToastState, news, opts)` | đứng ở góc trên bên phải cửa sổ 5 giây |
 | `field(c, *ui.TextBuffer, opts)` | một ô nhập bằng kính mờ; nút xóa là một giọt kính của nó |
 | `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | kết quả được chọn; các lớp của nó tách ra thành giọt |
 | `reel(c, wheels, opts)` | các bánh xe giá trị quay như một cái trống |
 
 - `liquid.Tone` gộp `tokens` và `dark`.
 - Bấm vào cửa sổ bị làm tối thì dialog đóng. Nó nổi lên trên lò xo ω 14, ζ 0.55.
-- Đặt `ToastState.since` bằng `c.time` để hiện toast.
+- Đặt `ToastState.since` bằng `c.time` để hiện toast. Nút hành động của nó đóng nó.
+- Trang đón nó như của kit (`gatherPage`):
+  - 48 ms sau khi nó được hiện, trang nghiêng về chỗ của nó trong 0.36 giây.
+  - Được nửa đường, toast nổi lên từ 0.8 kích thước (stiffness 256, damping 19.2).
+  - Trang buông ra trong 0.22 giây, và một gợn sóng lan ra từ chỗ đó trong 1.1 giây.
+- `ToastOptions` có `look`, `gather` (true) và `stays` (5 giây).
+  `gather = false`, hoặc khi giảm chuyển động, thì trang đứng yên.
+- `liquid.Gather` là riêng phần nghiêng và gợn sóng: `start(c, point, tune)`,
+  rồi `draw(c, keep)` mỗi frame. `GatherTune` giữ các con số của kit.
 - Nút xóa của ô nhập tách ra khỏi đầu ô khi có chữ.
   `clearable = false` thì không có nút này.
 - Đặt `FieldOptions.invalid_at` bằng `c.time` khi giá trị sai. Ô nhập lắc
@@ -310,6 +337,17 @@ Lật trang, trang của ví dụ ở 1280×800, mọi frame của một lần l
 - Phần nghiêng chỉ vẽ trong vòng mà nó làm dịch. Bản tương ứng trên CPU được viết tay. Nó đọc trường của mình từ một bảng theo khoảng cách. Chỗ blur rộng, nó đọc hai lần từ các bản thô hơn của backdrop (`cpu_levels`), thay vì mười sáu lần trên một đường xoắn ốc.
 - lavapipe chạy Vulkan trên CPU, nên số của nó không phải của một GPU.
 - Scene hillclimb `turn` đo điều này.
+
+Trang nghiêng vào đón toast và khi nút hành động lật trang, một trang test
+1280×800, 1x, mỗi frame được renderer CPU vẽ lại toàn bộ, ms một frame:
+
+| | tệ nhất |
+|---|---|
+| toast hiện vào, gợn sóng lan ra | 4.5 đến 5.6 |
+| nút hành động lật trang từ cạnh trên | 9.4 đến 12.4 |
+
+- Các frame tệ nhất của lần lật là lúc trang nghiêng vào: khi đó vòng của nó
+  phủ gần hết cửa sổ. Khi dải màu chạy, một frame mất chưa tới 2 ms.
 
 <a id="tests"></a>
 

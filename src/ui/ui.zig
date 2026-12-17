@@ -339,6 +339,8 @@ pub const TextArea = @import("textarea.zig").TextArea;
 pub const textArea = @import("textarea_view.zig").textArea;
 pub const TextAreaOptions = @import("textarea_view.zig").Options;
 pub const TextAreaResult = @import("textarea_view.zig").Result;
+/// What a text area adds to its lines as each is built (`TextAreaOptions.decor`).
+pub const TextAreaDecor = @import("textarea_view.zig").Decor;
 pub const TextDoc = @import("textdoc.zig").TextDoc;
 pub const TextSel = @import("textdoc.zig").Sel;
 pub const Rope = @import("rope.zig").Rope;

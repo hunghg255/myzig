@@ -467,3 +467,61 @@ test "an empty composition with nothing composed keeps the selection, and adds n
     s.ta.undo();
     try expectText(&s, "alpha beta");
 }
+
+const Tagged = struct {
+    ta: ta_mod.TextArea,
+    starts: [4]usize = @splat(0),
+    seen: usize = 0,
+
+    /// The leading `/word` of each line, in the accent.
+    fn spans(ctx: *anyopaque, c: *ui.Context, line: usize, str: []const u8) []const ui.Span {
+        _ = .{ ctx, line };
+        if (str.len == 0 or str[0] != '/') return &.{};
+        const end = std.mem.indexOfScalar(u8, str, ' ') orelse str.len;
+        const out = c.alloc().alloc(ui.Span, 1) catch return &.{};
+        out[0] = .{ .start = 0, .end = @intCast(end), .color = c.theme.accent, .weight = .medium };
+        return out;
+    }
+
+    fn marks(ctx: *anyopaque, c: *ui.Context, line: usize, start: usize, str: []const u8) []const ui.TextMark {
+        const s: *Tagged = @ptrCast(@alignCast(ctx));
+        if (line < s.starts.len) s.starts[line] = start;
+        s.seen += 1;
+        if (str.len == 0 or str[0] != '/') return &.{};
+        const out = c.alloc().alloc(ui.TextMark, 1) catch return &.{};
+        out[0] = .{ .start = 0, .end = 5, .color = c.theme.accent.alpha(0.15) };
+        return out;
+    }
+
+    fn view(s: *Tagged, c: *ui.Context) void {
+        ui.column(c, .{ .padding = .all(10), .width = .fill, .height = .fill });
+        defer ui.end(c);
+        _ = ui.textArea(c, &s.ta, .{ .lines = .{ 1, 6 }, .bare = true, .decor = .{ .ctx = s, .spans = spans, .marks = marks } });
+    }
+};
+
+test "a text area colors runs of its lines the app picks" {
+    var s: Tagged = .{ .ta = .init(testing.allocator, "/plan the week\nno command") };
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&s, Tagged.view), .{ .width = 480, .height = 200 });
+    defer t.deinit();
+    defer s.ta.deinit();
+    t.frame();
+    var first: ?[]const ui.Span = null;
+    var second: ?[]const ui.Span = null;
+    for (t.ctx.nodes.items) |n| switch (n.content) {
+        .text => |tx| {
+            if (std.mem.eql(u8, tx.str, "/plan the week")) first = tx.spans;
+            if (std.mem.eql(u8, tx.str, "no command")) second = tx.spans;
+        },
+        else => {},
+    };
+    try testing.expectEqual(@as(usize, 1), first.?.len);
+    try testing.expectEqual(@as(u32, 5), first.?[0].end);
+    try testing.expectEqual(@as(usize, 0), second.?.len);
+    // A mark's start is the line's byte in the whole text.
+    try testing.expect(s.seen >= 2);
+    try testing.expectEqual(@as(usize, 15), s.starts[1]);
+    const pixels = try t.render(testing.allocator);
+    defer pixels.deinit(testing.allocator);
+}

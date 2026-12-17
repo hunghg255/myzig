@@ -2,9 +2,9 @@ const std = @import("std");
 /// Builds apps for browsers: `@import("myzig").web.addSite(b, ...)` in an app's build.zig.
 pub const web = @import("src/web/build.zig");
 
-const examples = [_][]const u8{ "hello", "counter", "gallery", "markdown-chat", "code-editor", "pages", "notes", "todo", "clipboard", "documents", "drag-drop", "chart-streaming", "confetti", "piano", "native", "text-buffer", "text-input", "timeline", "blackhole", "chat-glow", "wind", "effort-slider", "mayoi", "embed-webview", "loading", "gestures", "retained" };
+const examples = [_][]const u8{ "hello", "counter", "gallery", "markdown-chat", "code-editor", "pages", "notes", "todo", "clipboard", "documents", "drag-drop", "chart-streaming", "confetti", "piano", "native", "text-buffer", "text-input", "timeline", "blackhole", "chat-glow", "wind", "effort-slider", "mayoi", "embed-webview", "loading", "gestures", "retained", "liquid" };
 /// Examples whose views have Tester tests of their own.
-const tested_examples = [_][]const u8{ "blackhole", "chat-glow", "wind", "effort-slider", "mayoi", "loading" };
+const tested_examples = [_][]const u8{ "blackhole", "chat-glow", "wind", "effort-slider", "mayoi", "loading", "liquid" };
 const frameworks = [_][]const u8{ "AppKit", "WebKit", "Metal", "QuartzCore", "CoreText", "CoreGraphics", "CoreFoundation", "Foundation", "ImageIO", "UniformTypeIdentifiers" };
 
 pub fn build(b: *std.Build) void {

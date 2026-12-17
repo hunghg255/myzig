@@ -60,7 +60,27 @@ pub const SelectState = struct {
     /// Seconds the options have been rising, and how much of the list shows.
     reveal: f32 = 0,
     out: f32 = 0,
+    /// The option highlighted: as the list opens the chosen one, or the
+    /// first that can be picked (Base UI's, under the kit); then the one
+    /// the pointer is over.
+    highlight: ?usize = null,
+    /// The opening, frame by frame: closing plays it backwards (the kit's
+    /// `rec`, `rewind`), from where it last moved, at 26/11 of its pace.
+    rec: [rec_cap]Frame = undefined,
+    rec_len: usize = 0,
+    rec_t: f32 = 0,
+    rewind: ?f32 = null,
+    /// An option held down (last frame), and where, as a share of the list:
+    /// the glass lights there, and the light goes in with it.
+    pick_down: bool = false,
+    pick_at: [2]f32 = .{ 0.5, 0.5 },
 };
+
+/// One frame of an opening, as the kit records it.
+pub const Frame = struct { t: f32, open: f32, bridge: f32, rc: f32, reveal: f32, snapped: bool };
+/// Frames kept of an opening: four seconds at 60 a second, more than one
+/// takes to come to rest.
+const rec_cap = 240;
 
 pub const SelectOptions = struct {
     tokens: Tokens = .light,
@@ -69,6 +89,8 @@ pub const SelectOptions = struct {
     height: f32 = 48,
     /// Between the button and the list.
     gap: f32 = 12,
+    /// Options shown but not to be picked (dimmed).
+    disabled: []const usize = &.{},
     key: []const u8 = "liquid.select",
 };
 
@@ -82,28 +104,43 @@ pub fn select(c: *ui.Context, s: *SelectState, options: []const []const u8, chos
     if (it.clicked) {
         s.open = !s.open;
         c.changed = true;
+        if (s.open) s.highlight = if (chosen) |k| k else first(options.len, opts.disabled);
     }
     if (ui.motion.reduced(c)) {
         // Less motion: the list is where it goes at once.
         const goal: f32 = if (s.open) 1 else 0;
         s.* = .{ .open = s.open, .spring = .{ .x = goal }, .bridge = .{ .x = 1 - goal }, .reveal = if (s.open) 99 else 0, .out = goal, .pushed = s.open, .snapped = s.open, .joined = !s.open, .was_joined = !s.open };
-    } else if (step(s, @min(c.dt, 0.05))) c.animationFrame();
+    } else if (step(s, @min(c.dt, 0.05), options.len)) c.animationFrame();
     const gx = ui.motion.animateTo(c, it.id, "liquid.gx", if (it.hovered and !s.open) 1 else 0, melt_spring(17, 0.42));
     const gy = ui.motion.animateTo(c, it.id, "liquid.gy", if (it.hovered and !s.open) 1 else 0, melt_spring(12, 0.34));
     const lit = melt.pressLight(c, it.id, it.pressed, h);
     const shown = s.spring.x > 0.004 or s.open;
-    const tint: ui.Color = if (opts.dark) .{ .a = 0.6 } else .{ .r = 1, .g = 1, .b = 1, .a = 0.6 };
-    const look: melt.Look = .{ .tint = tint, .blur = 10.25, .bend = 6, .band = 8, .sheen = if (opts.dark) 0.05 else 0.1, .flash = lit[0], .reach = lit[1] };
+    // The kit's card (CARD in glass-popup.tsx): a 60% tint that its
+    // frost (frostMix 0.89) carries most of the way to the tint's colour,
+    // bent only at a thin rim.
+    const tint: ui.Color = if (opts.dark) .{ .a = 0.82 } else .{ .r = 1, .g = 1, .b = 1, .a = 0.84 };
+    var look: melt.Look = .{ .tint = tint, .blur = 10.25, .bend = 4, .band = 4, .sheen = if (opts.dark) 0.05 else 0.1, .flash = lit[0], .reach = lit[1] };
+    // A choice lights the list where it is pressed (the kit's GLOW, from
+    // an option's height), and the light goes back in with the glass.
+    const picked = melt.pressLight(c, it.id +% 1, s.pick_down, 40);
     var g: ?Geometry = null;
     if (it.rect) |a| {
         g = geometry(s, a, opts, options.len, gx, gy);
+        if (picked[0] > lit[0]) {
+            const bb = g.?.blob.box;
+            look.flash = picked[0];
+            look.reach = picked[1];
+            look.flash_at = .{ bb.x + (2 * s.pick_at[0] - 1) * bb.hx, bb.y + (2 * s.pick_at[1] - 1) * bb.hy };
+        }
         // The part over the button, under its label: from its own box.
         const in_box = [4]f32{ -1e4, -1e4, 1e4, a.h };
         if (shown) {
-            melt.neck(c, moved(g.?.body, -a.x - 20, -a.y), movedBlob(g.?.blob, -a.x - 20, -a.y), look, in_box);
+            var inner = look;
+            if (look.flash_at) |f| inner.flash_at = .{ f[0] - a.x - 20, f[1] - a.y };
+            melt.neck(c, moved(g.?.body, -a.x - 20, -a.y), movedBlob(g.?.blob, -a.x - 20, -a.y), inner, in_box);
         } else melt.drops(c, moved(g.?.body, -a.x - 20, -a.y), &.{}, look);
     } else c.animationFrame();
-    ui.text(c, if (chosen) |k| options[k] else placeholder, .{ .size = 15, .weight = .medium, .color = if (chosen == null) t.muted else t.text });
+    ui.text(c, if (chosen) |k| options[k] else placeholder, .{ .size = 15, .weight = .medium, .color = t.text });
     _ = c.leaf(.{ .grow = 1 }, .none, "gap");
     _ = ui.svg(c, ui.lucide.svg("chevron-down"), .{ .width = 16, .height = 16, .crisp = true, .color = t.text.alpha(0.6) });
     c.end();
@@ -127,18 +164,28 @@ pub fn select(c: *ui.Context, s: *SelectState, options: []const []const u8, chos
     const p = gm.panel;
     const list = c.open(.{ .absolute = true, .offset = .{ .x = p.x, .y = p.y }, .width = .{ .px = p.w }, .padding = .all(6), .opacity = s.out }, "liquid.select.list");
     const pit = c.interact(list, .{});
+    s.pick_down = false;
     for (options, 0..) |l, k| {
         c.keyed(k);
         const place: f32 = @floatFromInt(@min(k, 7));
         const in = std.math.clamp((s.reveal - place * gooey.items_gap) / gooey.items_fade, 0, 1);
         const row = c.open(.{ .direction = .row, .width = .fill, .height = .{ .px = 40 }, .padding = .xy(14, 0), .radius = 16, .align_items = .center, .opacity = in, .offset = .{ .y = (1 - in) * 6 }, .control = true }, null);
-        const rit = c.interact(row, .{ .focusable = true, .keys = true });
-        if (rit.hovered) {
+        const off = isOff(k, opts.disabled);
+        if (off) c.node(row).style.opacity = in * 0.4;
+        const rit = c.interact(row, .{ .focusable = !off, .keys = !off });
+        if (rit.hovered and !off and s.open) {
             c.cursor = .hand;
-            c.node(row).style.background = if (opts.dark) .{ .r = 1, .g = 1, .b = 1, .a = 0.12 } else .{ .a = 0.08 };
+            if (s.highlight != k) c.changed = true;
+            s.highlight = k;
         }
-        if (rit.clicked and s.open) {
+        if (s.highlight == k) c.node(row).style.background = if (opts.dark) .{ .r = 1, .g = 1, .b = 1, .a = 0.12 } else .{ .a = 0.08 };
+        if (rit.pressed and !off) {
+            s.pick_down = true;
+            s.pick_at = .{ std.math.clamp((c.input.mouse.x - p.x) / p.w, 0, 1), std.math.clamp((c.input.mouse.y - p.y) / p.h, 0, 1) };
+        }
+        if (rit.clicked and s.open and !off) {
             pick = k;
+            s.highlight = null;
             s.open = false;
             c.changed = true;
         }
@@ -154,13 +201,94 @@ pub fn select(c: *ui.Context, s: *SelectState, options: []const []const u8, chos
     return pick;
 }
 
+fn isOff(k: usize, disabled: []const usize) bool {
+    return std.mem.indexOfScalar(usize, disabled, k) != null;
+}
+
+/// The first option that can be picked.
+fn first(n: usize, disabled: []const usize) ?usize {
+    for (0..n) |k| if (!isOff(k, disabled)) return k;
+    return null;
+}
+
 fn melt_spring(omega: f32, zeta: f32) ui.motion.Animation {
     return .{ .spring = .{ .stiffness = omega * omega, .damping = 2 * zeta * omega } };
 }
 
-/// The springs, a step: true while any moves.
-fn step(s: *SelectState, dt: f32) bool {
+/// The springs, a step: true while any moves. Closing, the opening is
+/// played backwards.
+fn step(s: *SelectState, dt: f32, n: usize) bool {
     const goal: f32 = if (s.open) 1 else 0;
+    if (rewound(s, dt, n)) return true;
+    const moving = springs(s, dt, goal);
+    if (s.open and moving and s.rec_len < rec_cap) {
+        s.rec_t += dt;
+        s.rec[s.rec_len] = .{ .t = s.rec_t, .open = s.spring.x, .bridge = s.bridge.x, .rc = s.recoil.x, .reveal = s.reveal, .snapped = s.snapped };
+        s.rec_len += 1;
+    }
+    return moving;
+}
+
+/// The close as the opening played backwards (`advance` in
+/// glass-popup.tsx): true while it plays.
+fn rewound(s: *SelectState, dt: f32, n: usize) bool {
+    if (s.open) {
+        // Reopened on the way back: the opening carries on from here.
+        if (s.rewind) |at| {
+            var k: usize = 0;
+            while (k < s.rec_len and s.rec[k].t <= at) k += 1;
+            s.rec_len = k;
+            s.rec_t = at;
+            s.rewind = null;
+            s.spring.v = 0;
+            s.bridge.v = 0;
+            s.recoil.v = 0;
+            s.pushed = s.spring.x > 0.02;
+            s.out = 1;
+        }
+        return false;
+    }
+    if (s.rewind == null and s.rec_len > 1 and s.spring.x > 0.004) {
+        // Past the settled tail, where nothing that shows is left to undo.
+        const shown = @as(f32, @floatFromInt(@min(n, 7))) * gooey.items_gap + gooey.items_fade;
+        var i = s.rec_len - 1;
+        while (i > 0 and s.rec[i].open >= 0.995 and s.rec[i].bridge <= 0.02 and s.rec[i].reveal >= shown) i -= 1;
+        s.rewind = s.rec[@min(i + 1, s.rec_len - 1)].t;
+    }
+    const at = s.rewind orelse return false;
+    const left = at - dt * gooey.close_speed / gooey.open_speed;
+    if (left <= 0) {
+        s.rewind = null;
+        s.rec_len = 0;
+        s.rec_t = 0;
+        s.spring = .{};
+        s.bridge = .{ .x = 1 };
+        s.recoil = .{};
+        s.pushed = false;
+        s.snapped = false;
+        s.reveal = 0;
+        s.out = 0;
+        return false;
+    }
+    s.rewind = left;
+    var j: usize = s.rec_len - 2;
+    while (j > 0 and s.rec[j].t > left) j -= 1;
+    const f0 = s.rec[j];
+    const f1 = s.rec[j + 1];
+    const u = std.math.clamp((left - f0.t) / @max(f1.t - f0.t, 1e-4), 0, 1);
+    s.spring = .{ .x = lerp(f0.open, f1.open, u) };
+    s.bridge = .{ .x = lerp(f0.bridge, f1.bridge, u) };
+    s.recoil = .{ .x = lerp(f0.rc, f1.rc, u) };
+    s.snapped = f0.snapped;
+    s.was_joined = s.joined;
+    s.reveal = lerp(f0.reveal, f1.reveal, u);
+    // The list fades ahead of the glass.
+    s.out = @max(0, s.out - dt / list_out);
+    return true;
+}
+
+/// The springs of an opening, or of a close with none to play back.
+fn springs(s: *SelectState, dt: f32, goal: f32) bool {
     const kick = gooey.kick / gooey.weight;
     const m1 = if (s.open) s.spring.step(1, gooey.open_speed, 1, dt) else s.spring.step(0, gooey.close_speed, 0.7, dt);
     const attached = if (s.open) s.spring.x < gooey.detach_at else true;

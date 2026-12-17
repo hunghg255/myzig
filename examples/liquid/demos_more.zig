@@ -60,7 +60,7 @@ pub const More = struct {
         if (eq(slug, "select")) {
             _ = c.open(.{ .gap = 8 }, "select-demo");
             ui.text(c, "Delivery", .{ .size = 13, .weight = .medium, .color = k.foreground });
-            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day" }, m.speed, "Choose a speed", .{ .tokens = tone.tokens, .dark = tone.dark });
+            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day", "Pickup (closed today)" }, m.speed, "Choose a speed", .{ .tokens = tone.tokens, .dark = tone.dark, .disabled = &.{3} });
             c.end();
         } else if (eq(slug, "dropdown-menu")) {
             var o = opts;

@@ -218,7 +218,7 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 - Mỗi pixel giống hệt khi vẽ riêng nó, nên các dải có thể vẽ theo thứ tự bất kỳ.
 - Các core là thread của `raster_pool.zig`. Chúng khởi động khi một frame cần lần đầu, rồi chờ trên futex giữa các frame. Khởi động thread mỗi frame tốn ngang vẽ một frame nhỏ.
 - Frame được chia cho nhiều core khi mỗi core có khoảng 2¹⁸ pixel việc.
-- Frame có effect là một job (`raster_sched.zig`), không phải một job mỗi phần.
+- Frame có effect dùng shader là một job (`raster_sched.zig`, `Shader.cpu_frame`).
 - Bước xóa bỏ qua các pixel mà instance đầu tiên tô kín, bất kể bên dưới là gì, để không ghi hai lần. Điều này áp dụng khi instance đó là quad đặc không bị clip góc, như nền cửa sổ (`Frame.clearRows`, `raster_fill.zig`).
 - Trong một instance, phần giống nhau dọc một hàng hay một cột chỉ tính một lần. Vùng tô đặc được copy, texel rỗng được bỏ qua.
 - `raster_lanes.zig` tính tám pixel một lúc.

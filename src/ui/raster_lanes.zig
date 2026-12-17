@@ -83,6 +83,16 @@ pub const QuadRow = struct {
 /// border, where no clip rounds its corners (the general path of
 /// `raster.quad`, whose cut is then 1).
 pub fn quadEdges(bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void {
+    edges(false, bytes, row, x0, x1, q);
+}
+
+/// `quadEdges`, but a run of lanes between the corners, where the pixel is
+/// the same all along, takes the first such run's (`raster_sched.fast`).
+pub fn quadEdgesFlat(bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void {
+    edges(true, bytes, row, x0, x1, q);
+}
+
+inline fn edges(comptime flats: bool, bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void {
     const qy_s = @abs(q.py) - q.hh + q.r;
     // Where `qx` is at most `qy` and 0, the distance is `qy`'s alone (no
     // lane of `mx`, nor of `max(qx, qy)`, then differs): the pixel is the
@@ -95,7 +105,7 @@ pub fn quadEdges(bytes: []u8, row: usize, x0: usize, x1: usize, q: QuadRow) void
         const pxl = centers(x, q.inv) - splat(q.cx);
         // raster.roundedBox, lane by lane.
         const qx = @abs(pxl) - splat(q.hw) + splat(q.r);
-        const flat = @reduce(.And, qx <= lim);
+        const flat = flats and @reduce(.And, qx <= lim);
         if (flat) if (same) |src| {
             const n = @min(lanes, x1 - x);
             // Opaque, it is what blending gives over any pixel.
@@ -201,8 +211,10 @@ test "a quad's row between its corners, the same all along, is what the per-pixe
             q.clip_round = gpu.clipRound(8, 15);
         }
         const scale: f32 = if (rnd.boolean()) 2 else 1 + rnd.float(f32) * 2;
-        raster.draw(.{ .bytes = a, .width = w, .height = h }, &plain, .{ .pixels = &.{}, .size = 0 }, .{}, scale, .{ .r = 0.2, .g = 0.5, .b = 0.9 });
-        raster.draw(.{ .bytes = b, .width = w, .height = h }, &cut, .{ .pixels = &.{}, .size = 0 }, .{}, scale, .{ .r = 0.2, .g = 0.5, .b = 0.9 });
+        // The fast way (`raster_sched.fast`), and the per-pixel one.
+        const sched = @import("raster_sched.zig");
+        sched.drawFast(.{ .bytes = a, .width = w, .height = h }, &plain, scale);
+        sched.drawFast(.{ .bytes = b, .width = w, .height = h }, &cut, scale);
         try std.testing.expectEqualSlices(u8, b, a);
     }
 }

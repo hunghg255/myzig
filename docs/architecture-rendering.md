@@ -325,7 +325,7 @@ BGRA, premultiplied, sRGB-encoded values blended as the GPU blends them.
   first needs them, then wait on a futex between frames. Starting threads
   each frame costs about what drawing a small frame does.
 - A frame is shared from about 2¹⁸ pixels' work a core.
-- With effects, a frame is one job (`raster_sched.zig`), not one per part.
+- With a shader effect, a frame is one job (`raster_sched.zig`, `Shader.cpu_frame`).
 - The clear skips the pixels the first instance sets to its fill,
   whatever is under them, so they are not written twice. This holds when
   that instance is an opaque quad nothing clips the corners of, as a

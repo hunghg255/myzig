@@ -25,6 +25,8 @@ const fx = @import("raster_fx.zig");
 const damage = @import("damage.zig");
 const re = @import("raster_effect.zig");
 const raster_effects = @import("raster_effects.zig");
+const raster_shadow = @import("raster_shadow.zig");
+const raster_lanes = @import("raster_lanes.zig");
 
 /// Rows of a band of a part, with few instances and with many (each band
 /// goes over all of them).
@@ -37,6 +39,20 @@ const fx_per_core = 1 << 16;
 const max_stages = 256;
 
 const Kind = enum { band, read, cols, columns, shade };
+
+/// `draw`, as `Shader.cpu_frame` holds it: a frame drawn as one job, or
+/// false to draw it part by part.
+pub const OneJob = @TypeOf(draw);
+
+/// What `raster.Frame.fast` draws: a shadow, and a quad's edges along a
+/// row. The bands of a frame drawn here take the faster ways, to the same
+/// pixels (`raster_lanes.zig`, `raster_shadow.zig`).
+pub const Fast = struct {
+    shadow: *const @TypeOf(raster_shadow.shadow),
+    edges: *const @TypeOf(raster_lanes.quadEdges),
+};
+
+pub const fast: Fast = .{ .shadow = &raster_shadow.shadowMirrored, .edges = &raster_lanes.quadEdgesFlat };
 
 const Stage = struct {
     kind: Kind,
@@ -201,10 +217,12 @@ const Counts = struct {
     own: usize = 0,
 };
 
-/// Draws the frame `fr` (which `handles`) into `part` of `out`, as
-/// `raster.drawPart` draws it part by part. False, having drawn nothing,
-/// when it could not take the memory.
+/// Draws the frame `fr` into `part` of `out`, as `raster.drawPart` draws
+/// it part by part. False, having drawn nothing, when it has no effect, a
+/// blurred layer (`handles`), or more stages than it takes, or could not
+/// take the memory.
 pub fn draw(out: gpu.Pixels, fr: gpu.Frame, mask: raster.Mask, pictures: raster.Pictures, scale: f32, clear: u32, part: [4]usize, markers: *damage.Markers, s: *raster_effects.Scratch) bool {
+    if (!handles(fr.instances)) return false;
     const gpa = std.heap.page_allocator;
     // What there is, then the memory for all of it.
     var c: Counts = .{};
@@ -354,7 +372,7 @@ fn segment(out: gpu.Pixels, fr: gpu.Frame, instances: []const gpu.Instance, scal
     const bb = b orelse return;
     bb.stages[c.stages] = .{
         .kind = .band,
-        .frame = .{ .out = out, .instances = instances, .rows = fr.rows, .mask = bb.mask, .pictures = bb.pictures, .scale = scale, .clear = if (first) bb.clear else null, .part = part },
+        .frame = .{ .out = out, .instances = instances, .rows = fr.rows, .mask = bb.mask, .pictures = bb.pictures, .scale = scale, .clear = if (first) bb.clear else null, .part = part, .fast = &fast },
         .r0 = area[1],
         .r1 = area[3],
         .per = per,
@@ -448,4 +466,11 @@ fn boundsIn(out: gpu.Pixels, i: *const gpu.Instance, rows: []const [4]f32, scale
     const c: [4]usize = .{ @max(b[0], part[0]), @max(b[1], part[1]), @min(b[2], part[2]), @min(b[3], part[3]) };
     if (c[2] <= c[0] or c[3] <= c[1]) return null;
     return c;
+}
+
+/// Draws `instances` (no effects) over the whole of `out`, in one band,
+/// as the bands of a frame drawn here are drawn (`fast`): for tests.
+pub fn drawFast(out: gpu.Pixels, instances: []const gpu.Instance, scale: f32) void {
+    const f: raster.Frame = .{ .out = out, .instances = instances, .rows = &.{}, .mask = .{ .pixels = &.{}, .size = 0 }, .pictures = .{}, .scale = scale, .clear = 0xff336699, .part = .{ 0, 0, out.width, out.height }, .fast = &fast };
+    f.bandRows(0, out.height);
 }

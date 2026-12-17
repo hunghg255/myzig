@@ -138,6 +138,16 @@ pub fn alphaAt(px: f32, py: f32, hw: f32, hh: f32, r: f32, sigma: f32) f32 {
 /// Draws the shadow `i` in `b`, but where `cover` (the opaque box drawn
 /// next, which casts it) sets the pixels whatever is under them.
 pub fn shadow(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, cover: ?Cover) void {
+    drawShadow(false, out, i, scale, b, cover);
+}
+
+/// `shadow`, but rows nothing cuts drawn in mirror image about the
+/// shadow's middle where its columns allow (`Mirror`, `raster_sched.fast`).
+pub fn shadowMirrored(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, cover: ?Cover) void {
+    drawShadow(true, out, i, scale, b, cover);
+}
+
+inline fn drawShadow(comptime mirrored: bool, out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, cover: ?Cover) void {
     const hw = i.rect[2] * 0.5;
     const hh = i.rect[3] * 0.5;
     const r = std.math.sign(i.radius) * @min(@abs(i.radius), @min(hw, hh));
@@ -146,7 +156,7 @@ pub fn shadow(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, 
     const cy = i.rect[1] + hh;
     var mid: Mid = .{ .curved = Edge.of(hw, hh, r).at(0), .x0 = b[0] };
     const keep = b[2] - b[0] <= Mid.max_mid;
-    const mirror: ?Mirror = if (i.clip_round <= 0) .of(sh.cx, scale, sh.inv, b[0], b[2]) else null;
+    const mirror: ?Mirror = if (mirrored and i.clip_round <= 0) .of(sh.cx, scale, sh.inv, b[0], b[2]) else null;
     for (b[1]..b[3]) |y| {
         const wy = raster.centerOf(y, sh.inv);
         var s = samples(wy - cy, hw, hh, r, sigma);
@@ -157,7 +167,7 @@ pub fn shadow(out: gpu.Pixels, i: *const gpu.Instance, scale: f32, b: [4]usize, 
         const shared = std.mem.indexOfScalar(bool, &s.kept, true) != null;
         if (shared and !mid.ready) mid.fill(sh, b[2]);
         const m: ?*const Mid = if (shared) &mid else null;
-        if (hole[0] == b[2]) if (mirror) |mr| {
+        if (mirrored and hole[0] == b[2]) if (mirror) |mr| {
             sh.drawMirrored(out, s, m, mr, wy, y, b[0], b[2]);
             continue;
         };
@@ -334,8 +344,10 @@ test "shadows in mirror image about their middle are what the per-pixel path dra
             q.* = p.*;
             q.clip_round = gpu.clipRound(8, 15);
         }
-        raster.draw(.{ .bytes = a, .width = w, .height = h }, &plain, .{ .pixels = &.{}, .size = 0 }, .{}, scale, .{ .r = 0.9, .g = 0.8, .b = 0.6 });
-        raster.draw(.{ .bytes = b, .width = w, .height = h }, &cut, .{ .pixels = &.{}, .size = 0 }, .{}, scale, .{ .r = 0.9, .g = 0.8, .b = 0.6 });
+        // The fast way (`raster_sched.fast`), and the per-pixel one.
+        const sched = @import("raster_sched.zig");
+        sched.drawFast(.{ .bytes = a, .width = w, .height = h }, &plain, scale);
+        sched.drawFast(.{ .bytes = b, .width = w, .height = h }, &cut, scale);
         try std.testing.expectEqualSlices(u8, b, a);
     }
 }

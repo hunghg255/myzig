@@ -194,6 +194,7 @@ Một effect cũng có thể tô màu vùng của nó bằng shader: một hàm 
 | `cpu` | bản song sinh chạy trên CPU, phải vẽ ra đúng các pixel đó |
 | `cpu_lanes` | tùy chọn: bản song sinh cho tám pixel một lúc (`ui.effect.Lanes`), ra đúng từng bit pixel của `cpu`; ZSL tự tạo |
 | `wide` | nó đọc tám tham số `[4]f32`, thay vì bốn |
+| `cpu_frame` | để nguyên: renderer CPU vẽ frame có effect của shader này thành một job cho mọi core; app không có shader thì không mang mã đó |
 
 Bản song sinh nhận một `ui.effect.Input`:
 

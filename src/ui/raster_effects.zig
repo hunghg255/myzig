@@ -30,7 +30,7 @@ pub const Scratch = struct {
         s.mem = &.{};
     }
 
-    fn take(s: *Scratch, gpa: std.mem.Allocator, n: usize) ![]align(64) u8 {
+    pub fn take(s: *Scratch, gpa: std.mem.Allocator, n: usize) ![]align(64) u8 {
         if (s.mem.len < n) {
             gpa.free(s.mem);
             s.mem = &.{};

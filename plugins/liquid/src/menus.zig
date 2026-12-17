@@ -157,28 +157,6 @@ pub fn item(c: *ui.Context, it_: Item, tokens: Tokens, dark: bool) bool {
     return it.clicked;
 }
 
-/// A select: a field of glass with its choice (or `placeholder`) and a
-/// chevron, whose list grows out of it. Returns the choice, changed when
-/// one is picked.
-pub fn select(c: *ui.Context, s: *PopupState, options: []const []const u8, chosen: ?usize, placeholder: []const u8, opts: PopupOptions) ?usize {
-    var o = opts;
-    o.width = 0;
-    const label = if (chosen) |k| options[k] else placeholder;
-    var pick = chosen;
-    if (popup(c, s, .{ .label = label, .chevron = true, .width = .{ .px = 252 }, .height = 44, .weight = .medium }, o)) |p| {
-        for (options, 0..) |l, k| {
-            c.keyed(k);
-            if (item(c, .{ .label = l, .checked = chosen == k }, opts.tokens, opts.dark)) {
-                pick = k;
-                s.open = false;
-                c.changed = true;
-            }
-        }
-        p.end();
-    }
-    return pick;
-}
-
 /// A menu of actions under a trigger: returns the item picked, if one was.
 pub fn menu(c: *ui.Context, s: *PopupState, trigger: Trigger, items: []const Item, opts: PopupOptions) ?usize {
     var hit: ?usize = null;

@@ -122,6 +122,10 @@ Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô
 
 - `ActionState` giữ lúc nó được bấm; đặt nó về `.{}` để bắt đầu lại.
 - `ActionOptions.takes` là thời gian hành động chạy, mặc định 1.4 giây.
+- Giọt kính tan vào thân suốt lúc hiện `pending` và `success`. Khi reset,
+  nó tách ra lại trên lò xo chậm của kit, ω 5, ζ 0.72.
+- Mỗi label mới hiện ra từng chữ, mỗi chữ 0.25 giây, cách nhau 0.01 giây.
+- `ActionOptions.color` là màu kính, mặc định `#0a6cff`.
 - `icon` của một `GroupItem` là tài liệu SVG, như `ui.lucide.svg("archive")`.
 - `liquid.pill(dark)` là loại kính chúng dùng: trắng trên trang sáng, khói trên trang tối.
 
@@ -138,18 +142,23 @@ if (liquid.menu(c, &s.menu, .{ .label = "Options", .chevron = true }, &.{
 ```
 
 Kính của nút mở lớn ra thành panel, như một khối, và co lại vào nút khi đóng.
+Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài rồi đứt, như của kit.
 
 | hàm | |
 |---|---|
 | `popup(c, *PopupState, trigger, opts)` | một panel để điền: trả về `?Panel`, đóng bằng `Panel.end()` |
 | `menu(c, *PopupState, trigger, items, opts)` | mục được chọn, nếu có |
-| `select(c, *PopupState, options, chosen, placeholder, opts)` | lựa chọn, có dấu check |
+| `select(c, *SelectState, options, chosen, placeholder, opts)` | lựa chọn |
 | `menuItem(c, item, tokens, dark)` | một dòng của panel; true khi được bấm |
 
 - Một `Trigger` có `label`, `icon`, `chevron`, `round`, `width`, `height` và `weight`.
 - `PopupOptions` đặt vị trí panel: `width`, `above`, `center`, `gap`.
 - Bấm ra ngoài panel thì nó đóng.
 - Nó mở trên lò xo ω 15, ζ 0.72, và đóng trên ω 20, ζ 1.
+- Select mở trên ω 11, ζ 1 và đóng trên ω 26, ζ 0.7. Cổ của nó đứt khi đi được
+  một phần mười đường, kèm một cú giật lại.
+- Các lựa chọn của nó hiện lên lần lượt, cách nhau 0.06 giây.
+- `SelectOptions` có `tokens`, `dark`, `width` (256), `height` (48) và `gap` (12).
 
 <a id="panels-and-fields"></a>
 
@@ -160,13 +169,52 @@ Kính của nút mở lớn ra thành panel, như một khối, và co lại và
 | `dialog(c, *bool, opts)` | một tấm kính trên cửa sổ bị làm tối; điền nó, rồi gọi `c.end()` hai lần |
 | `accordion(c, items, open, tone)` | các viên thuốc mở thành card; trả về mục đang mở |
 | `toast(c, *ToastState, news, tone)` | đứng ở chân cửa sổ 4 giây |
-| `field(c, *ui.TextBuffer, opts)` | một ô nhập bằng kính mờ, có nút xóa khi đã gõ |
+| `field(c, *ui.TextBuffer, opts)` | một ô nhập bằng kính mờ; nút xóa là một giọt kính của nó |
+| `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | kết quả được chọn; các lớp của nó tách ra thành giọt |
 | `reel(c, wheels, opts)` | các bánh xe giá trị quay như một cái trống |
 
 - `liquid.Tone` gộp `tokens` và `dark`.
 - Bấm vào cửa sổ bị làm tối thì dialog đóng. Nó nổi lên trên lò xo ω 14, ζ 0.55.
 - Đặt `ToastState.since` bằng `c.time` để hiện toast.
+- Nút xóa của ô nhập tách ra khỏi đầu ô khi có chữ.
+  `clearable = false` thì không có nút này.
+- Đặt `FieldOptions.invalid_at` bằng `c.time` khi giá trị sai. Ô nhập lắc
+  trong 0.2 giây, mỗi bên hai điểm.
+- Rồi `message` hiện lên dưới nó thành một viên thuốc, và bay lên biến mất sau 2 giây.
+- Để trống trong `layers_after` (2 giây) khi có focus hoặc con trỏ, các lớp
+  của ô tìm kiếm tách ra khỏi đầu ô, tối đa ba giọt.
+- Bấm một giọt thì chỉ tìm trong lớp đó. Khi gõ, ô lớn xuống thành danh sách
+  kết quả, tối đa `limit`.
 - Một reel quay một bước cho mỗi nấc của bánh xe chuột, hoặc tới dòng được bấm.
+
+<a id="melted-glass"></a>
+
+## Kính tan chảy
+
+```zig
+liquid.melt.drops(c, .{ .x = 90, .y = 24, .hx = 90, .hy = 24 }, &.{
+    .{ .x = 210, .y = 24, .r = 24, .k = 16 },
+}, .{ .tint = .hex(0x0a6cff) });
+```
+
+Một khối kính làm từ nhiều hình, tan vào nhau bằng một hàm min mượt, như `melt`
+của kit. Action button, select, ô nhập và ô tìm kiếm vẽ kính của chúng bằng nó.
+
+| hàm | |
+|---|---|
+| `melt.drops(c, body, drops, look)` | một box bo góc với tối đa ba giọt tan vào |
+| `melt.neck(c, body, blob, look, in)` | một box và một panel nối bằng cổ; `in` cắt nó |
+| `melt.pill(w, h, t, closing, k, grow, gx, gy)` | hình viên thuốc và giọt của kit, `t` từ dính tới tách |
+| `melt.pressLight(c, id, pressed, h)` | ánh sáng khi bấm của kit: độ mạnh và tầm xa |
+| `melt.Spring` | lò xo của kit, giải chính xác từng bước |
+
+- Độ dài tính bằng điểm từ góc của box đang mở.
+- `k` của một `Drop` là độ mềm của cầu nối. 0 thì nó tách rời.
+- Cổ của một `Blob` mềm ở chỗ `neck_x` và `neck_w` chỉ ra, và nhạt dần về
+  mép xa của thân.
+- `Look` giữ màu, độ mờ, độ cong, ánh bóng và ánh sáng khi bấm.
+- Bóng đổ là của kit theo chiều cao thân: lệch 22 và mềm 34 đơn vị thiết kế trên 120.
+- Kính là một over shader. Bóng đổ và khe giữa các hình để lộ trang sắc nét.
 
 <a id="page-turn"></a>
 
@@ -239,6 +287,14 @@ Trên renderer CPU, 900×640 ở 2x, 20 tấm kính 130×100:
 | cả 20 tấm, vẽ toàn bộ | khoảng 11 |
 
 Một effect có shader tốn trên CPU hơn một lớp blur đơn thuần: bản tương ứng của nó chạy cả chương trình, tám pixel một lúc. Scene hillclimb `liquid` đo điều này.
+
+Kính tan chảy, trang của ví dụ ở 1280×800, 1x, mọi frame được CPU renderer
+vẽ toàn bộ, ms một frame:
+
+| | trung bình | tệ nhất |
+|---|---|---|
+| action button, từ lúc bấm tới `success` | 1.0 | 2 tới 4.4 |
+| select mở ra, cổ kéo dài rồi đứt | 1.9 tới 2.0 | 2.7 tới 3.6 |
 
 Lật trang, trang của ví dụ ở 1280×800, mọi frame của một lần lật, ms một frame:
 

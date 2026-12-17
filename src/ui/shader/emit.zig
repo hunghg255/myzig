@@ -476,8 +476,9 @@ const Emitter = struct {
         const v3 = e.typeName(.vec3);
         const v4 = e.typeName(.vec4);
         if (e.d == .msl) e.put("static ");
-        e.put(v3);
-        e.put(if (e.d == .msl) " effect_color(EffectIn _i, texture2d<float> _bd) {\n" else " effect_color(EffectIn _i) {\n");
+        e.put(if (e.p.over) v4 else v3);
+        e.put(if (e.p.over) " effect_rgba(" else " effect_color(");
+        e.put(if (e.d == .msl) "EffectIn _i, texture2d<float> _bd) {\n" else "EffectIn _i) {\n");
         e.put("    ");
         e.put(v4);
         e.put(" c = u_fragment(");
@@ -487,9 +488,60 @@ const Emitter = struct {
             e.param(e.p.scaleAt());
         }
         e.put(");\n");
+        if (e.p.over) {
+            e.put("    return c;\n}\n");
+            return e.put(switch (e.d) {
+                .glsl => over_glsl,
+                .hlsl => over_hlsl,
+                .msl => over_msl,
+            });
+        }
         e.put(if (e.d == .msl) "    return c.rgb + backdrop_at(_i, _bd, _i.p) * (1.0 - c.a);\n}\n" else "    return c.rgb + backdrop_at(_i, _i.p) * (1.0 - c.a);\n}\n");
     }
 };
+
+/// An over shader's `effect_rgba` drawn by the renderers' effect entry,
+/// which is the same for every shader: `effect_cover` takes its alpha,
+/// `effect_color` its color, not premultiplied (the entry rounds it and
+/// multiplies it by the cover again). GLSL and HLSL keep the fragment
+/// between the two; Metal has no globals to keep it in, so it runs it
+/// for each.
+const over_glsl =
+    \\vec4 fx_over;
+    \\float fx_cover(EffectIn _i) {
+    \\    float k = effect_cover(_i);
+    \\    if (k <= 0.0) return 0.0;
+    \\    fx_over = effect_rgba(_i);
+    \\    return k * fx_over.a;
+    \\}
+    \\vec3 effect_color(EffectIn _i) { return fx_over.a > 0.0 ? fx_over.rgb / fx_over.a : vec3(0.0); }
+    \\#define effect_cover fx_cover
+    \\
+;
+const over_hlsl =
+    \\static float4 fx_over;
+    \\float fx_cover(EffectIn _i) {
+    \\    float k = effect_cover(_i);
+    \\    if (k <= 0.0) return 0.0;
+    \\    fx_over = effect_rgba(_i);
+    \\    return k * fx_over.a;
+    \\}
+    \\float3 effect_color(EffectIn _i) { return fx_over.a > 0.0 ? fx_over.rgb / fx_over.a : (float3)0.0; }
+    \\#define effect_cover fx_cover
+    \\
+;
+const over_msl =
+    \\static float3 effect_color(EffectIn _i, texture2d<float> _bd) {
+    \\    float4 o = effect_rgba(_i, _bd);
+    \\    return o.a > 0.0 ? o.rgb / o.a : float3(0.0);
+    \\}
+    \\static float fx_cover(EffectIn _i, constant Fx &_fx, texture2d<float> _bd) {
+    \\    float k = effect_cover(_i, _fx);
+    \\    return k <= 0.0 ? 0.0 : k * effect_rgba(_i, _bd).a;
+    \\}
+    \\#define effect_cover(i, f) fx_cover(i, f, backdrop)
+    \\
+;
 
 /// Writes `p` in dialect `d` to `o`: helpers, the functions `fragment`
 /// reaches (callees first) and `effect_color`.

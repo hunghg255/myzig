@@ -6,6 +6,13 @@ const liquid = @import("liquid");
 const theme = @import("theme.zig");
 const Look = theme.Look;
 
+/// The kit's search demo's layers.
+const layers = [_]liquid.SearchLayer{
+    .{ .label = "Apps", .icon = ui.lucide.svg("layout-grid"), .items = &.{ "Calendar", "Maps", "Notes", "Prayer times", "Qibla", "Quran" } },
+    .{ .label = "Files", .icon = ui.lucide.svg("folder"), .items = &.{ "Notes from Medina.pdf", "Budget 2026.xlsx", "Ramadan plan.docx" } },
+    .{ .label = "People", .icon = ui.lucide.svg("users"), .items = &.{ "Bilal ibn Rabah", "Muadh ibn Jabal", "Musab ibn Umayr", "Umar ibn al-Khattab" } },
+};
+
 const pillars = [_]liquid.AccordionItem{
     .{ .title = "Shahada", .text = "The testimony that there is no god but Allah, and that Muhammad is His messenger." },
     .{ .title = "Salah", .text = "Five prayers a day, at dawn, noon, afternoon, sunset and night, facing the Kaaba." },
@@ -25,7 +32,7 @@ const times = [_][]const u8{ "In an hour", "Tonight", "Tomorrow morning" };
 
 pub const More = struct {
     speed: ?usize = null,
-    select: liquid.PopupState = .{},
+    select: liquid.SelectState = .{},
     dropdown: liquid.PopupState = .{},
     menu: liquid.PopupState = .{},
     popover: liquid.PopupState = .{},
@@ -36,7 +43,13 @@ pub const More = struct {
     open: ?usize = null,
     toast: liquid.ToastState = .{},
     query: ui.TextBuffer = .{},
+    finder: liquid.SearchState = .{},
+    opened: ?liquid.SearchPick = null,
     email: ui.TextBuffer = .{},
+    /// When Subscribe last found the email wrong, and what was wrong.
+    email_bad: ?f64 = null,
+    email_why: []const u8 = "",
+    subscribed: bool = false,
 
     /// Draws the demo of `slug`; false if it has none here.
     pub fn draw(m: *More, c: *ui.Context, slug: []const u8, look: Look) bool {
@@ -46,7 +59,7 @@ pub const More = struct {
         if (eq(slug, "select")) {
             _ = c.open(.{ .gap = 8 }, "select-demo");
             ui.text(c, "Delivery", .{ .size = 13, .weight = .medium, .color = k.foreground });
-            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day" }, m.speed, "Choose a speed", opts);
+            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day" }, m.speed, "Choose a speed", .{ .tokens = tone.tokens, .dark = tone.dark });
             c.end();
         } else if (eq(slug, "dropdown-menu")) {
             var o = opts;
@@ -125,17 +138,25 @@ pub const More = struct {
             }
             _ = liquid.toast(c, &m.toast, news[m.toast.shown], tone);
         } else if (eq(slug, "search")) {
-            _ = liquid.field(c, &m.query, .{ .look = tone, .width = 448, .placeholder = "Search", .icon = ui.lucide.svg("search"), .key = "search" });
+            if (liquid.search(c, &m.finder, &m.query, &layers, .{ .look = tone, .limit = 3, .key = "search" })) |p| m.opened = p;
         } else if (eq(slug, "input")) {
             _ = c.open(.{ .gap = 8 }, "input-demo");
             ui.text(c, "Email", .{ .size = 13, .weight = .medium, .color = k.foreground });
             _ = c.open(.{ .direction = .row, .gap = 8, .align_items = .center }, "row");
-            _ = liquid.field(c, &m.email, .{ .look = tone, .width = 300, .placeholder = "you@example.com", .icon = ui.lucide.svg("mail"), .key = "email" });
+            const f = liquid.field(c, &m.email, .{ .look = tone, .width = 300, .height = 48, .placeholder = "you@example.com", .icon = ui.lucide.svg("mail"), .clearable = false, .invalid_at = m.email_bad, .message = m.email_why, .key = "email" });
+            if (f.changed) m.subscribed = false;
             var blue = liquid.Material.tinted(.hex(0x0a6cff));
             blue.tint.a = 1;
             blue.blur = 0;
             blue.shadow = .{ .color = ui.Color.hex(0x0a6cff).alpha(0.35), .blur = 16, .y = 6 };
-            _ = liquid.button(c, "Subscribe", .{ .material = blue, .color = .white, .size = 15, .padding = .xy(20, 14) });
+            if (liquid.button(c, if (m.subscribed) "Subscribed" else "Subscribe", .{ .material = blue, .color = .white, .size = 15, .padding = .xy(20, 14) }).clicked or f.submitted) {
+                // As the kit's demo: an empty field, or one without an @, fails.
+                const text = m.email.text();
+                m.email_why = if (text.len == 0) "Enter your email address." else if (std.mem.indexOfScalar(u8, text, '@') == null) "Enter a valid email address." else "";
+                m.email_bad = if (m.email_why.len > 0) c.time else null;
+                m.subscribed = m.email_why.len == 0;
+                c.changed = true;
+            }
             c.end();
             c.end();
         } else return false;

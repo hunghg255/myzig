@@ -19,7 +19,14 @@ const controls = @import("controls.zig");
 const pieces = @import("pieces.zig");
 const menus = @import("menus.zig");
 const panels = @import("panels.zig");
+const input = @import("input.zig");
+const search_mod = @import("search.zig");
 const reel_mod = @import("reel.zig");
+const action = @import("action.zig");
+const select_mod = @import("select.zig");
+
+/// One body of several shapes: droplets and necks (`melt.zig`).
+pub const melt = @import("melt.zig");
 
 pub const Material = material.Material;
 pub const State = material.State;
@@ -60,9 +67,9 @@ pub const checkbox = controls.checkbox;
 pub const pill = pieces.pill;
 pub const TabsOptions = pieces.TabsOptions;
 pub const tabs = pieces.tabs;
-pub const ActionState = pieces.ActionState;
-pub const ActionOptions = pieces.ActionOptions;
-pub const actionButton = pieces.actionButton;
+pub const ActionState = action.ActionState;
+pub const ActionOptions = action.ActionOptions;
+pub const actionButton = action.actionButton;
 pub const SlideState = pieces.SlideState;
 pub const SlideOptions = pieces.SlideOptions;
 pub const slideToConfirm = pieces.slideToConfirm;
@@ -77,8 +84,11 @@ pub const Panel = menus.Panel;
 pub const popup = menus.popup;
 pub const MenuItem = menus.Item;
 pub const menuItem = menus.item;
-pub const select = menus.select;
 pub const menu = menus.menu;
+
+pub const SelectState = select_mod.SelectState;
+pub const SelectOptions = select_mod.SelectOptions;
+pub const select = select_mod.select;
 
 pub const Tone = panels.Tone;
 pub const AccordionItem = panels.AccordionItem;
@@ -88,8 +98,13 @@ pub const dialog = panels.dialog;
 pub const ToastState = panels.ToastState;
 pub const ToastNews = panels.ToastNews;
 pub const toast = panels.toast;
-pub const FieldOptions = panels.FieldOptions;
-pub const field = panels.field;
+pub const FieldOptions = input.FieldOptions;
+pub const field = input.field;
+pub const SearchLayer = search_mod.SearchLayer;
+pub const SearchPick = search_mod.SearchPick;
+pub const SearchState = search_mod.SearchState;
+pub const SearchOptions = search_mod.SearchOptions;
+pub const search = search_mod.search;
 
 pub const ReelOptions = reel_mod.ReelOptions;
 pub const Wheel = reel_mod.Wheel;
@@ -104,5 +119,8 @@ pub const sweep_lean = sweep_mod.lean_shader;
 
 test {
     _ = material;
+    _ = melt;
+    _ = input;
+    _ = search_mod;
     _ = sweep_mod;
 }

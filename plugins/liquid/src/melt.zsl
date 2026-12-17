@@ -1,0 +1,117 @@
+// Liquid glass of one body made of several shapes (`shape(p)`, a signed
+// distance in points, from the file before this one), drawn over the
+// sharp frame (an over shader): the glass, smoothed along its edge, and
+// past it the drop shadow it casts. The glass is `liquid.zsl`'s, its
+// normal the shape's gradient.
+//
+// The melt (a polynomial smooth minimum) and the shadow are the kit's
+// (liquid-glass, MIT, Bilal Abdullah Gürşen: engine.ts's `melt` and
+// drop shadow), in points.
+uniform tint: vec4;
+// The shadow's strength, softness and offset down.
+uniform shadow: vec3;
+// The light of a press (the kit's GLOW): how much, where, and how far
+// it reaches.
+uniform press: f32;
+uniform press_at: vec2;
+uniform reach: f32;
+// How far the rim bends, and how wide its band, in points.
+uniform bend: vec2;
+uniform sheen: f32;
+
+fn melt(a: f32, b: f32, k: f32) f32 {
+    const h = clamp(0.5 + 0.5 * (a - b) / k, 0, 1);
+    return mix(a, b, h) - k * h * (1 - h);
+}
+
+fn sdbox(p: vec2, b: vec2, r: f32) f32 {
+    const rr = min(r, min(b.x, b.y));
+    const q = abs(p) - b + vec2(rr);
+    return length(max(q, vec2(0))) + min(max(q.x, q.y), 0) - rr;
+}
+
+fn bump(x: f32) f32 {
+    const t = max(1 - x * x * 0.25, 0);
+    return t * t;
+}
+
+fn luma(c: vec3) f32 {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+pub fn fragment(pos: vec2) vec4 {
+    const d = shape(pos);
+    const aa = 0.5 / pixel_scale();
+    const cover = clamp(0.5 - d / (2 * aa), 0, 1);
+    // The drop shadow: tight and ambient, below the middle more.
+    var sh = 0.0;
+    if (cover < 1 and shadow.x > 0) {
+        const unit = body.w / 60;
+        const ny = (pos.y - body.y) / max(body.w, 1);
+        const fall = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
+        const out = smoothstep(-4 * unit, 14 * unit, d);
+        const near = 1 - smoothstep(-6 * unit, shadow.y, shape(pos - vec2(0, shadow.z)));
+        const far = 1 - smoothstep(-10 * unit, shadow.y * 1.5, shape(pos - vec2(0, shadow.z * 1.6)));
+        // (Gone within the box: `melt.zig` leaves room for its reach.)
+        sh = clamp((near + far) * shadow.x * fall * out, 0, 0.85);
+    }
+    if (cover <= 0) {
+        return vec4(0, 0, 0, sh);
+    }
+    const w = max(bend.y, 1);
+    var n = vec2(0, -1);
+    var edge = 0.0;
+    const near = d > -1.1 * w;
+    if (near) {
+        const e = 0.5;
+        const g = vec2(shape(pos + vec2(e, 0)) - d, shape(pos + vec2(0, e)) - d);
+        if (dot(g, g) > 0.0000001) {
+            n = normalize(g);
+        }
+        edge = 1 - smoothstep(0, w, -d);
+    }
+    var col = vec3(0);
+    if (edge > 0) {
+        const off = -n * (bend.x * edge * sqrt(edge));
+        const at = pos + off;
+        col = backdrop(at).rgb;
+        if (0.1 * length(off) > 0.1) {
+            col.r = backdrop(at + off * 0.1 * edge).r;
+            col.b = backdrop(at - off * 0.1 * edge).b;
+        }
+    } else {
+        col = backdrop(pos).rgb;
+    }
+    col = mix(vec3(luma(col)), col, 1.2);
+    col = mix(col, tint.rgb, tint.a);
+    const light = vec2(-0.6, -0.8);
+    if (near) {
+        const facing = dot(n, light);
+        const ring = (d + 0.45 * w) / (0.3 * w);
+        col *= 1 - 0.1 * bump(ring) * (0.55 + 0.45 * max(-facing, 0));
+        const from = abs(d + 1.4);
+        if (from < 1.6) {
+            const line = 1 - smoothstep(0, 1.6, from);
+            const lit = 0.9 * max(facing, 0) * max(facing, 0) + 0.45 * max(-facing, 0) * max(-facing, 0) + 0.12;
+            col += (vec3(1) - col) * min(0.6 * line * lit, 1);
+        }
+        col += vec3(1, 0.92, 0.86) * (0.06 * edge * edge * max(n.y, 0));
+    }
+    // The top sheen, over the body's top half.
+    const py = pos.y - body.y;
+    if (py < body.w * 0.15) {
+        const top = 1 - smoothstep(-body.w, body.w * 0.15, py);
+        col += (vec3(1) - col) * (sheen * top * top);
+    }
+    if (press > 0) {
+        // Light let in at one point, fading smoothly with distance: the
+        // glass's lightness lifted, its hue kept.
+        const gd = (pos - press_at) / max(reach, 1);
+        const gl = press * exp(-dot(gd, gd));
+        const l = max(luma(col), 0.0001);
+        col *= pow(l, 1 / (1 + gl)) / l;
+    }
+    col = min(col, vec3(1));
+    // The glass over its shadow, both over the frame.
+    return vec4(col * cover, cover + sh * (1 - cover));
+}

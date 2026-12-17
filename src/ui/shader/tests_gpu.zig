@@ -95,6 +95,9 @@ const Scene = struct {
             c.end();
             _ = box.shaderBoxWith(c, &shaders.wide, shaders.wide_values, .{ .absolute = true, .offset = .{ .x = 236, .y = 10 }, .width = .{ .px = 40 }, .height = .{ .px = 66 }, .radius = 6 }, .{ .blur = 1 });
             c.end();
+            // Over the others: its shadow falls on them, sharp.
+            _ = box.shaderBoxWith(c, &shaders.melt, .{ .k = 14, .gap = 26, .tint = ui.Color{ .r = 0.9, .g = 0.95, .b = 1, .a = 0.25 } }, .{ .absolute = true, .offset = .{ .x = 110, .y = 20 }, .width = .{ .px = 140 }, .height = .{ .px = 60 } }, .{ .blur = 2.5 });
+            c.end();
         }
         _ = box.shaderBox(c, &shaders.noise, .{ .seed = 0x9e3779b9, .octaves = 4, .scale = 18 }, .{ .width = .fill, .height = .{ .px = 60 }, .radius = 8 });
         c.end();

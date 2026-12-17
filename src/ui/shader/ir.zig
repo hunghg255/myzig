@@ -339,6 +339,9 @@ pub const Program = struct {
     /// Whether the uniforms take more than `uniform_floats` (`check.zig`):
     /// the params are eight float4s, the pixels a point their last float.
     wide: bool = false,
+    /// Whether the fragment's alpha lets the frame show through sharp
+    /// (`effect.Shader.over`): set by the compiler's caller, not the source.
+    over: bool = false,
     slots: [max_slots]Type = undefined,
     n_slots: u16 = 0,
     /// The function `fragment`.

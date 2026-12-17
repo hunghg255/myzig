@@ -54,6 +54,19 @@ pub const Shader = struct {
     /// color to the bit (0 where the lane is not `Lanes.active`), or null
     /// to run `cpu` a pixel at a time. ZSL shaders have one.
     cpu_lanes: ?*const fn (in: *const Lanes) [3]@Vector(lanes, f32) = null,
+    /// Set, the shader draws a shape of its own in its box, which may be
+    /// larger than the shape: shadows, halos, droplets, several bodies
+    /// melted into one. Its alpha lets the frame drawn so far show
+    /// through as it is, sharp, where other shaders lay their color over
+    /// the blurred backdrop. Its HLSL, GLSL and Metal have an
+    /// `effect_rgba` (`float4 effect_rgba(EffectIn i)`) adapted to the
+    /// effect entry, the same for every shader: `effect_cover` takes its
+    /// alpha, `effect_color` its color, not premultiplied. Its
+    /// `cpu_lanes` returns that color, rounded, and writes the alpha to
+    /// `Lanes.alpha`. Its SPIR-V starts from `vk_fx_effect_over.spv`.
+    /// ZSL shaders are over through `ui.shader.compileWith(..., .{ .over
+    /// = true })`.
+    over: bool = false,
     hlsl: []const u8 = "",
     glsl: []const u8 = "",
     msl: []const u8 = "",
@@ -139,6 +152,8 @@ pub const Lanes = struct {
     params: *const [4][4]f32,
     more: *const [4][4]f32 = &no_params,
     backdrop: *const Backdrop,
+    /// Where an over shader (`Shader.over`) writes its alpha.
+    alpha: ?*@Vector(lanes, f32) = null,
 };
 
 /// Rows of an effect's mark: the blur and the shader (its address, in

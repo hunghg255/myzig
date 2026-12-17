@@ -13,7 +13,7 @@ const Demo = struct {
     action: liquid.ActionState = .{},
     slide: liquid.SlideState = .{},
     group_hit: ?usize = null,
-    select: liquid.PopupState = .{},
+    select: liquid.SelectState = .{},
     speed: ?usize = null,
     menu: liquid.PopupState = .{},
     picked: ?usize = null,
@@ -21,6 +21,7 @@ const Demo = struct {
     open: ?usize = null,
     toast: liquid.ToastState = .{},
     text: ui.TextBuffer = .{},
+    bad: ?f64 = null,
     month: usize = 3,
 
     fn view(s: *Demo, c: *ui.Context) void {
@@ -42,7 +43,7 @@ const Demo = struct {
         if (liquid.button(c, "Rename", .{}).clicked) s.dialog = true;
         if (liquid.button(c, "Notify", .{}).clicked) s.toast.since = c.time;
         c.end();
-        _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search") });
+        _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search"), .invalid_at = s.bad, .message = "Enter a word." });
         s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{});
         _ = liquid.reel(c, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{});
         c.end();
@@ -128,13 +129,44 @@ test "an action button runs, says so, and ends; start over by its state" {
     try tester(&t, &s);
     defer t.deinit();
     const d = try at(&t, "Deploy");
+    try testing.expectEqual(@as(f32, 0), s.action.closing);
     t.click(d[0], d[1]);
+    // The droplet melts in at once, and the new label comes in by letters.
+    try testing.expect(!t.hasText("Deploying"));
+    t.advance(0.4);
     try testing.expect(t.hasText("Deploying"));
+    try testing.expectEqual(@as(f32, 1), s.action.closing);
     t.advance(1.6);
     try testing.expect(t.hasText("Deployed"));
+    try testing.expectEqual(@as(f32, 1), s.action.closing);
     s.action = .{};
-    t.settle(2);
+    t.settle(6);
     try testing.expect(t.hasText("Deploy"));
+    try testing.expectEqual(@as(f32, 0), s.action.closing);
+    try testing.expect(!t.ctx.animating);
+}
+
+test "a select's list swells out on a neck that snaps, and joins the button again as it folds" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    try testing.expect(s.select.joined);
+    const b = try at(&t, "Choose a speed");
+    t.click(b[0], b[1]);
+    // Early on the list hangs from the button by its neck.
+    t.advance(0.05);
+    try testing.expect(s.select.joined);
+    try testing.expect(s.select.spring.x > 0 and s.select.spring.x < 0.9);
+    t.settle(2);
+    try testing.expect(!s.select.joined);
+    try testing.expect(s.select.snapped);
+    try testing.expectEqual(@as(f32, 1), s.select.spring.x);
+    t.click(b[0], b[1]);
+    t.settle(6);
+    try testing.expect(s.select.joined);
+    try testing.expectEqual(@as(f32, 0), s.select.out);
+    try testing.expect(!t.ctx.animating);
 }
 
 test "slide to confirm confirms past nine tenths and springs back short of it" {
@@ -241,22 +273,6 @@ test "a toast stands four seconds, then goes" {
     try testing.expect(s.toast.since == null);
 }
 
-test "a field takes typing, and its clear button empties it" {
-    var s: Demo = .{};
-    var t: ui.Tester = undefined;
-    try tester(&t, &s);
-    defer t.deinit();
-    const f = try at(&t, "Search");
-    t.click(f[0], f[1]);
-    t.typeText("glass");
-    t.frame();
-    try testing.expectEqualStrings("glass", s.text.text());
-    // The clear button sits at the field's right end.
-    const r = t.findText("glass") orelse return error.TextNotFound;
-    t.click(r.x - 40 + 320 - 6 - 17, r.y + r.h / 2);
-    try testing.expectEqual(@as(usize, 0), s.text.len);
-}
-
 test "a reel turns to a row clicked under the band, and a notch of the wheel" {
     var s: Demo = .{};
     var t: ui.Tester = undefined;
@@ -282,4 +298,88 @@ test "under reduced motion the switch's knob is where it goes at once" {
     t.click(p[0], p[1]);
     t.frame();
     try testing.expect(!t.ctx.animating);
+}
+
+test "a field's clear button pinches off while there is text, and clears it" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    const r = t.findText("Search") orelse return error.TextNotFound;
+    const f = [2]f32{ r.x + r.w / 2, r.y + r.h / 2 };
+    t.click(f[0], f[1]);
+    t.typeText("glass");
+    t.settle(4);
+    try testing.expectEqualStrings("glass", s.text.text());
+    // The droplet sits at the field's end (the field starts 40 before
+    // its words: padding, icon and gap): its cross clears the text.
+    const end = r.x - 40 + 320 - 20;
+    t.click(end, f[1]);
+    try testing.expectEqual(@as(usize, 0), s.text.len);
+    t.settle(4);
+    try testing.expect(!t.ctx.animating);
+}
+
+test "a field whose value failed shakes, and its message rises in and goes" {
+    var s: Demo = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
+    defer t.deinit();
+    try testing.expect(!t.hasText("Enter a word."));
+    s.bad = t.time;
+    t.advance(0.04);
+    try testing.expect(t.hasText("Enter a word."));
+    try testing.expect(t.ctx.animating);
+    t.advance(2.4);
+    t.frame();
+    try testing.expect(!t.hasText("Enter a word."));
+}
+
+const Finder = struct {
+    s: liquid.SearchState = .{},
+    q: ui.TextBuffer = .{},
+    got: ?liquid.SearchPick = null,
+    const layers = [_]liquid.SearchLayer{
+        .{ .label = "Apps", .icon = ui.lucide.svg("layout-grid"), .items = &.{ "Notes", "Maps" } },
+        .{ .label = "Files", .icon = ui.lucide.svg("folder"), .items = &.{"notes.txt"} },
+    };
+    fn view(f: *Finder, c: *ui.Context) void {
+        _ = c.open(.{ .width = .fill, .height = .fill, .padding = .all(20) }, "page");
+        if (liquid.search(c, &f.s, &f.q, &layers, .{ .width = 448 })) |p| f.got = p;
+        c.end();
+    }
+};
+
+test "a search field buds its layers off when left empty, and grows into its results" {
+    var f: Finder = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&f, Finder.view), .{ .width = 600, .height = 400, .scale = 1 });
+    defer t.deinit();
+    t.settle(1);
+    t.click(100, 44);
+    try testing.expect(f.s.focused);
+    // Two seconds empty under focus, and the layers come out one by one.
+    t.advance(1.9);
+    try testing.expectEqual(@as(f32, 0), f.s.buds[0].x);
+    t.advance(0.3);
+    try testing.expect(f.s.buds[0].x > 0.05);
+    try testing.expect(f.s.buds[0].x > f.s.buds[1].x);
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 1), f.s.buds[1].x);
+    // The second droplet: the field looks in Files alone.
+    t.click(20 + 448 - 24, 44);
+    try testing.expectEqual(@as(?usize, 1), f.s.layer);
+    // (Past the chip of the layer chosen.)
+    t.click(250, 44);
+    t.typeText("note");
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 0), f.s.buds[0].x);
+    try testing.expect(t.hasText("notes.txt"));
+    try testing.expect(!t.hasText("Notes"));
+    try testing.expect(f.s.tall.x > 48);
+    try t.clickText("notes.txt");
+    try testing.expectEqual(@as(usize, 1), f.got.?.layer);
+    try testing.expectEqual(@as(usize, 0), f.q.len);
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 48), f.s.tall.x);
 }

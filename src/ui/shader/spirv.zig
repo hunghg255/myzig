@@ -42,6 +42,26 @@ pub const base_wide: [wide_bytes.len / 4]u32 = blk: {
 };
 const wide_bytes = @embedFile("../vk_spv/vk_fx_effect_wide.spv");
 
+/// An over shader's bases (`effect.Shader.over`): the plain module with
+/// `FX_OVER`, whose entry draws `vec4 effect_rgba(EffectIn)` as it is.
+pub const base_over: [over_bytes.len / 4]u32 = decode(over_bytes);
+const over_bytes = @embedFile("../vk_spv/vk_fx_effect_over.spv");
+pub const base_over_wide: [over_wide_bytes.len / 4]u32 = decode(over_wide_bytes);
+const over_wide_bytes = @embedFile("../vk_spv/vk_fx_effect_over_wide.spv");
+
+fn decode(comptime bytes: []const u8) [bytes.len / 4]u32 {
+    @setEvalBranchQuota(100_000);
+    var w: [bytes.len / 4]u32 = undefined;
+    for (&w, 0..) |*x, i| x.* = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
+    return w;
+}
+
+/// The base of a shader's module.
+pub fn baseOf(comptime wide: bool, comptime over: bool) []const u32 {
+    if (over) return if (wide) &base_over_wide else &base_over;
+    return if (wide) &base_wide else &base;
+}
+
 /// Opcodes used (SPIR-V 1.0).
 pub const op = struct {
     pub const name: u16 = 5;
@@ -248,7 +268,8 @@ pub const Module = struct {
                     m.ext = m.word(i + 1);
                 },
                 op.name => {
-                    if (m.starts(i + 2, len - 2, "effect_color(")) m.color = m.word(i + 1);
+                    // An over shader's base has `effect_rgba` in its place.
+                    if (m.starts(i + 2, len - 2, "effect_color(") or m.starts(i + 2, len - 2, "effect_rgba(")) m.color = m.word(i + 1);
                     if (m.starts(i + 2, len - 2, "backdrop_at(")) m.backdrop = m.word(i + 1);
                 },
                 op.type_void, op.type_bool, op.type_int, op.type_float, op.type_vector, op.type_pointer, op.type_function, op.constant, op.constant_true, op.constant_false => {

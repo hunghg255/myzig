@@ -242,7 +242,7 @@ pub const Fn = struct {
         const v3 = e.ty(.vec3);
         const v4 = e.ty(.vec4);
         const f32_ = e.ty(.f32);
-        m.inst(op.function, &.{ v3, m.color, 0, m.color_type });
+        m.inst(op.function, &.{ if (e.p.over) v4 else v3, m.color, 0, m.color_type });
         m.inst(op.function_parameter, &.{ m.effect_ptr, m.color_param });
         e.in = m.color_param;
         e.label(m.id());
@@ -256,6 +256,11 @@ pub const Fn = struct {
             const pos = m.result(op.f_div, v2, &.{ d, ex.splat(e, .vec2, ex.scale(e)) });
             c = m.result(op.function_call, v4, &.{ e.fns[e.p.entry], e.in, pos });
         } else c = m.result(op.function_call, v4, &.{ e.fns[e.p.entry], e.in });
+        if (e.p.over) {
+            // `effect_rgba`: the fragment as it is.
+            e.leave(op.return_value, &.{c});
+            return m.inst(op.function_end, &.{});
+        }
         const rgb = m.result(op.vector_shuffle, v3, &.{ c, c, 0, 1, 2 });
         const a = m.result(op.composite_extract, f32_, &.{ c, 3 });
         const b = ex.backdropAt(e, p);

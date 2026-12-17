@@ -1,0 +1,24 @@
+// One body of several shapes (`melt.zig`): a rounded box with up to three
+// droplets melted into it, each by its own softness, one after another,
+// so that they leave as a chain. Points, from the effect box's corner.
+uniform body: vec4;
+uniform radius: f32;
+// Each droplet's middle, radius and softness (radius 0: none).
+uniform drop0: vec4;
+uniform drop1: vec4;
+uniform drop2: vec4;
+
+fn drop(p: vec2, s: f32, d: vec4) f32 {
+    if (d.z <= 0) {
+        return s;
+    }
+    return melt(length(p - d.xy) - d.z, s, max(d.w, 0.001));
+}
+
+fn shape(p: vec2) f32 {
+    var s = sdbox(p - body.xy, body.zw, radius);
+    s = drop(p, s, drop0);
+    s = drop(p, s, drop1);
+    s = drop(p, s, drop2);
+    return s;
+}

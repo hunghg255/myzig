@@ -133,6 +133,10 @@ flat; over it is a white pill that turns to clear glass while held
 
 - An `ActionState` holds when it was pressed; set it to `.{}` to start over.
 - `ActionOptions.takes` is how long the action takes, 1.4 s by default.
+- The droplet stays melted in while `pending` and `success` show. Reset,
+  it buds off again on the kit's slow spring, ω 5, ζ 0.72.
+- Each new label comes in letter by letter, 0.25 s each, 0.01 s apart.
+- `ActionOptions.color` is the glass's tint, `#0a6cff` by default.
 - A `GroupItem`'s `icon` is an SVG document, such as `ui.lucide.svg("archive")`.
 - `liquid.pill(dark)` is the glass these use: white on a light page, smoky on a dark one.
 
@@ -147,19 +151,25 @@ if (liquid.menu(c, &s.menu, .{ .label = "Options", .chevron = true }, &.{
 ```
 
 The trigger's glass grows out of it into the panel, as one body, and
-shrinks back to close.
+shrinks back to close. A select's list swells out of its button on a
+neck that stretches and snaps, as the kit's.
 
 | function | |
 |---|---|
 | `popup(c, *PopupState, trigger, opts)` | a panel to fill: returns `?Panel`, close it with `Panel.end()` |
 | `menu(c, *PopupState, trigger, items, opts)` | the item picked, if one was |
-| `select(c, *PopupState, options, chosen, placeholder, opts)` | the choice, with a check on it |
+| `select(c, *SelectState, options, chosen, placeholder, opts)` | the choice |
 | `menuItem(c, item, tokens, dark)` | one row of a panel; true when clicked |
 
 - A `Trigger` has `label`, `icon`, `chevron`, `round`, `width`, `height` and `weight`.
 - `PopupOptions` places the panel: `width`, `above`, `center`, `gap`.
 - A press outside the panel shuts it.
 - It grows on ω 15, ζ 0.72, and shuts on ω 20, ζ 1.
+- A select opens on ω 11, ζ 1 and shuts on ω 26, ζ 0.7. Its neck lets go
+  at a tenth of the way, with a recoil.
+- Its options rise in one by one, 0.06 s apart.
+- `SelectOptions` has `tokens`, `dark`, `width` (256), `height` (48) and
+  `gap` (12).
 
 ## Panels and fields
 
@@ -168,13 +178,53 @@ shrinks back to close.
 | `dialog(c, *bool, opts)` | a pane over the dimmed window; fill it, then `c.end()` twice |
 | `accordion(c, items, open, tone)` | pills that open into cards; returns the open one |
 | `toast(c, *ToastState, news, tone)` | stands at the foot of the window for 4 s |
-| `field(c, *ui.TextBuffer, opts)` | a frosted text field, with a clear button once typed in |
+| `field(c, *ui.TextBuffer, opts)` | a frosted text field; its clear button is a droplet of it |
+| `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | the result picked; its layers bud off as droplets |
 | `reel(c, wheels, opts)` | wheels of values that turn like a drum |
 
 - `liquid.Tone` is `tokens` and `dark` together.
 - A press on the dimmed window shuts a dialog. It rises on ω 14, ζ 0.55.
 - Set `ToastState.since` to `c.time` to show a toast.
+- A field's clear button pinches off its end while there is text.
+  `clearable = false` leaves it out.
+- Set `FieldOptions.invalid_at` to `c.time` when the value fails. The
+  field shakes for 0.2 s, two points each way.
+- Then `message` rises in under it as a pill, and goes up and out 2 s later.
+- Left empty for `layers_after` (2 s) under focus or the pointer, a
+  search field's layers bud off its end, up to three.
+- A droplet's press looks in that layer alone. Typed in, the field grows
+  down into its results, at most `limit`.
 - A reel turns a step for each notch of the wheel, or to a row clicked.
+
+## Melted glass
+
+```zig
+liquid.melt.drops(c, .{ .x = 90, .y = 24, .hx = 90, .hy = 24 }, &.{
+    .{ .x = 210, .y = 24, .r = 24, .k = 16 },
+}, .{ .tint = .hex(0x0a6cff) });
+```
+
+One body of glass made of several shapes, melted by a smooth minimum, as
+the kit's `melt`. The action button, the select, the field and the search
+field draw theirs with it.
+
+| function | |
+|---|---|
+| `melt.drops(c, body, drops, look)` | a rounded box with up to three droplets melted in |
+| `melt.neck(c, body, blob, look, in)` | a box and a panel joined by a neck; `in` clips it |
+| `melt.pill(w, h, t, closing, k, grow, gx, gy)` | the kit's pill and droplet shapes, `t` from merged to apart |
+| `melt.pressLight(c, id, pressed, h)` | the kit's press light: its strength and reach |
+| `melt.Spring` | the kit's spring, solved exactly a step at a time |
+
+- Lengths are points from the corner of the open box.
+- A `Drop`'s `k` is how soft its bridge is. 0 keeps it apart.
+- A `Blob`'s neck is soft where `neck_x` and `neck_w` say, and fades
+  toward the body's far edge.
+- `Look` holds the tint, frost, bend, sheen and press light.
+- The drop shadow is the kit's at the body's height: offset 22 and
+  softness 34 design units of 120.
+- The glass is an over shader. Its shadow and the gap between its shapes
+  show the page sharp.
 
 ## Page turn
 
@@ -256,6 +306,14 @@ On the CPU renderer, 900×640 at 2x, 20 panes of 130×100:
 A shader effect costs more on the CPU than a plain blur: its twin runs
 the whole program, eight pixels at a time. The hillclimb scene `liquid`
 measures it.
+
+The melted glass, the showcase's page at 1280×800, 1x, every frame
+drawn whole by the CPU renderer, ms a frame:
+
+| | average | worst |
+|---|---|---|
+| the action button, pressed, through `success` | 1.0 | 2 to 4.4 |
+| the select opening, its neck stretching and snapping | 1.9 to 2.0 | 2.7 to 3.6 |
 
 The page turn, the showcase's page at 1280×800, every frame of a whole
 turn, ms a frame:

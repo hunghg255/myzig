@@ -88,6 +88,18 @@ pub fn fragment(pos: vec2) vec4 { ... }
 - The color is drawn over what is under the box. Alpha 0 leaves it as it
   is.
 
+A shader may draw a shape of its own, with shadows or halos past it.
+Compile it with `.over = true`:
+
+```zig
+const drop = ui.shader.compileWith("drop", @embedFile("drop.zsl"), .{ .over = true });
+```
+
+- Its alpha shows the frame under it sharp, not the blurred backdrop.
+- Give its box no radius and room around the shape for the shadow.
+- `backdrop()` still reads the blurred backdrop, for the glass itself.
+- The liquid plugin's melted glass is drawn this way (`liquid.melt`).
+
 ## Uniforms
 
 `uniform name: type;` at the top declares a value the view gives each

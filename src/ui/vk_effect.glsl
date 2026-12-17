@@ -28,7 +28,24 @@
 #define EFFECT 1
 #include "gl_fx.glsl"
 
+// An over shader (`effect.Shader.over`, FX_OVER defined before this file)
+// has `effect_rgba` in place of `effect_color`: the main below draws it
+// through `effect_cover` (its alpha) and `effect_color` (its color, not
+// premultiplied), as the emitted GLSL of one does (shader/emit.zig).
+#ifdef FX_OVER
+vec4 effect_rgba(EffectIn i);
+vec4 fx_over;
+float fx_cover(EffectIn i) {
+    float k = effect_cover(i);
+    if (k <= 0.0) return 0.0;
+    fx_over = effect_rgba(i);
+    return k * fx_over.a;
+}
+vec3 effect_color(EffectIn i) { return fx_over.a > 0.0 ? fx_over.rgb / fx_over.a : vec3(0.0); }
+#define effect_cover fx_cover
+#else
 vec3 effect_color(EffectIn i);
+#endif
 
 void main() {
     EffectIn i = effect_in();

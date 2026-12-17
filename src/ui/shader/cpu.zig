@@ -41,6 +41,27 @@ pub fn Twin(comptime p: *const ir.Program) type {
             return out;
         }
 
+        /// An over shader's color as the effect entry draws it
+        /// (`effect.Shader.over`): not premultiplied, clamped and rounded
+        /// to 8 bits; 0 where its alpha is not above 0.
+        pub fn over(in: *const Input) [3]f32 {
+            var s: State = .{ .slots = undefined, .ret = @splat(0), .in = in };
+            const f = comptime p.fns[p.entry];
+            if (f.n_params == 1) {
+                const k = param(in, comptime p.scaleAt());
+                s.slots[f.slot0] = ops.fromF(.{ (in.p[0] - in.rect[0]) / k, (in.p[1] - in.rect[1]) / k, 0, 0 });
+            }
+            _ = block(f.body, f.slot0, &s);
+            const c = ops.f(s.ret);
+            if (!(c[3] > 0)) return .{ 0, 0, 0 };
+            var out: [3]f32 = undefined;
+            inline for (0..3) |i| {
+                const sat = @min(@max(c[i] / c[3], 0), 1);
+                out[i] = @floor(sat * 255 + 0.5) / 255;
+            }
+            return out;
+        }
+
         fn block(comptime n: u16, comptime base: u16, s: *State) Flow {
             const node = comptime p.nodes[n];
             const items = comptime p.list[node.a..][0..node.b].*;

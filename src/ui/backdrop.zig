@@ -7,11 +7,31 @@
 //! twin, which the CPU renderer draws effects with.
 const std = @import("std");
 
+const blur = @import("backdrop_blur.zig");
+
 /// A frame's pixels: BGRA, premultiplied, `width * 4` bytes a row.
-pub const Image = struct {
-    bytes: []u8,
-    width: usize,
-    height: usize,
+pub const Image = blur.Image;
+pub const Span = blur.Span;
+/// Floats a blur's `tmp` holds past its texels (its last lanes read there).
+pub const pad = blur.pad;
+
+/// The buffers a renderer reads its backdrops into, kept from one to the
+/// next and grown as needed.
+pub const Scratch = struct {
+    pix: std.ArrayList(f32) = .empty,
+    tmp: std.ArrayList(f32) = .empty,
+    line: std.ArrayList(f32) = .empty,
+
+    pub fn deinit(s: *Scratch, gpa: std.mem.Allocator) void {
+        s.pix.deinit(gpa);
+        s.tmp.deinit(gpa);
+        s.line.deinit(gpa);
+    }
+
+    fn get(l: *std.ArrayList(f32), gpa: std.mem.Allocator, n: usize) ![]f32 {
+        try l.resize(gpa, @max(l.items.len, n));
+        return l.items[0..n];
+    }
 };
 
 pub const Backdrop = struct {
@@ -58,37 +78,47 @@ pub const Backdrop = struct {
         return .{ (b.x1 - b.x0 + b.down - 1) / b.down, (b.y1 - b.y0 + b.down - 1) / b.down };
     }
 
-    /// Reads the backdrop from `img`.
+    /// Reads the backdrop from `img` (`pix` is the caller's, `deinit`).
     pub fn read(b: *Backdrop, gpa: std.mem.Allocator, img: Image) !void {
+        var s: Scratch = .{};
+        defer {
+            s.tmp.deinit(gpa);
+            s.line.deinit(gpa);
+        }
+        try b.readInto(gpa, &s, img, null);
+        b.pix = try s.pix.toOwnedSlice(gpa);
+    }
+
+    /// Reads the backdrop from `img` into `s` (`pix` is then `s`'s, until
+    /// its next read): all of it, or only the texels `need` (`texelsAt`),
+    /// which are then what they are in all of it.
+    pub fn readInto(b: *Backdrop, gpa: std.mem.Allocator, s: *Scratch, img: Image, need: ?Span) !void {
+        const st: Steps = .of(b, need);
+        if (st.out.empty()) return;
+        b.pix = try Scratch.get(&s.pix, gpa, 4 * b.w * b.h);
+        const tmp = try Scratch.get(&s.tmp, gpa, if (st.blurs()) 4 * b.w * b.h + blur.pad else 0);
+        const line = try Scratch.get(&s.line, gpa, st.lineLen(b));
+        st.read(b, img, tmp, st.down.r0, st.down.r1, line);
+        st.columns(b, tmp, st.out.r0, st.out.r1);
+    }
+
+    /// The texels `sample` reads for the centers of pixels `a` (x0, y0,
+    /// x1, y1), after `readInto` set the size.
+    pub fn texelsAt(b: *const Backdrop, a: [4]usize) Span {
         const size = b.texels();
-        if (size[0] == 0) return;
-        const k = b.down;
-        b.w = size[0];
-        b.h = size[1];
-        b.pix = try gpa.alloc(f32, 4 * b.w * b.h);
-        const inv = 1 / @as(f32, @floatFromInt(k * k));
-        for (0..b.h) |j| for (0..b.w) |i| {
-            var c: [4]f32 = @splat(0);
-            for (0..k) |dy| {
-                const y = @min(b.y0 + j * k + dy, b.y1 - 1);
-                for (0..k) |dx| {
-                    const x = @min(b.x0 + i * k + dx, b.x1 - 1);
-                    const p = img.bytes[4 * (y * img.width + x) ..][0..4];
-                    c[0] += @as(f32, @floatFromInt(p[2])) / 255;
-                    c[1] += @as(f32, @floatFromInt(p[1])) / 255;
-                    c[2] += @as(f32, @floatFromInt(p[0])) / 255;
-                    c[3] += @as(f32, @floatFromInt(p[3])) / 255;
-                }
-            }
-            for (0..4) |ch| b.pix[4 * (j * b.w + i) + ch] = texel(c[ch] * inv);
-        };
-        if (b.radius == 0) return;
-        var wbuf: [max_radius + 1]f32 = undefined;
-        const w = b.weights(&wbuf);
-        const tmp = try gpa.alloc(f32, b.pix.len);
-        defer gpa.free(tmp);
-        for (0..b.h) |j| blurLine(tmp, b.pix, 4, 4 * b.w * j, b.w, w);
-        for (0..b.w) |i| blurLine(b.pix, tmp, 4 * b.w, 4 * i, b.h, w);
+        if (size[0] == 0 or a[2] <= a[0] or a[3] <= a[1]) return .{ .c0 = 0, .c1 = 0, .r0 = 0, .r1 = 0 };
+        const cx = b.span(a[0], a[2], b.x0, size[0]);
+        const cy = b.span(a[1], a[3], b.y0, size[1]);
+        return .{ .c0 = cx[0], .c1 = cx[1], .r0 = cy[0], .r1 = cy[1] };
+    }
+
+    /// The texels [i0, i1) the pixels [p0, p1) sample along an axis:
+    /// `sample`'s arithmetic grows with the pixel.
+    fn span(b: *const Backdrop, p0: usize, p1: usize, org: usize, n: usize) [2]usize {
+        const k: f32 = @floatFromInt(b.down);
+        const lo = (@as(f32, @floatFromInt(p0)) + 0.5 - @as(f32, @floatFromInt(org))) / k - 0.5;
+        const hi = (@as(f32, @floatFromInt(p1 - 1)) + 0.5 - @as(f32, @floatFromInt(org))) / k - 0.5;
+        return .{ clampIndex(@floor(lo), n), clampIndex(@floor(hi) + 1, n) + 1 };
     }
 
     /// The Gaussian's weights from its middle out, unnormalized.
@@ -134,30 +164,76 @@ pub const Backdrop = struct {
 /// 8 texels after downsampling, with room).
 pub const max_radius = 64;
 
-fn clampIndex(v: f32, n: usize) usize {
-    return @intFromFloat(std.math.clamp(v, 0, @as(f32, @floatFromInt(n - 1))));
+/// Reading a backdrop in steps, each over rows of texels apart from one
+/// another (so on several threads at once), every row of a step before
+/// the next: `read` (average) the texels `down` and blur them along rows
+/// (`across`) into `tmp`, then blur `columns` of `out` back: columns read
+/// rows around theirs, which read texels around theirs.
+pub const Steps = struct {
+    down: Span,
+    across: Span,
+    out: Span,
+    wbuf: [max_radius + 1]f32 = undefined,
+    nw: usize = 1,
+
+    /// The steps that read the texels `need` of `b` (null: all), whose
+    /// size it sets.
+    pub fn of(b: *Backdrop, need: ?Span) Steps {
+        const size = b.texels();
+        b.w = size[0];
+        b.h = size[1];
+        const all: Span = .{ .c0 = 0, .c1 = b.w, .r0 = 0, .r1 = b.h };
+        const out = need orelse all;
+        if (b.radius == 0 or out.empty()) return .{ .down = out, .across = .{ .c0 = 0, .c1 = 0, .r0 = 0, .r1 = 0 }, .out = out };
+        const across = out.grown(b.radius, false, b.w, b.h);
+        var st: Steps = .{ .down = across.grown(b.radius, true, b.w, b.h), .across = across, .out = out };
+        st.nw = b.weights(&st.wbuf).len;
+        return st;
+    }
+
+    pub fn blurs(st: *const Steps) bool {
+        return st.nw > 1;
+    }
+
+    /// The floats `read` takes for a row of pixels (`line`).
+    pub fn lineLen(st: *const Steps, b: *const Backdrop) usize {
+        return 4 * (st.down.c1 - st.down.c0) * b.down;
+    }
+
+    /// Averages rows [r0, r1) of `down` into `b.pix`, then blurs them
+    /// along into `tmp`: a row's blur reads only its own texels.
+    pub fn read(st: *const Steps, b: *const Backdrop, img: Image, tmp: []f32, r0: usize, r1: usize, line: []f32) void {
+        var s = st.down;
+        s.r0 = r0;
+        s.r1 = r1;
+        if (s.empty()) return;
+        blur.downsample(b.pix, b.w, img, .{ b.x0, b.y0, b.x1, b.y1 }, b.down, s, line);
+        if (!st.blurs()) return;
+        var a = st.across;
+        a.r0 = r0;
+        a.r1 = r1;
+        blur.rows(tmp, b.pix, b.w, a, st.wbuf[0..st.nw]);
+    }
+
+    /// Blurs rows [r0, r1) of `out` down columns from `tmp` into `b.pix`.
+    pub fn columns(st: *const Steps, b: *const Backdrop, tmp: []const f32, r0: usize, r1: usize) void {
+        if (!st.blurs() or r1 <= r0) return;
+        var s = st.out;
+        s.r0 = r0;
+        s.r1 = r1;
+        blur.columns(b.pix, tmp, b.w, b.h, s, st.wbuf[0..st.nw]);
+    }
+};
+
+pub fn clampIndex(v: f32, n: usize) usize {
+    // Through 32 bits: the same index, without 64-bit conversions.
+    const last: u32 = @intCast(n - 1);
+    return @as(u32, @intFromFloat(std.math.clamp(v, 0, @as(f32, @floatFromInt(last)))));
 }
 
 /// `v` as an 8-bit channel of a texture holds it.
 pub fn texel(v: f32) f32 {
     return @round(std.math.clamp(v, 0, 1) * 255) / 255;
-}
-
-/// Blurs a line of `n` texels `step` apart from `base`, clamping at its ends.
-fn blurLine(dst: []f32, src: []const f32, step: usize, base: usize, n: usize, w: []const f32) void {
-    const rad = w.len - 1;
-    var sum = w[0];
-    for (1..rad + 1) |o| sum += 2 * w[o];
-    for (0..n) |i| {
-        var c: [4]f32 = undefined;
-        for (0..4) |ch| c[ch] = src[base + i * step + ch] * w[0];
-        for (1..rad + 1) |o| {
-            const a = base + (if (i >= o) i - o else 0) * step;
-            const b = base + @min(i + o, n - 1) * step;
-            for (0..4) |ch| c[ch] += (src[a + ch] + src[b + ch]) * w[o];
-        }
-        for (0..4) |ch| dst[base + i * step + ch] = texel(c[ch] / sum);
-    }
 }
 
 test "a backdrop blurs what is under it: stripes to gray" {

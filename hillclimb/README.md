@@ -63,6 +63,9 @@ last`) and with its best (`Δ best`). Changes within ±5% are noise.
 - **dashboard**: 12 cards of text, a large number and a progress bar.
 - **layout**: two columns of 10 cards of wrapping text and tags, one
   counter changing each frame: what layout keeps of what did not change.
+- **glass** (myzig's only): 20 frosted panes (`ui.Effect{ .blur = 12 }`)
+  drifting over stripes that move every frame: each reads and blurs what
+  is under it.
 - **caret**, **spinner** (myzig's only): a page of 108 cards that stays
   as it is but for a caret blinking or a small box turning: what drawing
   only what changed saves.

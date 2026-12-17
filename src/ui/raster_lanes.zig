@@ -52,7 +52,9 @@ pub inline fn blendRun(bytes: []u8, at: usize, src: [4]V, n: usize) void {
         const shift: @Vector(lanes, u5) = @splat(ch * 8);
         const dv: V = @floatFromInt((d >> shift) & @as(W, @splat(0xff)));
         const v = @min(splat(255), src[ch] * splat(255) + dv * inv + splat(0.5));
-        const u: W = @intFromFloat(v);
+        // Through i32 (v is in [0, 255.5]): the same value, a single
+        // instruction where the CPU converts no unsigned lanes.
+        const u: W = @bitCast(@as(@Vector(lanes, i32), @intFromFloat(v)));
         result |= u << shift;
     }
     px.* = @select(u32, keep, d, result);

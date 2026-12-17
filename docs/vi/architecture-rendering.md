@@ -152,7 +152,7 @@ Mỗi renderer GPU dùng một pipeline. Nó upload các instance của frame v�
 Hiệu ứng và layer bị blur cần những gì đã vẽ trước đó. Tại một mốc `effect`, renderer:
 
 1. đọc các pixel quanh hình;
-2. blur chúng (`backdrop.zig`): thu nhỏ lấy trung bình cho blur lớn, rồi Gaussian theo hàng và cột;
+2. blur chúng (`backdrop.zig`): thu nhỏ lấy trung bình cho blur lớn, rồi Gaussian theo hàng và cột (của CPU ở `raster_effects.zig`);
 3. vẽ box từ các pixel đó, qua shader của hiệu ứng hoặc giữ nguyên.
 
 `d3d11.cso` là HLSL được biên dịch trước bằng `zig run src/ui/d3d11_gen.zig`. Chạy lệnh này trên Windows sau khi sửa shader. Nhờ vậy cửa sổ mở ra mà không phải nạp trình biên dịch shader. File bắt đầu bằng hash của mã nguồn. Renderer nào có hash nhúng khác với mã nguồn thì biên dịch mã nguồn lúc khởi động.

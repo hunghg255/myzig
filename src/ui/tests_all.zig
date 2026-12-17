@@ -128,6 +128,7 @@ test {
     _ = @import("gradient.zig");
     _ = @import("effect.zig");
     _ = @import("backdrop.zig");
+    _ = @import("backdrop_test.zig");
     _ = @import("motion.zig");
     _ = @import("motion_keyframes.zig");
     _ = @import("tests_transform.zig");

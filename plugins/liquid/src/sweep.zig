@@ -197,30 +197,62 @@ pub fn Sweep(comptime Look: type) type {
             const across = if (sideways) s.point.y / c.size.h else s.point.x / c.size.w;
             const ob = s.opts.old_bg;
             const nb = s.opts.new_bg;
+            const clock: f32 = @floatCast(c.time - s.began);
+            const at = tr[0] + f.progress * (tr[1] - tr[0]);
+            // Past 1.45 screens from the crest (and the curve behind it)
+            // the band adds less than a thousandth: unless the page dims,
+            // only the strip within that is drawn, to the same pixels.
+            var lo: f32 = 0;
+            var hi: f32 = along;
+            if (f.dusk <= 0) {
+                var a0 = (at - k.curve - 1.45) * along;
+                var a1 = (at + 1.45) * along;
+                if (k.from == .bottom or k.from == .right) {
+                    const t0 = a0;
+                    a0 = along - a1;
+                    a1 = along - t0;
+                }
+                lo = std.math.clamp(@floor(a0), 0, along);
+                hi = std.math.clamp(@ceil(a1), lo, along);
+                if (hi - lo < 1) return;
+            }
             const fx = ui.shaderEffect(c, &band_shader, .{
                 .progress = f.progress,
                 .alpha = std.math.clamp(f.strength * k.alpha, 0, 1.5),
-                .clock = @as(f32, @floatCast(c.time - s.began)),
-                .hue = k.hue,
+                .clock = clock,
+                .tint = k.hue + 0.04 * clock,
                 .center = std.math.clamp(across, 0, 1),
                 .curve = k.curve,
                 .tight = k.tight,
-                .travel = tr,
-                .brightness = k.brightness,
+                .at = at,
                 .swell = k.swell,
                 .dusk = f.dusk,
                 .origin = [2]f32{ s.point.x, s.point.y },
                 .side = @as(f32, @floatFromInt(@backingInt(k.from))),
-                .pal_a = k.palette.a,
-                .pal_b = k.palette.b,
+                .pal_a = times(k.palette.a, k.brightness),
+                .pal_b = times(k.palette.b, k.brightness),
                 .pal_d = k.palette.d,
                 .zone = if (f.phase == .run) time.zone(k, along) else 0,
                 .old_bg = [3]f32{ ob.r, ob.g, ob.b },
                 .new_bg = [3]f32{ nb.r, nb.g, nb.b },
+                .shift = lo,
+                .whole = along,
             }, null, .{});
-            _ = c.leaf(.{ .absolute = true, .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h }, .effect = fx }, .none, "liquid.band");
+            var box: ui.Style = .{ .absolute = true, .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h }, .effect = fx };
+            if (sideways) {
+                box.offset = .{ .x = lo };
+                box.width = .{ .px = hi - lo };
+            } else {
+                box.offset = .{ .y = lo };
+                box.height = .{ .px = hi - lo };
+            }
+            _ = c.leaf(box, .none, "liquid.band");
         }
     };
+}
+
+fn times(v: [3]f32, by: f32) [3]f32 {
+    return .{ v[0] * by, v[1] * by, v[2] * by };
 }
 
 test {

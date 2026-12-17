@@ -105,13 +105,13 @@ pub fn button(c: *ui.Context, label: []const u8, opts: Options) Button {
 /// Where the button was last pressed, in its points: followed while held,
 /// kept as the flash fades.
 fn pressPoint(c: *ui.Context, it: ui.Interaction, r: ui.Rect) [2]f32 {
+    // One channel at a time: making the second may move the first.
     const px = ui.motion.channel(c, it.id, "liquid.px", r.w / 2) orelse return .{ r.w / 2, r.h / 2 };
-    const py = ui.motion.channel(c, it.id, "liquid.py", r.h / 2) orelse return .{ r.w / 2, r.h / 2 };
-    if (it.pressed) {
-        px[0].value = std.math.clamp(c.input.mouse.x - r.x, 0, r.w);
-        py[0].value = std.math.clamp(c.input.mouse.y - r.y, 0, r.h);
-    }
-    return .{ @floatCast(px[0].value), @floatCast(py[0].value) };
+    if (it.pressed) px[0].value = std.math.clamp(c.input.mouse.x - r.x, 0, r.w);
+    const x: f32 = @floatCast(px[0].value);
+    const py = ui.motion.channel(c, it.id, "liquid.py", r.h / 2) orelse return .{ x, r.h / 2 };
+    if (it.pressed) py[0].value = std.math.clamp(c.input.mouse.y - r.y, 0, r.h);
+    return .{ x, @floatCast(py[0].value) };
 }
 
 /// The light leaning 40% toward the pointer, from the middle of `r`.

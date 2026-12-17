@@ -14,22 +14,22 @@ uniform progress: f32;
 uniform alpha: f32;
 // Seconds since the turn began: the palette drifts and ripples with it.
 uniform clock: f32;
-uniform hue: f32;
+// Where the palette is read from: the hue, plus how far it has drifted.
+uniform tint: f32;
 // Where the curve centres, 0 to 1 across.
 uniform center: f32;
 // How far the ends trail the middle, in screens along the travel.
 uniform curve: f32;
 uniform tight: f32;
-// Where the crest starts and ends, in screens from the side it leaves.
-uniform travel: vec2;
-uniform brightness: f32;
+// Where the crest is, in screens from the side it leaves.
+uniform at: f32;
 uniform swell: f32;
 // 0 to 1: how much the page away from `origin` darkens.
 uniform dusk: f32;
 uniform origin: vec2;
 // 0 top, 1 bottom, 2 left, 3 right.
 uniform side: f32;
-// a + b cos(2π(t / 2 + d)).
+// a + b cos(2π(t / 2 + d)), a and b times the brightness.
 uniform pal_a: vec3;
 uniform pal_b: vec3;
 uniform pal_d: vec3;
@@ -38,19 +38,39 @@ uniform pal_d: vec3;
 uniform zone: f32;
 uniform old_bg: vec3;
 uniform new_bg: vec3;
+// The box may be only the strip the band shows in: where it starts along
+// the travel, in points from the window's top or left, and the window's
+// length that way.
+uniform shift: f32;
+uniform whole: f32;
 
 const pi = 3.14159265359;
+// cos(2π × 0.5 × 0.18).
+const cos_spread = 0.84432792550201;
+// normalize(normalize(vec3(0.35, 0.55, 0.9)) + vec3(0, 0, 1)).
+const light = vec3(0.165538, 0.260131, 0.951278);
 
-fn pal(t: f32) vec3 {
-    return pal_a + pal_b * cos((vec3(0.5 * t) + pal_d) * (2 * pi));
+// The palette read at t, half of it, and a quarter each 0.18 either side:
+// cos(x - δ) + cos(x + δ) = 2 cos x cos δ, so one cosine does for three.
+fn pal3(t: f32) vec3 {
+    return pal_a + pal_b * (cos((vec3(0.5 * t) + pal_d) * (2 * pi)) * (0.5 + 0.5 * cos_spread));
 }
 
 pub fn fragment(pos: vec2) vec4 {
-    const res = size();
-    const s = pos / res;
+    var res = size();
+    if (side > 1.5) {
+        res.x = whole;
+    } else {
+        res.y = whole;
+    }
+    var s = pos / res;
+    if (side > 1.5) {
+        s.x = (pos.x + shift) / whole;
+    } else {
+        s.y = (pos.y + shift) / whole;
+    }
     // Up from the bottom, as GL's coordinates are.
     const uvy = 1 - s.y;
-    const at = travel.x + progress * (travel.y - travel.x);
     var across = s.x;
     var axis = s.y;
     var unit = res.y;
@@ -85,10 +105,6 @@ pub fn fragment(pos: vec2) vec4 {
             page = mix(new_bg, page, old);
         }
     }
-    if (abs(d) > 1.5 and dusk <= 0) {
-        return vec4(page, 1);
-    }
-
     const band = exp(-d * d * tight);
     // The slope of the crest, as if it stood up from the page.
     const slope = -2 * d * tight * band;
@@ -98,19 +114,29 @@ pub fn fragment(pos: vec2) vec4 {
     const trail = smoothstep(0, 0.08, behind) * (1 - smoothstep(0.12, 0.65, behind)) * 0.10;
     const halo = exp(-d * d * 2.5) * 0.2 * progress * (1 - progress);
     const intensity = clamp(max(band, trail) + halo * (1 - band), 0, 1);
-
-    const ripple = sin(across * 12 + uvy * 3 + clock * 0.4) * 0.015;
-    const t = n.y * 0.08 + uvy * 0.9 + across * 0.16 + ripple + hue + clock * 0.04;
-    const col = (pal(t) * 0.5 + pal(t - 0.18) * 0.25 + pal(t + 0.18) * 0.25) * brightness;
-
-    const h = normalize(normalize(vec3(0.35, 0.55, 0.9)) + vec3(0, 0, 1));
-    const f = 1 - clamp(n.z, 0, 1);
-    const fresnel = f * f * f;
-    const spec = pow(clamp(dot(n, h), 0, 1), 80);
-
     // Weaker as it comes on and as it leaves the screen.
     const entry = mix(0.2, 1, 4 * progress * (1 - progress));
     const body = intensity * alpha * entry;
+    // Where it shows less than a quarter of a level, it is not drawn.
+    if (body < 0.001 and dusk <= 0) {
+        return vec4(page, 1);
+    }
+
+    const ripple = sin(across * 12 + uvy * 3 + clock * 0.4) * 0.015;
+    const t = n.y * 0.08 + uvy * 0.9 + across * 0.16 + ripple + tint;
+    const col = pal3(t);
+
+    const f = 1 - clamp(n.z, 0, 1);
+    const fresnel = f * f * f;
+    // x^80, as x^64 x^16.
+    const x1 = clamp(dot(n, light), 0, 1);
+    const x2 = x1 * x1;
+    const x4 = x2 * x2;
+    const x8 = x4 * x4;
+    const x16 = x8 * x8;
+    const x64 = x16 * x16 * x16 * x16;
+    const spec = x64 * x16;
+
     const high = band * alpha * entry * swell;
     const emit = (col * fresnel * 0.55 + vec3(spec * 1.1)) * high;
     var a = min(body + (fresnel * 0.4 + spec * 0.9) * high, 1);

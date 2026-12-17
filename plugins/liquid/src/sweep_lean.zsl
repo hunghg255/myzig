@@ -33,16 +33,29 @@ const trough_px = 8.0;
 const wake_px = 14.0;
 const split_px = 2.0;
 
+// Sixteen readings on a golden-angle spiral, radius r: the kit's, its
+// directions and radii worked out ahead (cos and sin of i × 2.39996,
+// √(i / 16)).
 fn soft(p: vec2, r: f32) vec3 {
     if (r < 0.4) {
         return backdrop(p).rgb;
     }
     var acc = backdrop(p).rgb;
-    for (0..15) |i| {
-        const fi = f32(i) + 1;
-        const a = fi * 2.39996;
-        acc += backdrop(p + vec2(cos(a), sin(a)) * (sqrt(fi / 16) * r)).rgb;
-    }
+    acc += backdrop(p + vec2(-0.184342, 0.168873) * r).rgb;
+    acc += backdrop(p + vec2(0.030907, -0.352200) * r).rgb;
+    acc += backdrop(p + vec2(0.263465, 0.343637) * r).rgb;
+    acc += backdrop(p + vec2(-0.492358, -0.087085) * r).rgb;
+    acc += backdrop(p + vec2(0.471669, -0.300048) * r).rgb;
+    acc += backdrop(p + vec2(-0.158963, 0.591380) * r).rgb;
+    acc += backdrop(p + vec2(-0.304875, -0.586985) * r).rgb;
+    acc += backdrop(p + vec2(0.664207, 0.242548) * r).rgb;
+    acc += backdrop(p + vec2(-0.693251, 0.286187) * r).rgb;
+    acc += backdrop(p + vec2(0.335057, -0.716057) * r).rgb;
+    acc += backdrop(p + vec2(0.248181, 0.791142) * r).rgb;
+    acc += backdrop(p + vec2(-0.749312, -0.434203) * r).rgb;
+    acc += backdrop(p + vec2(0.880356, -0.193582) * r).rgb;
+    acc += backdrop(p + vec2(-0.537950, 0.765252) * r).rgb;
+    acc += backdrop(p + vec2(-0.124476, -0.960211) * r).rgb;
     return acc / 16;
 }
 

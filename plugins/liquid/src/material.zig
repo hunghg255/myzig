@@ -80,6 +80,9 @@ pub const State = struct {
     /// The press flash, 0 to 1, and where it was pressed in the box.
     press: f32 = 0,
     press_at: [2]f32 = .{ 0, 0 },
+    /// With a reach (points), the press is the kit's GLOW (its amount:
+    /// 3.55 for one press), fading as exp(-d²/reach²), with no white.
+    press_reach: f32 = 0,
     /// The rim bends this many times as far (a swelling button's).
     swell: f32 = 1,
     /// The light's direction, when not the material's (the pointer's).
@@ -105,6 +108,7 @@ pub fn effect(c: *ui.Context, m: Material, s: State, radius: f32) *const ui.Effe
         .saturation = m.saturation,
         .press = s.press,
         .press_at = s.press_at,
+        .press_reach = s.press_reach,
     }, null, .{ .blur = m.blur });
 }
 

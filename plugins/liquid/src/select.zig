@@ -74,6 +74,9 @@ pub const SelectState = struct {
     /// the glass lights there, and the light goes in with it.
     pick_down: bool = false,
     pick_at: [2]f32 = .{ 0.5, 0.5 },
+    /// The frame its springs last stepped: a frame built again (a click
+    /// changes state) steps them once.
+    stepped: f64 = -1,
 };
 
 /// One frame of an opening, as the kit records it.
@@ -101,16 +104,28 @@ pub fn select(c: *ui.Context, s: *SelectState, options: []const []const u8, chos
     const b = c.open(.{ .direction = .row, .width = .{ .px = opts.width }, .height = .{ .px = h }, .padding = .{ .left = 20, .right = 16 }, .align_items = .center, .control = true }, opts.key);
     const it = c.interact(b, .{ .focusable = true, .keys = true });
     if (it.hovered) c.cursor = .hand;
+    // Opened or shut by a key, the list is there or gone at once, as the kit's.
+    var by_key = false;
     if (it.clicked) {
         s.open = !s.open;
+        by_key = !c.input.released;
         c.changed = true;
         if (s.open) s.highlight = if (chosen) |k| k else first(options.len, opts.disabled);
     }
-    if (ui.motion.reduced(c)) {
-        // Less motion: the list is where it goes at once.
+    if (s.open and c.input.key == .escape) {
+        s.open = false;
+        by_key = true;
+        c.changed = true;
+    }
+    if (ui.motion.reduced(c) or by_key) {
+        // Less motion, or a key: the list is where it goes at once.
         const goal: f32 = if (s.open) 1 else 0;
-        s.* = .{ .open = s.open, .spring = .{ .x = goal }, .bridge = .{ .x = 1 - goal }, .reveal = if (s.open) 99 else 0, .out = goal, .pushed = s.open, .snapped = s.open, .joined = !s.open, .was_joined = !s.open };
+        s.* = .{ .open = s.open, .spring = .{ .x = goal }, .bridge = .{ .x = 1 - goal }, .reveal = if (s.open) 99 else 0, .out = goal, .pushed = s.open, .snapped = s.open, .joined = !s.open, .was_joined = !s.open, .highlight = s.highlight, .stepped = c.time };
+    } else if (s.stepped == c.time) {
+        // Built again this frame: stepped already.
+        c.animationFrame();
     } else if (step(s, @min(c.dt, 0.05), options.len)) c.animationFrame();
+    s.stepped = c.time;
     const gx = ui.motion.animateTo(c, it.id, "liquid.gx", if (it.hovered and !s.open) 1 else 0, melt_spring(17, 0.42));
     const gy = ui.motion.animateTo(c, it.id, "liquid.gy", if (it.hovered and !s.open) 1 else 0, melt_spring(12, 0.34));
     const lit = melt.pressLight(c, it.id, it.pressed, h);
@@ -253,7 +268,9 @@ fn rewound(s: *SelectState, dt: f32, n: usize) bool {
         const shown = @as(f32, @floatFromInt(@min(n, 7))) * gooey.items_gap + gooey.items_fade;
         var i = s.rec_len - 1;
         while (i > 0 and s.rec[i].open >= 0.995 and s.rec[i].bridge <= 0.02 and s.rec[i].reveal >= shown) i -= 1;
-        s.rewind = s.rec[@min(i + 1, s.rec_len - 1)].t;
+        // The kit's surface starts back two frames after the close (its
+        // render and the closing style), measured: they keep it where it is.
+        s.rewind = s.rec[@min(i + 1, s.rec_len - 1)].t + 2 * 0.016 * gooey.close_speed / gooey.open_speed;
     }
     const at = s.rewind orelse return false;
     const left = at - dt * gooey.close_speed / gooey.open_speed;

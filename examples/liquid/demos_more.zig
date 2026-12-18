@@ -28,7 +28,12 @@ const news = [_]liquid.ToastNews{
     .{ .title = "Invoice sent", .description = "Inès Moreau · $240.00", .action = "View" },
 };
 
-const times = [_][]const u8{ "In an hour", "Tonight", "Tomorrow morning" };
+const Time = struct { label: []const u8, icon: []const u8 };
+const times = [_]Time{
+    .{ .label = "In an hour", .icon = ui.lucide.svg("alarm-clock") },
+    .{ .label = "Tonight at 8", .icon = ui.lucide.svg("moon") },
+    .{ .label = "Tomorrow morning", .icon = ui.lucide.svg("sunrise") },
+};
 
 pub const More = struct {
     speed: ?usize = null,
@@ -65,13 +70,13 @@ pub const More = struct {
         } else if (eq(slug, "dropdown-menu")) {
             var o = opts;
             o.over = true;
-            o.width = 200;
             o.key = "options";
-            _ = liquid.menu(c, &m.dropdown, .{ .label = "Options", .chevron = true, .height = 48 }, &.{
-                .{ .label = "Edit", .icon = ui.lucide.svg("pencil") },
+            _ = liquid.menu(c, &m.dropdown, .{ .label = "Options", .chevron = true, .height = 48, .padding = 24, .weight = .semibold }, &.{
+                .{ .label = "Rename", .icon = ui.lucide.svg("pencil") },
                 .{ .label = "Duplicate", .icon = ui.lucide.svg("copy") },
-                .{ .label = "Share", .icon = ui.lucide.svg("share") },
-                .{ .label = "Delete", .icon = ui.lucide.svg("trash-2") },
+                .{ .label = "Share", .icon = ui.lucide.svg("share-2") },
+                .{ .separator = true },
+                .{ .label = "Delete", .icon = ui.lucide.svg("trash-2"), .destructive = true },
             }, o);
         } else if (eq(slug, "menu")) {
             var o = opts;
@@ -79,29 +84,35 @@ pub const More = struct {
             o.key = "more";
             _ = liquid.menu(c, &m.menu, .{ .icon = ui.lucide.svg("ellipsis"), .round = true, .height = 48 }, &.{
                 .{ .label = "Save to library", .icon = ui.lucide.svg("heart") },
-                .{ .label = "Share", .icon = ui.lucide.svg("share") },
+                .{ .label = "Share", .icon = ui.lucide.svg("share-2") },
                 .{ .label = "Download", .icon = ui.lucide.svg("download") },
-                .{ .label = "Move to", .icon = ui.lucide.svg("folder-input") },
+                .{ .label = "Move to", .icon = ui.lucide.svg("folder-input"), .items = &.{ .{ .label = "Favourites" }, .{ .label = "Archive" }, .{ .label = "New folder…" } } },
+                .{ .separator = true },
+                .{ .label = "Delete", .icon = ui.lucide.svg("trash-2"), .destructive = true },
             }, o);
         } else if (eq(slug, "popover")) {
             var o = opts;
-            o.width = 300;
+            o.width = 288;
             o.over = true;
+            o.padding = 16;
+            o.spacing = 12;
             o.key = "remind";
-            const label = if (m.reminder) |r| times[r] else "Remind me";
-            if (liquid.popup(c, &m.popover, .{ .label = label, .icon = ui.lucide.svg("alarm-clock"), .height = 44 }, o)) |p| {
-                _ = c.open(.{ .padding = .all(10), .gap = 6 }, "words");
-                ui.text(c, "Remind me", .{ .size = 15, .weight = .bold, .color = tone.tokens.text });
-                ui.text(c, "We will send one notification, then leave you alone.", .{ .size = 13, .color = tone.tokens.muted, .wrap = true, .leading = 1.35 });
+            const label = if (m.reminder) |r| times[r].label else "Remind me";
+            if (liquid.popup(c, &m.popover, .{ .label = label, .icon = ui.lucide.svg("alarm-clock"), .height = 48 }, o)) |p| {
+                _ = c.open(.{ .padding = .xy(4, 0), .gap = 4 }, "words");
+                ui.text(c, "Remind me", .{ .size = 16, .weight = .semibold, .color = tone.tokens.text });
+                ui.text(c, "We will send one notification, then leave you alone.", .{ .size = 14, .color = tone.tokens.text.alpha(0.7), .wrap = true, .leading = 1.35 });
                 c.end();
+                _ = c.open(.{ .width = .fill, .gap = 6 }, "times");
                 for (times, 0..) |t, i| {
                     c.keyed(i);
-                    if (liquid.menuItem(c, .{ .label = t, .icon = ui.lucide.svg("clock") }, tone.tokens, tone.dark)) {
+                    if (liquid.quietButton(c, .{ .label = t.label, .icon = t.icon }, tone.tokens)) {
                         m.reminder = i;
                         m.popover.open = false;
                         c.changed = true;
                     }
                 }
+                c.end();
                 p.end();
             }
         } else if (eq(slug, "dialog")) {

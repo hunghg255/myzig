@@ -2,7 +2,8 @@
 // edge of a thick lens), split a little into colours there, tinted, and lit:
 // a thin rim line facing `light`, a shade just inside it, a sheen across
 // the top, a warm caustic along the bottom. `glow` lifts the glass (hover);
-// `press` flashes light where it was pressed (`press_at`).
+// `press` flashes light where it was pressed (`press_at`); with a `press_reach`,
+// it is the kit's GLOW alone: the lightness lifted, fading as exp(-d²).
 //
 // Re-derived from the liquid-glass kit (MIT, Bilal Abdullah Gürşen):
 // its "edge" bend, colour split, rim and GLOW/LIGHT, in myzig's terms.
@@ -24,6 +25,7 @@ uniform shade: f32;
 uniform saturation: f32;
 uniform press: f32;
 uniform press_at: vec2;
+uniform press_reach: f32;
 
 fn sdbox(p: vec2, b: vec2, r: f32) f32 {
     const q = abs(p) - b + vec2(r);
@@ -116,7 +118,13 @@ pub fn fragment(pos: vec2) vec4 {
         const top = 1 - smoothstep(-half.y, half.y * 0.15, p.y);
         col += (vec3(1) - col) * (sheen * top * top);
     }
-    if (glow > 0 or press > 0) {
+    if (press > 0 and press_reach > 0) {
+        // GLOW: light let in at one point, fading smoothly with distance.
+        const gd = (p + half - press_at) / press_reach;
+        const gl = press * exp(-dot(gd, gd));
+        const l = max(luma(col), 0.0001);
+        col *= pow(l, 1 / (1 + gl)) / l;
+    } else if (glow > 0 or press > 0) {
         // GLOW: the hue kept, its lightness lifted; brightest where pressed.
         const reachp = clamp(max(half.x, half.y) * 1.8, 36, 180);
         const dp = length(p + half - press_at) / reachp;

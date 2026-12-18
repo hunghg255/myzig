@@ -406,4 +406,5 @@ test {
     _ = @import("tests_sweep.zig");
     _ = @import("tests_components.zig");
     _ = @import("tests_ripple.zig");
+    _ = @import("tests_menus.zig");
 }

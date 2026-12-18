@@ -39,7 +39,7 @@ const Demo = struct {
         _ = c.open(.{ .gap = 24, .width = .{ .px = 420 } }, "right");
         s.speed = liquid.select(c, &s.select, &.{ "Standard", "Express" }, s.speed, "Choose a speed", .{ .key = "speed" });
         _ = c.open(.{ .direction = .row, .gap = 16 }, "row");
-        if (liquid.menu(c, &s.menu, .{ .label = "Options" }, &.{ .{ .label = "Edit" }, .{ .label = "Share" } }, .{ .key = "options" })) |k| s.picked = k;
+        if (liquid.menu(c, &s.menu, .{ .label = "Options" }, &.{ .{ .label = "Edit" }, .{ .label = "Share" } }, .{ .key = "options" })) |k| s.picked = k.item;
         if (liquid.button(c, "Rename", .{}).clicked) s.dialog = true;
         if (liquid.button(c, "Notify", .{}).clicked) s.toast.since = c.time;
         c.end();

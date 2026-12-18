@@ -150,10 +150,12 @@ flat; over it is a white pill that turns to clear glass while held
 
 ```zig
 s.speed = liquid.select(c, &s.select, &.{ "Standard", "Express" }, s.speed, "Choose a speed", .{});
-if (liquid.menu(c, &s.menu, .{ .label = "Options", .chevron = true }, &.{
-    .{ .label = "Edit", .icon = ui.lucide.svg("pencil") },
-    .{ .label = "Share", .icon = ui.lucide.svg("share") },
-}, .{})) |picked| s.run(picked);
+if (liquid.menu(c, &s.menu, .{ .icon = ui.lucide.svg("ellipsis"), .round = true, .height = 48 }, &.{
+    .{ .label = "Share", .icon = ui.lucide.svg("share-2") },
+    .{ .label = "Move to", .items = &.{ .{ .label = "Archive" }, .{ .label = "New folder…" } } },
+    .{ .separator = true },
+    .{ .label = "Delete", .icon = ui.lucide.svg("trash-2"), .destructive = true },
+}, .{ .center = true })) |pick| s.run(pick.item, pick.sub);
 ```
 
 The trigger's glass grows out of it into the panel, as one body, and
@@ -163,13 +165,32 @@ neck that stretches and snaps, as the kit's.
 | function | |
 |---|---|
 | `popup(c, *PopupState, trigger, opts)` | a panel to fill: returns `?Panel`, close it with `Panel.end()` |
-| `menu(c, *PopupState, trigger, items, opts)` | the item picked, if one was |
+| `menu(c, *PopupState, trigger, items, opts)` | the `MenuPick` made, if one was: `item`, and `sub` in a submenu |
 | `select(c, *SelectState, options, chosen, placeholder, opts)` | the choice |
 | `menuItem(c, item, tokens, dark)` | one row of a panel; true when clicked |
+| `menuSeparator(c, tokens)` | a line between rows |
+| `quietButton(c, item, tokens)` | a popover's button: a faint pill; true when clicked |
 
-- A `Trigger` has `label`, `icon`, `chevron`, `round`, `width`, `height` and `weight`.
+- A `Trigger` has `label`, `icon`, `chevron`, `round`, `width`, `height`,
+  `weight`, `size` and `padding`.
 - `PopupOptions` places the panel: `width`, `above`, `center`, `gap`.
-- A press outside the panel, or Escape, shuts it.
+  `padding` and `spacing` are its room inside.
+- A `MenuItem` has `label`, `icon`, `checked`, `destructive` (red),
+  `separator` and `items`, a submenu.
+- A submenu opens beside its row when the pointer rests on it, or on a
+  click. A separator takes no index.
+- A press outside the panel or its submenu shuts it.
+- Opened or shut by a key, Escape included, the panel is there or gone at
+  once. A click keeps the motion.
+- A press on the trigger lights it where it lands (the kit's GLOW). A
+  pick lights the panel around the choice.
+- Without `over`, the glass grows as the kit's Menu (MENU, `grow_tune`):
+  - The edge that leads and the size run on springs of their own, on each
+    axis. The glass lands past the panel and settles.
+  - It opens on a period of 0.94 s and shuts on 0.56 s, as one.
+  - It is a pill on the way and takes its corners near the end.
+  - The label goes at once. The content comes into focus from a blur of
+    8 points, 22% larger, from the edge by the trigger.
 - `PopupOptions.over` opens the panel over its trigger, centred on it, as
   the kit's dropdown menu with `over="center"` and its popover do (MORPH):
   - The press throws the trigger down. Its label goes at once.
@@ -177,9 +198,11 @@ neck that stretches and snaps, as the kit's.
     further to go runs on ω 30, ζ 1; the other on ω 16, ζ 0.58.
   - It is carried 60 points above its place and comes down on ω 9.
   - It is a pill on the way, and takes its corners as it settles (ω 12).
-    The content comes in with it, as large as the glass is far along.
+    The content comes into focus with it, from a blur of 5.5 points.
+  - The light of the press covers the card until it is a tenth of the way
+    out, then fades.
   - Shut, the content goes in 0.12 s and the card slides back on ω 14, ζ 1.
-- It grows on ω 15, ζ 0.72, and shuts on ω 20, ζ 1.
+    The label comes back letter by letter, 0.01 s apart.
 - A select opens on ω 11, ζ 1. Its neck lets go at a tenth of the way,
   with a recoil.
 - Its options rise in one by one, 0.06 s apart.

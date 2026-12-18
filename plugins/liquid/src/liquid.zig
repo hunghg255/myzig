@@ -88,7 +88,12 @@ pub const Panel = menus.Panel;
 pub const popup = menus.popup;
 pub const MenuItem = menus.Item;
 pub const menuItem = menus.item;
+pub const menuSeparator = menus.separator;
+pub const quietButton = menus.quiet;
 pub const menu = menus.menu;
+pub const MenuPick = menus.Pick;
+/// The numbers of a popup whose trigger's glass grows into it (the kit's MENU).
+pub const grow_tune = @import("grow.zig").tune;
 /// The springs and numbers of a popup that opens over its trigger.
 pub const MorphSprings = @import("morph.zig").Springs;
 pub const morph_tune = @import("morph.zig").tune;
@@ -141,4 +146,6 @@ test {
     _ = sweep_mod;
     _ = gather_mod;
     _ = @import("morph.zig");
+    _ = @import("grow.zig");
+    _ = @import("glow.zig");
 }

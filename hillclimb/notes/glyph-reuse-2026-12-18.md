@@ -66,3 +66,23 @@ reuse ..." and "paint: replay ..."):
 - `tests_paint_glyphs.zig` paints frames both ways (scrolled by whole and
   fractional points, moved sideways, recolored, cut, wrapped, selectable,
   styled, fonts changed) and compares the instances byte for byte.
+
+## An open-addressed table of its own
+
+The first version kept lines in `std.AutoHashMapUnmanaged`. The table
+of its own needs no hashing (slots are box ids, hashes already) and no
+map instantiated for apps. With it, the change costs counter and hello
+3.3 KB in ReleaseSmall (the map version was not measured alone). Its run ("paint:
+glyph lines in an open-addressed table ..."), against the baseline:
+
+| scene | paint before | paint, table |
+|---|---|---|
+| scroll | 0.059 | 0.034 |
+| list | 0.048 | 0.026 |
+| layout | 0.112 | 0.042 |
+| caret | 0.079 | 0.030 |
+| text | 0.146 | 0.155 |
+
+The text scene is within the noise of a shared machine (boxes, with no
+text, read 0.039 then 0.053 in these runs). `--hash` is unchanged again,
+in part and whole.

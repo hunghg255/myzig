@@ -96,7 +96,7 @@ pub fn place(s: *Surface) void {
         s.ime.field = id;
         if (s.ime.composing) {
             s.ime.composing = false;
-            gtk.api.gtk_im_context_reset(s.im);
+            reset(s.im);
         }
     }
     const f = s.ctx.focused_text orelse return;
@@ -105,6 +105,13 @@ pub fn place(s: *Surface) void {
     if (std.meta.eql(rect, s.ime.placed)) return;
     s.ime.placed = rect;
     gtk.api.gtk_im_context_set_cursor_location(s.im, &rect);
+}
+
+/// gtk_im_context_reset, looked up the first time a composition is dropped.
+fn reset(im: *anyopaque) void {
+    const lib = std.c.dlopen("libgtk-3.so.0", .{ .NOW = true }) orelse return;
+    const f: *const fn (im: *anyopaque) callconv(.c) void = @ptrCast(@alignCast(std.c.dlsym(lib, "gtk_im_context_reset") orelse return));
+    f(im);
 }
 
 fn px(v: f32) c_int {

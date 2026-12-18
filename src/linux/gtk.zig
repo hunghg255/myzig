@@ -70,7 +70,6 @@ pub const Api = struct {
     gtk_im_context_filter_keypress: *const fn (im: *anyopaque, event: *Event) callconv(.c) c_int,
     gtk_im_context_focus_in: *const fn (im: *anyopaque) callconv(.c) void,
     gtk_im_context_focus_out: *const fn (im: *anyopaque) callconv(.c) void,
-    gtk_im_context_reset: *const fn (im: *anyopaque) callconv(.c) void,
     gtk_im_context_set_cursor_location: *const fn (im: *anyopaque, rect: *const Rectangle) callconv(.c) void,
     gtk_im_context_get_preedit_string: *const fn (im: *anyopaque, str: *?[*:0]u8, attrs: ?*anyopaque, cursor: *c_int) callconv(.c) void,
     gtk_clipboard_get: *const fn (selection: ?*anyopaque) callconv(.c) *anyopaque,

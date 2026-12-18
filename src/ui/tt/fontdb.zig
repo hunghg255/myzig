@@ -24,17 +24,17 @@ const sans = [_][]const u8{ "Inter", "Geist", "Segoe UI", "Noto Sans", "Cantarel
 const monos = [_][]const u8{ "JetBrains Mono", "Geist Mono", "Cascadia Mono", "Consolas", "Noto Sans Mono", "DejaVu Sans Mono", "Ubuntu Mono", "Liberation Mono", "Menlo", "Courier New" };
 /// Where characters a font lacks are looked for first.
 const fallbacks = [_][]const u8{ "Noto Sans", "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols", "Noto Sans Symbols2", "Arial Unicode MS", "Symbola" };
-/// CJK families by the language whose glyph forms they draw (those with
+/// CJK families by the language whose glyph forms they draw, one a line (those with
 /// TrueType outlines are read; CFF ones, such as most of Noto Sans CJK and
 /// Source Han Sans, are skipped where they fail to load). The text's
 /// language's come first (`text_lang.zig`).
 const groups = [_]lang.Cjk{ .ja, .zh_hans, .zh_hant, .ko };
 const CjkFace = struct { face: u32, group: lang.Cjk };
-const cjk_families = [_][]const []const u8{
-    &.{ "Noto Sans JP", "Noto Sans CJK JP", "Source Han Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "MS Gothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "IPAexGothic", "IPAGothic", "IPAPGothic", "TakaoGothic", "VL Gothic" },
-    &.{ "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", "Microsoft YaHei UI", "PingFang SC", "SimHei", "SimSun", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Droid Sans Fallback" },
-    &.{ "Noto Sans TC", "Noto Sans CJK TC", "Source Han Sans TC", "Microsoft JhengHei", "Microsoft JhengHei UI", "PingFang TC", "MingLiU", "PMingLiU" },
-    &.{ "Noto Sans KR", "Noto Sans CJK KR", "Source Han Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", "NanumGothic", "UnDotum", "Gulim" },
+const cjk_families = [_][]const u8{
+    "Noto Sans JP\nNoto Sans CJK JP\nSource Han Sans JP\nYu Gothic\nYu Gothic UI\nMeiryo\nMS Gothic\nHiragino Sans\nHiragino Kaku Gothic ProN\nIPAexGothic\nIPAGothic\nIPAPGothic\nTakaoGothic\nVL Gothic",
+    "Noto Sans SC\nNoto Sans CJK SC\nSource Han Sans SC\nMicrosoft YaHei\nMicrosoft YaHei UI\nPingFang SC\nSimHei\nSimSun\nWenQuanYi Zen Hei\nWenQuanYi Micro Hei\nDroid Sans Fallback",
+    "Noto Sans TC\nNoto Sans CJK TC\nSource Han Sans TC\nMicrosoft JhengHei\nMicrosoft JhengHei UI\nPingFang TC\nMingLiU\nPMingLiU",
+    "Noto Sans KR\nNoto Sans CJK KR\nSource Han Sans KR\nMalgun Gothic\nApple SD Gothic Neo\nNanumGothic\nUnDotum\nGulim",
 };
 
 extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
@@ -270,7 +270,8 @@ pub const Db = struct {
         };
         for (0..cjk_families.len) |k| {
             const g = if (k == 0) first else if (k <= first) k - 1 else k;
-            for (cjk_families[g]) |n| if (db.family(n, weight, false)) |face| {
+            var names = std.mem.splitScalar(u8, cjk_families[g], '\n');
+            while (names.next()) |n| if (db.family(n, weight, false)) |face| {
                 for (db.cjk_faces.items) |e| {
                     if (e.face == face) break;
                 } else db.cjk_faces.append(db.gpa, .{ .face = face, .group = groups[g] }) catch return;

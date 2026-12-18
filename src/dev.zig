@@ -5,6 +5,9 @@
 //!   --myzig-snapshot=PNG    render the first native UI window offscreen to PNG and exit
 //!   --myzig-script=STEPS    with --myzig-snapshot: steps run first (see ui.Tester.runScript:
 //!                            click, move, type, key, scroll, drag:A>B, wait, frames:N, live, resize)
+//!   --myzig-tree[=JSON]     write the first native UI window's element tree (roles, names,
+//!                            rectangles, states) as JSON, to the file or stdout, and exit;
+//!                            with --myzig-script, after the steps; with --myzig-snapshot too
 //!   --myzig-dark            with --myzig-snapshot: the dark appearance
 //!   --myzig-wait=SECONDS    with --myzig-snapshot: run the event loop that long first, so
 //!                            processes, timers and replies the app waits for arrive
@@ -18,6 +21,8 @@ const runFor = @import("platform.zig").runFor;
 pub const Flags = struct {
     generate_dir: ?[]const u8 = null,
     snapshot: ?[]const u8 = null,
+    /// `--myzig-tree`: where to write the element tree; "" for stdout.
+    tree: ?[]const u8 = null,
     script: []const u8 = "",
     dark: bool = false,
     hidden: bool = false,
@@ -34,11 +39,19 @@ pub const Flags = struct {
             if (value(arg, "--myzig-script=")) |v| f.script = try arena.dupe(u8, v);
             if (value(arg, "--myzig-eval=")) |v| f.eval = try arena.dupe(u8, v);
             if (value(arg, "--myzig-wait=")) |v| f.wait = std.fmt.parseFloat(f64, v) catch 0;
+            if (value(arg, "--myzig-tree=")) |v| f.tree = try arena.dupe(u8, v);
+            if (std.mem.eql(u8, arg, "--myzig-tree")) f.tree = "";
             if (std.mem.eql(u8, arg, "--myzig-dark")) f.dark = true;
             if (std.mem.eql(u8, arg, "--myzig-hidden")) f.hidden = true;
         }
-        if (f.snapshot != null or f.eval != null or f.generate_dir != null) f.hidden = true;
+        if (f.offscreen() or f.eval != null or f.generate_dir != null) f.hidden = true;
         return f;
+    }
+
+    /// Whether the run renders or describes a window offscreen and exits
+    /// (`--myzig-snapshot`, `--myzig-tree`): no display is needed.
+    pub fn offscreen(f: Flags) bool {
+        return f.snapshot != null or f.tree != null;
     }
 
     /// Whether the run is headless (hidden, a snapshot, evaluating pages,
@@ -53,8 +66,9 @@ pub const Flags = struct {
     }
 };
 
-/// Renders the first window of native UI offscreen, after the script.
-pub fn snapshot(app: anytype, path: []const u8) !void {
+/// Renders the first window of native UI offscreen, after the script,
+/// and writes its element tree (`--myzig-tree`).
+pub fn snapshot(app: anytype) !void {
     // Live state first: the event loop runs, without a visible window.
     var waited: f64 = 0;
     while (waited < app.flags.wait) : (waited += 0.05) runFor(0.05);
@@ -72,9 +86,27 @@ pub fn snapshot(app: anytype, path: []const u8) !void {
         }.f };
         t.settle(2);
         try t.runScript(app.flags.script);
-        try t.screenshot(path);
-        std.debug.print("myzig: wrote {s} ({d}x{d} points at {d}x)\n", .{ path, t.size.w, t.size.h, t.scale });
+        if (app.flags.snapshot) |path| {
+            try t.screenshot(path);
+            std.debug.print("myzig: wrote {s} ({d}x{d} points at {d}x)\n", .{ path, t.size.w, t.size.h, t.scale });
+        }
+        if (app.flags.tree) |path| try writeTree(app.io, &t, path);
         return;
     }
     return error.NoNativeWindow;
+}
+
+/// The tester's element tree as JSON, into the file at `path` ("": stdout).
+fn writeTree(io: std.Io, t: *ui.Tester, path: []const u8) !void {
+    var buf: [4096]u8 = undefined;
+    if (path.len == 0) {
+        var out = std.Io.File.stdout().writer(io, &buf);
+        try t.tree(&out.interface);
+        return out.interface.flush();
+    }
+    const file = try std.Io.Dir.cwd().createFile(io, path, .{});
+    defer file.close(io);
+    var out = file.writer(io, &buf);
+    try t.tree(&out.interface);
+    try out.interface.flush();
 }

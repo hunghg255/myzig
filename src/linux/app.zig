@@ -114,7 +114,7 @@ pub const App = struct {
             .opened_at_login = app_common.Launch.atLogin(init),
             .debug = init.environ_map.get("MYZIG_DEBUG") != null,
         };
-        const no_display = flags.snapshot != null or flags.generate_dir != null;
+        const no_display = flags.offscreen() or flags.generate_dir != null;
         if (!no_display) {
             if (!gtk.load()) return error.GtkMissing;
             if (!initGtk()) return error.NoDisplay;
@@ -200,7 +200,7 @@ pub const App = struct {
 
     pub fn run(self: *App) !void {
         if (self.flags.generate_dir) |dir| return self.bindings.writeClient(self.gpa, self.io, dir);
-        if (self.flags.snapshot) |path| return dev.snapshot(self, path);
+        if (self.flags.offscreen()) return dev.snapshot(self);
         if (self.stopping or !self.gui) return;
         self.running = true;
         // The portal's appearance changes arrive on the bus.

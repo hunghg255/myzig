@@ -271,6 +271,24 @@ pub const Tester = struct {
         return false;
     }
 
+    /// Writes the tree of elements assistive technology sees, as JSON
+    /// (`access_json.zig`): roles, names, values, rectangles and states,
+    /// for checking a view's structure without its pixels. Describing
+    /// needs a frame built with accessibility on: one is run, with no
+    /// time passing, unless it was on already.
+    pub fn tree(t: *Tester, w: *std.Io.Writer) !void {
+        const was = t.ctx.access.enabled;
+        if (!was) {
+            t.ctx.access.enabled = true;
+            _ = frame_mod.run(&t.ctx, t.view, &t.text, &t.instances, t.size, t.scale, t.theme, 0, t.time);
+        }
+        defer t.ctx.access.enabled = was;
+        var at: @import("access_tree.zig").Tree = .init(t.gpa);
+        defer at.deinit();
+        at.build(&t.ctx);
+        try @import("access_json.zig").write(&at, t.size.w, t.size.h, w);
+    }
+
     /// Clicks the middle of the text `s`.
     /// A press of the secondary button (what opens a context menu).
     pub fn rightClick(t: *Tester, x: f32, y: f32) void {

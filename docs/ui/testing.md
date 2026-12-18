@@ -85,6 +85,45 @@ runs the first frame.
   system's.
 - What assistive technology sees is tested through the Tester too: see
   [Accessibility](accessibility.md#testing-it).
+- `t.tree(writer)` writes the tree of elements as JSON. See
+  [the element tree](#the-element-tree).
+
+### The element tree
+
+```zig
+var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+defer out.deinit();
+try t.tree(&out.writer);
+```
+
+```json
+{"width":480,"height":360,"focus":null,"nodes":[
+ {"id":"5c3e…","role":"heading","name":"Settings","rect":[12,12,96,22],"level":1},
+ {"id":"9f2c…","role":"button","name":"Save","rect":[12,42,58,28],
+  "states":["focusable"],"actions":["press","focus"]},
+ {"id":"1a7d…","role":"checkbox","name":"Remember me","rect":[12,78,130,20],
+  "states":["focusable","checked"],"actions":["press","focus"]}]}
+```
+
+It checks a view's structure without its pixels. It is the tree
+assistive technology sees.
+
+| Field | |
+|---|---|
+| `id` | the box's id in hexadecimal, the same from frame to frame |
+| `role` | `button`, `checkbox`, `text_field`, `heading`, `text`, ... |
+| `name`, `value`, `description`, `placeholder` | left out when empty |
+| `rect` | x, y, width, height in points, clipped to what shows |
+| `states` | `focused`, `focusable`, `disabled`, `checked`, `selected`, `expanded`, `offscreen`, ... |
+| `actions` | what assistive technology can do: `press`, `focus`, `increment`, ... |
+| `range`, `level`, `selection` | for sliders and progress, headings, text fields |
+| `children` | the elements inside |
+
+- Elements nest as assistive technology reads them. Plain layout boxes
+  are left out, and their children go to the parent.
+- Without accessibility on, `tree` runs one frame with it on first. That
+  frame moves no time.
+- The app flag `--myzig-tree` writes the same JSON.
 
 ### Time
 
@@ -161,16 +200,18 @@ Every app made with `myzig.App` reads these flags (`src/dev.zig`):
 |---|---|
 | `--myzig-snapshot=PNG` | renders the first window of native UI offscreen to PNG, and exits |
 | `--myzig-script=STEPS` | with a snapshot: steps run first, as `runScript` |
+| `--myzig-tree[=JSON]` | writes the first native window's [element tree](#the-element-tree) to the file, or to stdout, and exits; after the script |
 | `--myzig-dark` | with a snapshot: the dark appearance |
 | `--myzig-wait=SECONDS` | with a snapshot: runs the event loop that long first, so that processes, timers and replies the app waits for arrive |
 | `--myzig-eval=JS` | evaluates JavaScript in each page once its DOM is ready; pages report with `myzig.log()` and finish with `myzig.window.close()` |
 | `--myzig-hidden` | never shows windows; the app's directories are temporary (headless) |
 | `--myzig-generate=DIR` | writes the generated client (`myzig.js`, `myzig.d.ts`) and exits |
 
-A snapshot, an evaluation or a generation implies hidden windows.
+A snapshot, a tree, an evaluation or a generation implies hidden windows.
 
 ```sh
 zig-out/bin/gallery --myzig-snapshot=/tmp/g.png --myzig-script="click:Tasks;type:Hi;key:enter"
+zig-out/bin/counter --myzig-tree --myzig-script="click:Increment"
 zig-out/bin/hello --myzig-eval='myzig.call("Greeter.greet","Ada").then(v=>{myzig.log(v);myzig.window.close()})'
 ```
 

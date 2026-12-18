@@ -154,6 +154,7 @@ test {
     _ = @import("checkgroup.zig");
     _ = @import("access.zig");
     _ = @import("tests_access.zig");
+    _ = @import("tests_tree_json.zig");
     _ = @import("tests_access_widgets.zig");
     _ = @import("shader/ir.zig");
     _ = @import("shader/lex.zig");

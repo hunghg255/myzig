@@ -61,7 +61,7 @@ pub const App = struct {
         const flags = try dev.Flags.parse(init);
         if (flags.headless()) @import("../headless.zig").request();
         self.* = .{ .gpa = gpa, .io = init.io, .options = options, .flags = flags, .launch = app_common.Launch.of(init) };
-        self.gui = flags.snapshot == null and flags.generate_dir == null;
+        self.gui = !flags.offscreen() and flags.generate_dir == null;
         if (self.gui) self.dark = js.is_dark();
         current = self;
         return self;
@@ -125,7 +125,7 @@ pub const App = struct {
     /// return as on desktops.
     pub fn run(self: *App) !void {
         if (self.flags.generate_dir) |dir| return self.bindings.writeClient(self.gpa, self.io, dir);
-        if (self.flags.snapshot) |path| return dev.snapshot(self, path);
+        if (self.flags.offscreen()) return dev.snapshot(self);
         if (self.stopping or !self.gui) return;
         self.running = true;
         app_common.deliver(self.gpa, self.io, self.options, self.launch.args, self.launch.cwd);

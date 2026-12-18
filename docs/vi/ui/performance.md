@@ -124,6 +124,36 @@ if (c.time - app.count.changed < Counter.ease) c.animationFrame();
 
 `c.stats` (`ui.FrameStats`) chứa chi phí của frame gần nhất: build, layout và paint tính bằng mili giây, số pass, số box và số instance. [Inspector](inspector.md) vẽ đồ thị các số này cho 60 frame gần nhất.
 
+<a id="the-frame-log"></a>
+
+### Nhật ký frame
+
+```sh
+MYZIG_FRAME_LOG=/tmp/frames.jsonl zig-out/bin/gallery
+```
+
+```json
+{"frame":42,"window":"7f3a…","t":1.204,"dt_ms":16.7,"cpu_ms":0.41,"ms":{"build":0.08,"layout":0.12,"paint":0.15,"total":0.35},"passes":1,"nodes":812,"instances":1201,"lines":{"used":300,"shaped":3},"arena_bytes":65536,"damage":{"px":4800,"rects":2,"of":1152000}}
+```
+
+`MYZIG_FRAME_LOG=path` ghi một dòng JSON cho mỗi frame của UI native. Công cụ và agent thấy được chi phí của frame mà không cần profiler.
+
+| Trường | |
+|---|---|
+| `frame`, `window` | số thứ tự của dòng, và frame này của cửa sổ nào |
+| `t`, `dt_ms` | số giây từ dòng đầu tiên, số mili giây từ dòng trước |
+| `cpu_ms` | thời gian CPU của thread cho build, layout và paint |
+| `ms` | thời gian thực của từng pha, như `c.stats` ghi |
+| `passes`, `nodes`, `instances` | như `c.stats` |
+| `lines` | số dòng chữ frame dùng, và số dòng phải shape lại thay vì lấy từ cache |
+| `arena_bytes` | arena của frame |
+| `damage` | số pixel mà renderer vẽ từng phần phải vẽ lại, số hình chữ nhật, và số pixel của cả frame; `rects` bằng 0 và `px` bằng `of` là frame vẽ lại toàn bộ |
+
+- Đây là công cụ debug giống [inspector](inspector.md). Nó chỉ được biên dịch vào bản Debug và khi có `-Dinspector=true`, nên bản release không tốn gì.
+- Thời gian của chính renderer không có trong đó: nó vẽ sau frame, trong surface của cửa sổ. Hill climb đo phần này.
+- Mọi cửa sổ và `ui.Tester` ghi vào cùng một file. File được tạo mới khi frame đầu tiên tới.
+- Trình duyệt không có biến môi trường để đọc nó.
+
 Benchmark được làm theo kiểu hill climb. [`hillclimb/`](../../../hillclimb/README.md) là một app terminal dùng myzig như thư viện. Nó render cùng các cảnh qua frame của myzig và của mygo, không cần cửa sổ, và ghi mọi lần chạy vào `hillclimb/history.jsonl`:
 
 ```sh

@@ -43,7 +43,7 @@ try t.screenshot("/tmp/counter.png");
 | keys | `key`, `keyEdge`, `shortcut`, `typeText`, `textOps` |
 | time, `dt` seconds a frame | `frame`, `advance`, `settle` |
 | size | `resize` |
-| queries | `findText`, `hasText`, `containsText` |
+| queries | `findText`, `hasText`, `containsText`, `tree` (the element tree as JSON) |
 | pixels | `render`, `rasterize`, `screenshot`, `pixelSize` |
 
 Its `clipboard` is a buffer of its own. `runScript` runs the steps the
@@ -78,6 +78,7 @@ without touching the screen:
 | `--myzig-generate=DIR` | write the generated client (`myzig.js`, `myzig.d.ts`) and exit |
 | `--myzig-snapshot=PNG` | render the first native UI window offscreen to PNG and exit |
 | `--myzig-script=STEPS` | with `--myzig-snapshot`: run these Tester steps first |
+| `--myzig-tree[=JSON]` | write the first native UI window's element tree as JSON (stdout without a path) and exit; after `--myzig-script` |
 | `--myzig-dark` | with `--myzig-snapshot`: the dark appearance |
 | `--myzig-wait=SECONDS` | with `--myzig-snapshot`: run the event loop that long first |
 | `--myzig-hidden` | never show windows; the app's directories are temporary (headless) |
@@ -87,6 +88,9 @@ without touching the screen:
   `page: ...` on stderr.
 - It ends the app with `myzig.window.close()`.
 - `MYZIG_DEBUG=1` makes apps log their windows and frames for tools.
+- `MYZIG_FRAME_LOG=path` writes a JSON line per frame of native UI, in
+  builds with the inspector (`ui/frame_log.zig`). See
+  [the frame log](ui/performance.md#the-frame-log).
 
 ```sh
 zig-out/bin/gallery --myzig-snapshot=/tmp/g.png --myzig-script="click:Tasks;type:Hi;key:enter"

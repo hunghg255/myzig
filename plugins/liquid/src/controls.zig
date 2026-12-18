@@ -216,7 +216,8 @@ pub fn slider(c: *ui.Context, value: *f32, comptime opts: SliderOptions) bool {
         }
     };
     const len = if (it.rect) |r| r.w else opts.width;
-    const shown = spring(c, it.id, "liquid.value", value.*, material.spring(22, 1));
+    // The kit's value spring: ω 30, critically damped.
+    const shown = spring(c, it.id, "liquid.value", value.*, material.spring(30, 1));
     const press = spring(c, it.id, "liquid.press", if (it.pressed) 1 else 0, press_spring);
     const p = std.math.clamp(press, 0, 1);
     const y = rest_h / 2;
@@ -315,9 +316,9 @@ pub fn checkbox(c: *ui.Context, on: *bool, label: []const u8, opts: CheckboxOpti
     material.apply(c, g, lens(press, cap, u, 0.2, 0.31, 0), lit(c, g, cap, cap, it.pressed, t));
     c.end();
     c.end();
-    _ = c.open(.{ .gap = 1 }, "label");
-    // The kit's label: 13 px on a line of 20.
-    ui.text(c, label, .{ .size = 13, .weight = .medium, .color = t.text, .leading = 1.25 });
+    // Raised a pixel: the kit centres the words a pixel above the box's middle.
+    _ = c.open(.{ .gap = 1, .padding = .{ .bottom = if (opts.description.len > 0) 0 else 2 } }, "label");
+    ui.text(c, label, .{ .size = 13, .weight = .medium, .color = t.text });
     if (opts.description.len > 0) ui.text(c, opts.description, .{ .size = 12, .color = t.muted });
     c.end();
     return flipped;

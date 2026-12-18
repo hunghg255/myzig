@@ -95,7 +95,7 @@ fn running(c: *ui.Context, label: []const u8, paint: ui.Color, opts: BadgeOption
             k += 1;
         }) {
             c.keyed(k);
-            _ = c.open(.{ .absolute = true, .offset = .{ .x = x + 6 }, .height = .fill, .align_items = .center }, null);
+            _ = c.open(.{ .absolute = true, .offset = .{ .x = x + 6 }, .height = .fill, .justify = .center }, null);
             ui.text(c, label, style);
             c.end();
             c.keyed(k + 64);
@@ -110,6 +110,9 @@ fn running(c: *ui.Context, label: []const u8, paint: ui.Color, opts: BadgeOption
     m.blur = 0;
     m.bend = 0.3;
     m.dispersion = 0.12;
+    // No sheen of its own, and a quiet rim: the paint under it shows.
+    m.sheen = 0.03;
+    m.rim_light = 0.3;
     m.shadow = .{ .color = .{ .a = 0.1 }, .blur = 12, .y = 5 };
     const lens = c.open(.{ .absolute = true, .width = .fill, .height = .fill, .radius = h / 2 }, "lens");
     material.apply(c, lens, m, .{});

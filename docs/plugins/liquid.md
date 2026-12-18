@@ -74,6 +74,7 @@ Its fields, in points; `bend` and `band` are fractions of the short side:
 | `swell` | 1 | the rim bends this many times as far |
 | `light` | null | the light's direction, when not the material's |
 | `lean` | 0 | with `studio`, how far the rim turns toward `light` |
+| `shift` | 0 | with `studio`, how far the glass looks sideways, in points |
 
 With `studio`, the glass is shaded as the kit's:
 
@@ -89,6 +90,8 @@ With `studio`, the glass is shaded as the kit's:
 | `studio.shadow(c, x, y, w, h, radius, shadow, canvas)` | the kit's shadow under a lens, heavier below; open it before the glass |
 | `studio.Shadow.kit(press, clear, k, unit)` | the kit's opacity, softness and offset for a press |
 | `studio.light(c, index, w, h, held, strength, *State)` | the kit's pointer light: it springs in when held and fades out |
+| `studio.stretch(c, id, speed)` | the kit's stretch for a speed in design units: ±0.04 at most, eased at rate 18 |
+| `studio.follow(c, id, key, target, rate)` | a value that eases toward `target` at `rate` per second |
 
 - The shadow is cut at `canvas`, the kit's canvas around the control,
   and fades out within 14 px of its edge.
@@ -100,11 +103,23 @@ With `studio`, the glass is shaded as the kit's:
 |---|---|---|
 | `button(c, label, opts)` | `liquid.Button` | a pill that swells and flashes |
 | `card(c, style, opts)` | the box's index | a frosted pane, radius 28, padding 24; close with `c.end()` |
-| `badge(c, label, opts)` | | a small pill with a word |
+| `badge(c, label, opts)` | | a small pill with a word; with `paint`, the word runs through it |
 | `group(c, labels, chosen, opts)` | the choice | a segmented control |
 
 `liquid.Button` has `clicked`, `hovered`, `pressed` and `scale`, the
-swell this frame.
+swell this frame. Its label is semibold, as the kit's.
+
+A running badge is the kit's:
+
+| `BadgeOptions` | Default | |
+|---|---|---|
+| `paint` | null | the color under the glass; set, the word runs through the badge |
+| `dot` | the text's | the dot between copies of the word |
+| `width` | 64 | the badge's width |
+| `speed` | 0.4 | loops a second |
+| `fast` | false | 3.5 times as fast, eased in, as when the kit's card is hovered |
+
+Under reduced motion the word stands still in the middle.
 
 Behavior:
 
@@ -164,7 +179,11 @@ upper left as panes are.
 | `slideToConfirm(c, *SlideState, label, opts)` | true once, past 9/10 | let go earlier and the thumb springs back |
 | `buttonGroup(c, items, opts)` | the item clicked | one body of glass that swells under the pointer |
 
-- An `ActionState` holds when it was pressed; set it to `.{}` to start over.
+- A light band crosses the slide's words every 2 s, as the kit's shimmer.
+  `SlideOptions.shimmer = false`, or reduced motion, leaves it out.
+- A slider's knob stretches along its track while it moves fast, and
+  the glass looks a little behind it.
+- `ActionState` holds when it was pressed; set it to `.{}` to start over.
 - `ActionOptions.takes` is how long the action takes, 1.4 s by default.
 - The droplet stays melted in while `pending` and `success` show. Reset,
   it buds off again on the kit's slow spring, ω 5, ζ 0.72.
@@ -259,13 +278,15 @@ neck that stretches and snaps, as the kit's.
 | `toast(c, *ToastState, news, opts)` | stands at the window's top right for 5 s |
 | `field(c, *ui.TextBuffer, opts)` | a frosted text field; its clear button is a droplet of it |
 | `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | the result picked; its layers bud off as droplets |
-| `reel(c, wheels, opts)` | wheels of values that turn like a drum |
+| `reel(c, *ReelState, wheels, opts)` | wheels of values that turn like a drum; true when one turned |
 
 - `liquid.Tone` is `tokens` and `dark` together.
 - `AccordionOptions` holds `look` (a `Tone`), `width` (576), `height`
   and `key`.
 - The accordion's pills stay in one column at the left. The open card
   shows its title in bold before its words.
+- An opening pill lights up from its middle, as the kit's: the light
+  rises in 0.2 s and fades out over about a second.
 - A close button stands at the top right, and up and down buttons at
   the left move between the items. Escape closes.
 - A press on the dimmed window shuts a dialog. It rises on ω 14, ζ 0.55.
@@ -287,7 +308,18 @@ neck that stretches and snaps, as the kit's.
   search field's layers bud off its end, up to three.
 - A droplet's press looks in that layer alone. Typed in, the field grows
   down into its results, at most `limit`.
-- A reel turns a step for each notch of the wheel, or to a row clicked.
+- A reel is the kit's date reel:
+  - Each `liquid.Wheel` has `values`, `index`, `cyclic` (true) and `width`
+    (null: its widest value plus 16).
+  - Rows shrink and fade away from the middle, as on a drum.
+  - The middle row stands on a flat grey band, in dark text.
+  - A drag moves a row for 42 px. Let go fast, the wheel glides on and
+    snaps to a row.
+  - A notch of the mouse wheel turns a row; a row clicked turns to the band.
+  - Set `index` from outside and the wheel springs there, the wheels a
+    little apart.
+  - `ReelOptions.intro` turns the wheels into place when they are first shown.
+  - Keep one `ReelState` for the reel in the app's state.
 
 ## Melted glass
 

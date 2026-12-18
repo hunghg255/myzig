@@ -142,7 +142,7 @@ pub const More = struct {
             }
         } else if (eq(slug, "accordion")) {
             // As wide as the kit's preview less its padding (48 a side).
-            m.open = liquid.accordion(c, &pillars, m.open, .{ .look = tone, .width = 556 });
+            m.open = liquid.accordion(c, &pillars, m.open, .{ .look = tone, .width = 556, .height = 544 });
         } else if (eq(slug, "toast")) {
             const b = liquid.button(c, "Notify", .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(22, 12), .icon = ui.lucide.svg("bell") });
             if (b.clicked) {

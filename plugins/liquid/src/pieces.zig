@@ -157,7 +157,7 @@ fn shimmer(c: *ui.Context, label: []const u8, style: ui.TextStyle, x0: f32, room
         if (x + sw < left or x > left + tw or a <= 0) continue;
         c.keyed(k);
         _ = c.open(.{ .absolute = true, .offset = .{ .x = x }, .width = .{ .px = sw }, .height = .fill, .clip = true, .opacity = a }, "shine");
-        _ = c.open(.{ .absolute = true, .offset = .{ .x = left - x }, .height = .fill, .align_items = .center }, "words");
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = left - x }, .height = .fill, .justify = .center }, "words");
         ui.text(c, label, lit_style);
         c.end();
         c.end();

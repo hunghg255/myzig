@@ -65,6 +65,9 @@ pub const Wheel = struct {
     value: usize = 0,
     /// Set up (its first frame seen).
     ready: bool = false,
+    /// Its motion began in this frame: as the kit's loop, it first moves
+    /// in the next.
+    fresh: bool = false,
 
     pub fn moving(w: *const Wheel) bool {
         return w.motion != .rest and w.motion != .drag;
@@ -78,6 +81,7 @@ pub const Wheel = struct {
         w.commit = commit;
         w.wait = wait;
         w.motion = .spring;
+        w.fresh = true;
     }
 
     /// The entry it would land on from `at` (held at the ends of a reel
@@ -99,7 +103,10 @@ pub const Wheel = struct {
 
     pub fn dragTo(w: *Wheel, y: f32, t: f64, count: usize, cyclic: bool) void {
         w.moved = @max(w.moved, @abs(y - w.y0));
-        if (w.count_samples == w.samples.len) {
+        // A frame built again is the same move.
+        if (w.count_samples > 0 and w.samples[w.count_samples - 1].t == t) {
+            w.count_samples -= 1;
+        } else if (w.count_samples == w.samples.len) {
             std.mem.copyForwards(Sample, w.samples[0 .. w.samples.len - 1], w.samples[1..]);
             w.count_samples -= 1;
         }
@@ -145,6 +152,7 @@ pub const Wheel = struct {
                 w.motion = .glide;
                 w.commit = true;
                 w.wait = 0;
+                w.fresh = true;
                 return;
             }
             w.settle(target, true, 0, settle_pace);
@@ -157,6 +165,7 @@ pub const Wheel = struct {
     /// The wheel turned by `dy` points (down positive, as the web's deltaY).
     pub fn scroll(w: *Wheel, dy: f32, count: usize, cyclic: bool) void {
         if (w.motion != .wheel) w.wheel_target = if (w.motion == .rest) w.target else w.pos;
+        if (w.motion != .wheel) w.fresh = true;
         w.motion = .wheel;
         w.commit = true;
         w.wait = 0;
@@ -169,6 +178,10 @@ pub const Wheel = struct {
     /// rest on one the user turned it to.
     pub fn step(w: *Wheel, dt: f32, count: usize, cyclic: bool, reduced: bool) ?usize {
         if (!w.moving()) return null;
+        if (w.fresh) {
+            w.fresh = false;
+            return null;
+        }
         if (w.wait > 0) {
             w.wait -= dt;
             return null;

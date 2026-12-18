@@ -64,6 +64,7 @@ Các trường, tính bằng điểm; `bend` và `band` là tỉ lệ của cạ
 | `swell` | 1 | vành bẻ cong xa gấp bấy nhiêu lần |
 | `light` | null | hướng ánh sáng, khi không lấy của chất liệu |
 | `lean` | 0 | với `studio`, viền ngả về phía `light` đến đâu |
+| `shift` | 0 | với `studio`, kính nhìn lệch sang ngang bao nhiêu điểm |
 
 Với `studio`, kính được tô bóng như của kit:
 
@@ -79,6 +80,8 @@ Với `studio`, kính được tô bóng như của kit:
 | `studio.shadow(c, x, y, w, h, radius, shadow, canvas)` | bóng của kit dưới một lens, đậm hơn ở dưới; mở nó trước tấm kính |
 | `studio.Shadow.kit(press, clear, k, unit)` | độ đậm, độ mềm và độ lệch của kit cho một lần bấm |
 | `studio.light(c, index, w, h, held, strength, *State)` | ánh sáng con trỏ của kit: bật lên khi giữ và mờ dần khi thả |
+| `studio.stretch(c, id, speed)` | độ giãn của kit theo một tốc độ tính bằng đơn vị thiết kế: tối đa ±0.04, đuổi theo với tốc độ 18 |
+| `studio.follow(c, id, key, target, rate)` | một giá trị đuổi dần về `target` với tốc độ `rate` mỗi giây |
 
 - Bóng bị cắt ở `canvas`, canvas của kit quanh control. Nó mờ dần
   trong 14 px cuối trước mép.
@@ -92,10 +95,22 @@ Với `studio`, kính được tô bóng như của kit:
 |---|---|---|
 | `button(c, label, opts)` | `liquid.Button` | một viên thuốc phồng lên và chớp sáng |
 | `card(c, style, opts)` | chỉ số của box | một tấm kính mờ, bán kính 28, padding 24; đóng bằng `c.end()` |
-| `badge(c, label, opts)` | | một viên thuốc nhỏ có một chữ |
+| `badge(c, label, opts)` | | một viên thuốc nhỏ có một chữ; có `paint` thì chữ chạy qua nó |
 | `group(c, labels, chosen, opts)` | lựa chọn | một segmented control |
 
-`liquid.Button` có `clicked`, `hovered`, `pressed` và `scale`, độ phồng ở frame này.
+`liquid.Button` có `clicked`, `hovered`, `pressed` và `scale`, độ phồng ở frame này. Label của nó đậm vừa (semibold), như của kit.
+
+Badge chạy chữ giống của kit:
+
+| `BadgeOptions` | Mặc định | |
+|---|---|---|
+| `paint` | null | màu dưới tấm kính; khi đặt, chữ chạy qua badge |
+| `dot` | màu chữ | dấu chấm giữa các bản sao của chữ |
+| `width` | 64 | chiều rộng badge |
+| `speed` | 0.4 | số vòng mỗi giây |
+| `fast` | false | nhanh gấp 3.5 lần, tăng dần, như khi hover card của kit |
+
+Khi giảm chuyển động, chữ đứng yên ở giữa.
 
 Hành vi:
 
@@ -151,6 +166,10 @@ Kính đó là kính riêng của các control trong kit (`liquid.lens(press, he
 | `slideToConfirm(c, *SlideState, label, opts)` | true một lần, quá 9/10 | thả sớm hơn thì núm bật về |
 | `buttonGroup(c, items, opts)` | mục được bấm | một khối kính phồng lên dưới con trỏ |
 
+- Một dải sáng lướt qua chữ của slide mỗi 2 giây, như shimmer của kit.
+  `SlideOptions.shimmer = false`, hoặc khi giảm chuyển động, thì không có nó.
+- Núm slider giãn dọc theo rãnh khi nó chạy nhanh, và kính nhìn hơi
+  trễ lại sau nó.
 - `ActionState` giữ lúc nó được bấm; đặt nó về `.{}` để bắt đầu lại.
 - `ActionOptions.takes` là thời gian hành động chạy, mặc định 1.4 giây.
 - Giọt kính tan vào thân suốt lúc hiện `pending` và `success`. Khi reset,
@@ -247,13 +266,15 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
 | `toast(c, *ToastState, news, opts)` | đứng ở góc trên bên phải cửa sổ 5 giây |
 | `field(c, *ui.TextBuffer, opts)` | một ô nhập bằng kính mờ; nút xóa là một giọt kính của nó |
 | `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | kết quả được chọn; các lớp của nó tách ra thành giọt |
-| `reel(c, wheels, opts)` | các bánh xe giá trị quay như một cái trống |
+| `reel(c, *ReelState, wheels, opts)` | các bánh xe giá trị quay như một cái trống; true khi một bánh vừa quay |
 
 - `liquid.Tone` gộp `tokens` và `dark`.
 - `AccordionOptions` có `look` (một `Tone`), `width` (576), `height`
   và `key`.
 - Các viên thuốc của accordion nằm trên một cột bên trái. Card đang mở
   ghi tiêu đề đậm trước nội dung.
+- Viên thuốc vừa mở sáng lên từ giữa, như của kit: ánh sáng lên trong
+  0.2 giây rồi tắt dần trong khoảng một giây.
 - Nút đóng nằm ở góc trên bên phải; nút lên và xuống ở bên trái chuyển
   giữa các mục. Escape để đóng.
 - Bấm vào cửa sổ bị làm tối thì dialog đóng. Nó nổi lên trên lò xo ω 14, ζ 0.55.
@@ -275,7 +296,17 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
   của ô tìm kiếm tách ra khỏi đầu ô, tối đa ba giọt.
 - Bấm một giọt thì chỉ tìm trong lớp đó. Khi gõ, ô lớn xuống thành danh sách
   kết quả, tối đa `limit`.
-- Một reel quay một bước cho mỗi nấc của bánh xe chuột, hoặc tới dòng được bấm.
+- Reel là date reel của kit:
+  - Mỗi `liquid.Wheel` có `values`, `index`, `cyclic` (true) và `width`
+    (null: giá trị rộng nhất cộng 16).
+  - Các dòng nhỏ dần và mờ dần khi xa giữa, như trên một cái trống.
+  - Dòng giữa nằm trên một dải xám phẳng, chữ đậm màu.
+  - Kéo 42 px thì đi một dòng. Thả nhanh thì bánh xe trôi tiếp rồi
+    khớp vào một dòng.
+  - Mỗi nấc bánh xe chuột quay một dòng; bấm một dòng thì nó quay về dải.
+  - Đặt `index` từ bên ngoài thì bánh xe bật về đó, các bánh lệch nhau một chút.
+  - `ReelOptions.intro` quay các bánh vào chỗ khi chúng hiện lần đầu.
+  - Giữ một `ReelState` cho reel trong state của app.
 
 <a id="melted-glass"></a>
 

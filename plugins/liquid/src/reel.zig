@@ -127,8 +127,9 @@ pub fn reel(c: *ui.Context, s: *ReelState, wheels: []const Wheel, opts: ReelOpti
                 m.press(y, c.time);
             } else if (it.pressed and m.motion == .drag) {
                 m.dragTo(y, c.time, cnt, w.cyclic);
-                c.changed = true;
             } else if (!it.pressed and m.motion == .drag) {
+                // Where it was let go counts, as a last move does.
+                if (y != m.samples[m.count_samples - 1].y) m.dragTo(y, c.time, cnt, w.cyclic);
                 m.release(y - r.y - r.h / 2, c.time, cnt, w.cyclic);
             }
             if (it.hovered and c.input.scroll.y != 0) {

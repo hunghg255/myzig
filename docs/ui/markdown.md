@@ -81,6 +81,23 @@ frame.
   and its edit count make a good key.
 - A shorter text, or one whose ends differ, is compared whole anyway.
 
+## Cost
+
+hillclimb's `md-stream` streams a 47 KB reply in 4,739 tokens of 4 to 16
+bytes: prose, a list of 60 items, code, and a table of 500 rows. Totals
+in milliseconds on Linux, an Intel Xeon at 2.10 GHz, ReleaseFast:
+
+| | before | now | |
+|---|---:|---:|---:|
+| parsing, the document alone | 121.5 | 3.4 | 36× less |
+| bytes parsed per token | 4,040 | 111 | 36× fewer |
+| building the view | 2,988 | 349 | 8.6× less |
+| frames, with layout and paint | 4,923 | 2,092 | 2.4× less |
+
+```sh
+cd hillclimb && zig build md-stream    # --plain: without a stream key
+```
+
 Without a state (`.state = null`), the source is parsed whole on every
 frame. That is fine for a short, fixed text.
 

@@ -72,6 +72,23 @@ Mỗi frame, `ui.markdown` so văn bản nguồn với của frame trước, đ�
 - Đổi key mỗi khi văn bản bị thay hoặc bị sửa. Id của tin nhắn cùng số lần nó được sửa là một key tốt.
 - Văn bản ngắn hơn, hoặc có hai đầu khác đi, vẫn được so toàn bộ.
 
+<a id="cost"></a>
+
+## Chi phí
+
+`md-stream` của hillclimb stream một câu trả lời 47 KB thành 4.739 token, mỗi token 4 tới 16 byte: văn xuôi, một danh sách 60 mục, code, và một bảng 500 hàng. Tổng thời gian tính bằng mili giây trên Linux, Intel Xeon 2,10 GHz, ReleaseFast:
+
+| | Trước | Bây giờ | |
+|---|---:|---:|---:|
+| parse, riêng tài liệu | 121,5 | 3,4 | ít hơn 36 lần |
+| byte được parse mỗi token | 4.040 | 111 | ít hơn 36 lần |
+| dựng view | 2.988 | 349 | ít hơn 8,6 lần |
+| các frame, cả layout và vẽ | 4.923 | 2.092 | ít hơn 2,4 lần |
+
+```sh
+cd hillclimb && zig build md-stream    # --plain: without a stream key
+```
+
 Không có state (`.state = null`) thì văn bản nguồn được parse toàn bộ ở mọi frame. Như vậy vẫn ổn với một đoạn chữ ngắn, cố định.
 
 <a id="streaming"></a>

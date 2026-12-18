@@ -128,6 +128,7 @@ pub const search = search_mod.search;
 
 pub const ReelOptions = reel_mod.ReelOptions;
 pub const Wheel = reel_mod.Wheel;
+pub const ReelState = reel_mod.ReelState;
 pub const reel = reel_mod.reel;
 
 pub const Sweep = sweep_mod.Sweep;
@@ -165,4 +166,5 @@ test {
     _ = @import("grow.zig");
     _ = @import("glow.zig");
     _ = @import("studio.zig");
+    _ = @import("reel_motion.zig");
 }

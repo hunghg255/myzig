@@ -102,6 +102,10 @@ pub const State = struct {
     /// With `Material.studio`: how far its rim turns toward `light`
     /// (the kit's 0.4 while the pointer is on the page).
     lean: f32 = 0,
+    /// With `Material.studio`: what shows through is taken this many
+    /// points to the side (the kit's shiftX, as a slider's lens runs).
+    /// It rides in the `glow` uniform, which studio glass leaves unused.
+    shift: f32 = 0,
 };
 
 /// The effect that draws `m` in `s`, for a box of corner `radius`,
@@ -112,7 +116,7 @@ pub fn effect(c: *ui.Context, m: Material, s: State, radius: f32) *const ui.Effe
         .radius = radius,
         .tint = [4]f32{ m.tint.r, m.tint.g, m.tint.b, m.tint.a },
         .glow_color = [3]f32{ m.glow_color.r, m.glow_color.g, m.glow_color.b },
-        .glow = s.glow,
+        .glow = if (m.studio > 0) s.shift else s.glow,
         .light = l,
         .bend = [2]f32{ m.bend * s.swell, m.bend_max * s.swell },
         .band = [2]f32{ m.band, m.band_max },

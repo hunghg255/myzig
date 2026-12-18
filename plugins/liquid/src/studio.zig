@@ -1,7 +1,8 @@
 //! The drop shadow of the kit's canvas controls (switch, slider,
 //! checkbox): drawn around their glass by a shader of its own
 //! (`studio.zsl`), the kit's shape and not a Gaussian, and not seen
-//! through the glass.
+//! through the glass. Also their pointer light, and the slider's
+//! squash and stretch.
 const std = @import("std");
 const ui = @import("myzig").ui;
 const material = @import("material.zig");
@@ -91,4 +92,26 @@ pub fn light(c: *ui.Context, index: u32, w: f32, h: f32, held: bool, strength: f
 test "the shadow is an over shader that reads nothing under it" {
     try std.testing.expect(shader.effect.over);
     try std.testing.expect(!shader.effect.reads);
+}
+
+/// Value `key` of box `id` eased toward `target` as the kit's canvases
+/// do it, `v += (target - v) · min(1, dt · rate)` each frame; asks for
+/// frames until it is there.
+pub fn follow(c: *ui.Context, id: u64, key: []const u8, target: f32, rate: f32) f32 {
+    const got = ui.motion.channel(c, id, key, target) orelse return target;
+    const ch = got[0];
+    if (got[1]) return target;
+    const dt: f64 = @min(0.05, @max(0, c.time - ch.at));
+    ch.at = c.time;
+    ch.value += (target - ch.value) * @min(1, dt * rate);
+    if (@abs(ch.value - target) > 1e-4) c.animationFrame() else ch.value = target;
+    return @floatCast(ch.value);
+}
+
+/// The kit's slider squash and stretch: its lens `1 + |s|` as wide and
+/// `1 - 0.45|s|` as tall, what shows through `-60 s` units aside, `s`
+/// following the thumb's speed (`speed`, design units a second).
+pub fn stretch(c: *ui.Context, id: u64, speed: f32) f32 {
+    const want = std.math.clamp(speed * 3e-5 * 3, -0.04, 0.04);
+    return follow(c, id, "liquid.stretch", if (ui.motion.reduced(c)) 0 else want, 18);
 }

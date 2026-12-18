@@ -419,4 +419,5 @@ test {
     _ = @import("tests_ripple.zig");
     _ = @import("tests_menus.zig");
     _ = @import("tests_studio.zig");
+    _ = @import("tests_details.zig");
 }

@@ -127,8 +127,43 @@ pub const SlideOptions = struct {
     tokens: Tokens = .light,
     dark: bool = false,
     icon: []const u8 = "square",
+    /// The kit's shimmer: a band of light crossing the words every 2 s.
+    shimmer: bool = true,
     key: []const u8 = "liquid.slide",
 };
+
+/// The kit's shimmer (motion-primitives' Text Shimmer): over the dim
+/// words, the same words lit (`lit`), seen through a band 4 points a
+/// letter wide whose light falls off linearly from its middle, crossing
+/// from 75% of their width before them to 75% past, every 2 s. The band
+/// is cut in slices, each the lit words clipped and faded to the band's
+/// light there.
+fn shimmer(c: *ui.Context, label: []const u8, style: ui.TextStyle, x0: f32, room: f32, lit: ui.Color, fade: f32) void {
+    const tw = c.text.width(label, style);
+    const left = x0 + (room - tw) / 2;
+    const letters: f32 = @floatFromInt(std.unicode.utf8CountCodepoints(label) catch label.len);
+    const bw = 4 * letters;
+    const t: f32 = @floatCast(@mod(c.time, 2) / 2);
+    const mid = left + tw / 2 + (-0.75 + 1.5 * t) * tw;
+    const slices = 12;
+    const sw = bw / slices;
+    var lit_style = style;
+    lit_style.color = lit.alpha(fade);
+    for (0..slices) |k| {
+        const x = mid - bw / 2 + @as(f32, @floatFromInt(k)) * sw;
+        const u = (x + sw / 2 - mid) / (bw / 2);
+        const a = 1 - @abs(u);
+        // Only where the words are.
+        if (x + sw < left or x > left + tw or a <= 0) continue;
+        c.keyed(k);
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = x }, .width = .{ .px = sw }, .height = .fill, .clip = true, .opacity = a }, "shine");
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = left - x }, .height = .fill, .align_items = .center }, "words");
+        ui.text(c, label, lit_style);
+        c.end();
+        c.end();
+    }
+    c.animationFrame();
+}
 
 /// A slide to confirm: a track with its words, and a white thumb that
 /// turns to glass as it is dragged; let go past nine tenths and it
@@ -166,8 +201,11 @@ pub fn slideToConfirm(c: *ui.Context, s: *SlideState, label: []const u8, opts: S
     // (neutral-400; 500 on a dark page), in a medium weight.
     _ = c.open(.{ .absolute = true, .offset = .{ .x = h }, .width = .{ .px = opts.width - h }, .height = .fill, .align_items = .center, .justify = .center }, "words");
     const ink: ui.Color = if (opts.dark) .hex(0x737373) else .hex(0xa3a3a3);
-    ui.text(c, label, .{ .size = h * 0.208, .weight = .medium, .color = ink.alpha(1 - 0.8 * std.math.clamp(pos * 1.4, 0, 1)) });
+    const fade = 1 - 0.8 * std.math.clamp(pos * 1.4, 0, 1);
+    const style: ui.TextStyle = .{ .size = h * 0.208, .weight = .medium, .color = ink.alpha(fade) };
+    ui.text(c, label, style);
     c.end();
+    if (opts.shimmer and !ui.motion.reduced(c)) shimmer(c, label, style, h, opts.width - h, if (opts.dark) .white else .black, fade);
     const sc = 1 + 0.12 * std.math.clamp(press, 0, 1.2);
     const kb = c.open(.{
         .absolute = true,

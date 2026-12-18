@@ -117,7 +117,7 @@ pub const More = struct {
             }
         } else if (eq(slug, "dialog")) {
             if (m.board.len == 0) m.board.set("Spring launch");
-            const b = liquid.button(c, m.board.text(), .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(22, 12), .icon = ui.lucide.svg("pencil"), .key = "board" });
+            const b = liquid.button(c, m.board.text(), .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(24, 14.5), .icon = ui.lucide.svg("pencil"), .key = "board" });
             if (b.clicked) {
                 m.dialog = true;
                 m.name.set(m.board.text());

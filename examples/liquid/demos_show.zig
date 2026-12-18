@@ -13,7 +13,13 @@ const days = blk: {
     for (&d, 1..) |*x, i| x.* = std.fmt.comptimePrint("{d}", .{i});
     break :blk d;
 };
-const years = [_][]const u8{ "2023", "2024", "2025", "2026", "2027", "2028", "2029" };
+/// As the kit's: a hundred years back and twenty on.
+const years = blk: {
+    @setEvalBranchQuota(100_000);
+    var d: [121][]const u8 = undefined;
+    for (&d, 0..) |*x, i| x.* = std.fmt.comptimePrint("{d}", .{1926 + i});
+    break :blk d;
+};
 const hours = [_][]const u8{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" };
 const minutes = blk: {
     @setEvalBranchQuota(100_000);
@@ -29,9 +35,10 @@ const blobs = [_]u24{ 0x34c759, 0xff3b5c, 0xffd60a, 0xff2d55, 0x0a84ff, 0xbf5af2
 pub const Show = struct {
     month: usize = 11,
     day: usize = 17,
-    year: usize = 3,
+    year: usize = 100,
+    reel: liquid.ReelState = .{},
     hour: usize = 8,
-    minute: usize = 11,
+    minute: usize = 0,
     half: usize = 0,
     slide: usize = 2,
     /// The sweep demo's button was pressed here: the app turns the page.
@@ -44,15 +51,15 @@ pub const Show = struct {
         if (eq(slug, "badge")) {
             // The kit's: a plain card (no glass), its badge on the corner.
             _ = c.open(.{}, "badge-demo");
-            _ = c.open(.{ .width = .{ .px = 320 }, .padding = .all(24), .gap = 8, .radius = 28, .border = if (dark) .{ .r = 1, .g = 1, .b = 1, .a = 0.2 } else .{ .r = 0.04, .g = 0.04, .b = 0.04, .a = 0.15 } }, "card");
+            const card = c.open(.{ .width = .{ .px = 320 }, .padding = .all(24), .gap = 8, .radius = 28, .border = if (dark) .{ .r = 1, .g = 1, .b = 1, .a = 0.2 } else .{ .r = 0.04, .g = 0.04, .b = 0.04, .a = 0.15 } }, "card");
+            // Hover the card: the badge's word runs faster.
+            const hot = if (c.rects.get(c.node(card).id)) |r| r.contains(c.input.mouse) else false;
+            if (hot) c.wants_moves = true;
             ui.text(c, "Aralık", .{ .size = 24, .color = k.foreground });
             ui.text(c, "Sliders, switches and checkboxes, now in liquid glass.", .{ .size = 14, .color = if (dark) .hex(0xa3a3a3) else .hex(0x525252), .wrap = true, .leading = 1.15 });
             c.end();
-            _ = c.open(.{ .absolute = true, .offset = .{ .x = 270, .y = -10 } }, "where");
-            var b = liquid.Material.tinted(.hex(0xf54900));
-            b.tint.a = 0.95;
-            b.blur = 0;
-            liquid.badge(c, "• New •", .{ .material = b, .size = 12 });
+            _ = c.open(.{ .absolute = true, .offset = .{ .x = 266, .y = -10 } }, "where");
+            liquid.badge(c, "New", .{ .paint = .hex(0xf54900), .fast = hot });
             c.end();
             c.end();
         } else if (eq(slug, "card")) {
@@ -89,26 +96,28 @@ pub const Show = struct {
             c.end();
             c.end();
         } else if (eq(slug, "date-reel")) {
-            _ = c.open(.{ .gap = 28, .align_items = .center }, "reel-demo");
-            _ = liquid.reel(c, &.{
-                .{ .values = &months, .index = &s.month, .width = 56 },
-                .{ .values = &days, .index = &s.day, .width = 44 },
-                .{ .values = &years, .index = &s.year, .width = 62 },
-                .{ .values = &hours, .index = &s.hour, .width = 36 },
-                .{ .values = &minutes, .index = &s.minute, .width = 40 },
-                .{ .values = &halves, .index = &s.half, .width = 44 },
+            // The kit's: the reels, and under them three quick picks of
+            // glass, two tinted and one clear.
+            _ = c.open(.{ .gap = 20, .align_items = .center }, "reel-demo");
+            _ = liquid.reel(c, &s.reel, &.{
+                .{ .values = &months, .index = &s.month },
+                .{ .values = &days, .index = &s.day },
+                .{ .values = &years, .index = &s.year, .cyclic = false },
+                .{ .values = &hours, .index = &s.hour },
+                .{ .values = &minutes, .index = &s.minute },
+                .{ .values = &halves, .index = &s.half, .cyclic = false },
             }, .{ .tokens = tokens, .dark = dark });
             _ = c.open(.{ .direction = .row, .gap = 8 }, "quick");
-            if (chip(c, "In an hour", .hex(0xff6a00), .white)) {
+            if (chip(c, "In an hour", .hex(0xf97316), dark)) {
                 s.hour = 9;
             }
-            if (chip(c, "Tomorrow, 9:00", if (dark) .hex(0x2a2c31) else .white, k.foreground)) {
+            if (chip(c, "Tomorrow, 9:00", null, dark)) {
                 s.day = 18;
                 s.hour = 8;
                 s.minute = 0;
                 s.half = 0;
             }
-            if (chip(c, "Monday, 9:00", .hex(0x8b2cf5), .white)) {
+            if (chip(c, "Monday, 9:00", .hex(0x9333ea), dark)) {
                 s.day = 21;
                 s.hour = 8;
                 s.minute = 0;
@@ -149,14 +158,13 @@ fn event(c: *ui.Context, k: *const theme.Colors, title: []const u8, when: []cons
     c.end();
 }
 
-fn chip(c: *ui.Context, label: []const u8, bg: ui.Color, fg: ui.Color) bool {
-    const b = c.open(.{ .padding = .xy(14, 7), .radius = 16, .background = bg, .control = true, .shadow = .{ .color = .{ .a = 0.12 }, .blur = 8, .y = 2 } }, label);
-    const it = c.interact(b, .{ .focusable = true, .keys = true });
-    if (it.hovered) c.cursor = .hand;
-    if (it.clicked) c.changed = true;
-    ui.text(c, label, .{ .size = 12, .weight = .bold, .color = fg });
-    c.end();
-    return it.clicked;
+/// The kit's GlassButton at size sm (32 high, 13 px): tinted glass, or
+/// clear.
+fn chip(c: *ui.Context, label: []const u8, tint: ?ui.Color, dark: bool) bool {
+    var m = if (tint) |t| liquid.Material.tinted(t) else liquid.pill(dark);
+    if (tint != null) m.tint.a = 0.9;
+    const ink: ui.Color = if (tint != null or dark) .white else .hex(0x171717);
+    return liquid.button(c, label, .{ .material = m, .color = ink, .size = 13, .padding = .xy(16, 8) }).clicked;
 }
 
 /// Five slides: the current one in the middle, its neighbours smaller and

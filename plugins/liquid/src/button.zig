@@ -102,7 +102,8 @@ pub fn button(c: *ui.Context, label: []const u8, opts: Options) Button {
     c.end();
     _ = c.open(.{ .direction = .row, .gap = opts.size * 0.45, .width = if (opts.width == .auto) .auto else .fill, .padding = opts.padding, .align_items = .center, .justify = .center }, null);
     if (opts.icon) |svg| _ = ui.svg(c, svg, .{ .width = opts.size, .height = opts.size, .crisp = true, .color = opts.color });
-    if (label.len > 0) ui.text(c, label, .{ .size = opts.size, .weight = .bold, .color = opts.color });
+    // The kit's GlassButton: semibold.
+    if (label.len > 0) ui.text(c, label, .{ .size = opts.size, .weight = .semibold, .color = opts.color });
     c.end();
     return .{ .clicked = it.clicked, .hovered = it.hovered, .pressed = it.pressed, .scale = s };
 }

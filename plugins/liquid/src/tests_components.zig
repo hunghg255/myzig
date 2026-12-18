@@ -23,6 +23,7 @@ const Demo = struct {
     text: ui.TextBuffer = .{},
     bad: ?f64 = null,
     month: usize = 3,
+    reel: liquid.ReelState = .{},
 
     fn view(s: *Demo, c: *ui.Context) void {
         _ = c.open(.{ .width = .fill, .height = .fill, .background = .hex(0xececee), .padding = .all(20), .gap = 24, .direction = .row }, "page");
@@ -33,7 +34,7 @@ const Demo = struct {
         _ = liquid.checkbox(c, &s.checked, "Remember", .{});
         s.tab = liquid.tabs(c, &.{ "Day", "Week", "Month" }, s.tab, .{});
         _ = liquid.actionButton(c, &s.action, "Deploy", .{});
-        _ = liquid.slideToConfirm(c, &s.slide, "Slide to stop", .{});
+        _ = liquid.slideToConfirm(c, &s.slide, "Slide to stop", .{ .shimmer = false });
         if (liquid.buttonGroup(c, &.{ .{ .label = "Archive", .icon = ui.lucide.svg("archive") }, .{ .label = "Report", .icon = ui.lucide.svg("flag") } }, .{})) |k| s.group_hit = k;
         c.end();
         _ = c.open(.{ .gap = 24, .width = .{ .px = 420 } }, "right");
@@ -45,7 +46,7 @@ const Demo = struct {
         c.end();
         _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search"), .invalid_at = s.bad, .message = "Enter a word." });
         s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{ .width = 420 });
-        _ = liquid.reel(c, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{});
+        _ = liquid.reel(c, &s.reel, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{ .intro = false });
         c.end();
         if (liquid.dialog(c, &s.dialog, .{})) |_| {
             ui.text(c, "Rename Board", .{ .size = 18, .weight = .bold });
@@ -322,19 +323,39 @@ test "a toast stands five seconds, then goes" {
     try testing.expect(s.toast.since == null);
 }
 
-test "a reel turns to a row clicked under the band, and a notch of the wheel" {
+test "a reel turns to a row tapped under the band, a notch of the wheel, a flick, and a value set" {
     var s: Demo = .{};
     var t: ui.Tester = undefined;
     try tester(&t, &s);
     defer t.deinit();
-    const m = try at(&t, "Apr");
-    t.click(m[0], m[1] + 34);
-    try testing.expectEqual(@as(usize, 4), s.month);
+    // A row below the band is one row of the drum's arc down: tapped, it
+    // turns in on the spring, and is chosen once it lands.
+    const m = try at(&t, "May");
+    t.click(m[0], m[1]);
+    try testing.expectEqual(@as(usize, 3), s.month);
     t.settle(2);
+    try testing.expectEqual(@as(usize, 4), s.month);
+    // 60 points of the wheel turn it one entry.
     const n = try at(&t, "May");
     t.moveTo(n[0], n[1]);
-    t.wheel(n[0], n[1], -40);
+    t.wheel(n[0], n[1], -60);
+    t.settle(2);
     try testing.expectEqual(@as(usize, 5), s.month);
+    // A flick up glides on past several entries, and goes round.
+    t.drag(n[0], n[1] + 60, n[0], n[1] - 100);
+    try testing.expect(s.reel.wheels[0].motion == .glide);
+    t.settle(4);
+    try testing.expect(s.reel.wheels[0].motion == .rest);
+    const turned = (s.month + 7 - 5) % 7;
+    try testing.expect(turned >= 3);
+    try testing.expectEqual(@round(s.reel.wheels[0].pos), s.reel.wheels[0].pos);
+    // A value set from outside turns the reel to it.
+    s.month = 1;
+    t.frame();
+    try testing.expect(s.reel.wheels[0].motion == .spring);
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 1), s.reel.wheels[0].pos);
+    try testing.expectEqual(@as(usize, 1), s.month);
 }
 
 test "under reduced motion the switch's knob is where it goes at once" {

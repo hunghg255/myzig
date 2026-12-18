@@ -223,13 +223,17 @@ pub fn slider(c: *ui.Context, value: *f32, comptime opts: SliderOptions) bool {
     _ = c.leaf(.{ .absolute = true, .offset = .{ .y = y - opts.track / 2 }, .width = .fill, .height = .{ .px = opts.track }, .radius = opts.track / 2, .background = t.track }, .none, "track");
     const fill_end = @max(opts.track, shown * len);
     _ = c.leaf(.{ .absolute = true, .offset = .{ .y = y - opts.track / 2 }, .width = .{ .px = fill_end }, .height = .{ .px = opts.track }, .radius = opts.track / 2, .background = t.accent }, .none, "fill");
-    const gw = rest_w + (held_w - rest_w) * press;
-    const gh = rest_h + (held_h - rest_h) * press;
+    // The kit's squash and stretch, from the thumb's speed.
+    const st = studio.stretch(c, it.id, ui.motion.velocity(c, it.id, "liquid.value") * len / unit);
+    const gw = (rest_w + (held_w - rest_w) * press) * (1 + @abs(st));
+    const gh = (rest_h + (held_h - rest_h) * press) * (1 - 0.45 * @abs(st));
     const inset = gw / 2 * (1 - 0.44 * p);
     const cx = std.math.clamp(shown * len - 22 * unit * p, inset, @max(inset, len - inset));
     studio.shadow(c, cx - gw / 2, y - gh / 2, gw, gh, gh / 2, .kit(p, p, 1, unit), .{ -80 * unit, y - 80 * unit, len + 80 * unit, y + 220 * unit });
     const g = c.open(.{ .absolute = true, .offset = .{ .x = cx - gw / 2, .y = y - gh / 2 }, .width = .{ .px = gw }, .height = .{ .px = gh }, .radius = gh / 2 }, "thumb");
-    material.apply(c, g, lens(press, gh, unit, 0.088, 0.31, 1), lit(c, g, gw, gh, it.pressed, t));
+    var ls = lit(c, g, gw, gh, it.pressed, t);
+    ls.shift = -60 * st * unit;
+    material.apply(c, g, lens(press, gh, unit, 0.088, 0.31, 1), ls);
     c.end();
     c.end();
     if (opts.end_icon) |n| _ = ui.svg(c, ui.lucide.svg(n), .{ .width = icon_size, .height = icon_size, .crisp = true, .color = t.muted });
@@ -312,7 +316,8 @@ pub fn checkbox(c: *ui.Context, on: *bool, label: []const u8, opts: CheckboxOpti
     c.end();
     c.end();
     _ = c.open(.{ .gap = 1 }, "label");
-    ui.text(c, label, .{ .size = 13, .weight = .medium, .color = t.text });
+    // The kit's label: 13 px on a line of 20.
+    ui.text(c, label, .{ .size = 13, .weight = .medium, .color = t.text, .leading = 1.25 });
     if (opts.description.len > 0) ui.text(c, opts.description, .{ .size = 12, .color = t.muted });
     c.end();
     return flipped;

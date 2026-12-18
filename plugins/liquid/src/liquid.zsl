@@ -1,7 +1,8 @@
 // Liquid glass: what is under a rounded box, bent inward near its rim (the
 // edge of a thick lens), split a little into colours there, tinted, and lit:
 // a thin rim line facing `light`, a shade just inside it, a sheen across
-// the top, a warm caustic along the bottom. `glow` lifts the glass (hover);
+// the top, a warm caustic along the bottom. `glow` lifts the glass (hover;
+// studio glass takes it as a sideways shift of what shows through);
 // `press` flashes light where it was pressed (`press_at`); with a `press_reach`,
 // it is the kit's GLOW alone: the lightness lifted, fading as exp(-d²).
 //
@@ -147,6 +148,11 @@ pub fn fragment(pos: vec2) vec4 {
     }
     const studied = studio.x > 0;
     var col = vec3(0);
+    // Studio glass takes what shows through `glow` points to the side.
+    var seen = pos;
+    if (studied) {
+        seen = pos + vec2(glow, 0);
+    }
     if (edge > 0) {
         const reach = min(bend.x * short * 2, bend.y);
         var off = -n * (reach * edge * sqrt(edge));
@@ -157,7 +163,7 @@ pub fn fragment(pos: vec2) vec4 {
             off = -n * (reach * pow(e, 1.6));
             split = dispersion * 0.35;
         }
-        const at = pos + off;
+        const at = seen + off;
         col = backdrop(at).rgb;
         // The colours apart, where they are apart by a visible amount.
         if (split * length(off) > 0.1) {
@@ -165,7 +171,7 @@ pub fn fragment(pos: vec2) vec4 {
             col.b = backdrop(at - off * split).b;
         }
     } else {
-        col = backdrop(pos).rgb;
+        col = backdrop(seen).rgb;
     }
     col = mix(vec3(luma(col)), col, saturation);
     if (studied) {

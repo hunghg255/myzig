@@ -179,7 +179,7 @@ fn pill(c: *ui.Context, x: AccordionItem, k: usize, is_open: bool, card_w: f32, 
         c.node(box).style.width = .{ .px = lw + (card_w - lw) * e };
         c.node(box).style.height = .{ .px = pill_h + (ch - pill_h) * e };
     }
-    material.apply(c, box, surface(look.dark), .{});
+    material.apply(c, box, surface(look.dark), opened(c, id, is_open, lw, card_w, o));
     const it = c.interact(box, .{ .focusable = !is_open, .keys = true });
     if (it.hovered and !is_open) c.cursor = .hand;
     const ls = 0.9 + 0.1 * label;
@@ -209,4 +209,47 @@ fn pill(c: *ui.Context, x: AccordionItem, k: usize, is_open: bool, card_w: f32, 
         c.end();
     }
     return it.clicked and !is_open;
+}
+
+/// The soft light of a pill that opens (the kit's `lightGlass`: GLOW, at
+/// its middle, as it grows): it comes up on a spring of ω 60, holds
+/// 0.2 s, then fades on one of ω 5.5 while it spreads from 1.65 to 4.65
+/// times the pill's height on one of ω 5, lifting the lightness by up
+/// to 3.55 presses' worth.
+fn opened(c: *ui.Context, id: u64, is_open: bool, lw: f32, card_w: f32, o: f32) material.State {
+    const got = ui.motion.channel(c, id, "liquid.opened_at", -1) orelse return .{};
+    const at = got[0];
+    if (!is_open) {
+        at.value = -1;
+        return .{};
+    }
+    // Opened just now (not a pill met open).
+    if (at.value < 0) at.value = if (got[1]) -1e9 else c.time;
+    if (ui.motion.reduced(c)) return .{};
+    const since: f32 = @floatCast(c.time - at.value);
+    const glow = flash(since);
+    if (glow <= 0.004) return .{};
+    c.animationFrame();
+    const spread = 1 - (1 + 5 * since) * @exp(-5 * since);
+    const cr = c.rects.get(c.peekId("card"));
+    const ch = if (cr) |r| r.h else pill_h;
+    const e = @min(o, 1);
+    const w = lw + (card_w - lw) * e;
+    const h = pill_h + (ch - pill_h) * e;
+    return .{ .press = 3.55 * glow, .press_at = .{ w / 2, h / 2 }, .press_reach = pill_h * (1.65 + 3 * spread) };
+}
+
+/// GLOW's level `t` seconds after one press: critically damped springs,
+/// up at ω 60 for its 0.2 s hold, then down at ω 5.5.
+fn flash(t: f32) f32 {
+    const rise = struct {
+        fn at(s: f32) [2]f32 {
+            const e = @exp(-60 * s);
+            return .{ 1 - (1 + 60 * s) * e, 3600 * s * e };
+        }
+    }.at;
+    if (t < 0.2) return rise(t)[0];
+    const x = rise(0.2);
+    const s = t - 0.2;
+    return (x[0] + (x[1] + 5.5 * x[0]) * s) * @exp(-5.5 * s);
 }

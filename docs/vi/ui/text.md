@@ -45,6 +45,8 @@ ui.text(c, "Text wraps to the width its box gets. Resize the window to watch the
 
 - Chữ không xuống dòng thì rộng đúng bằng chính nó.
 - Chữ xuống dòng lấy chiều rộng mà phần tử cha cho (`.fill`). Nó ngắt ở khoảng trắng thành bao nhiêu dòng cũng được.
+- Tiếng Trung và tiếng Nhật không có khoảng trắng, nên ngắt giữa các ký tự. Tiếng Hàn và chữ Latin ngắt ở khoảng trắng.
+- Dòng không bao giờ bắt đầu bằng dấu đóng, kana nhỏ hay ー (`、。」っー`), và không kết thúc bằng dấu mở ngoặc (`「（`).
 - Trong một hàng thiếu chỗ, chữ xuống dòng nhường chỗ lại. Label cạnh một nút sẽ xuống dòng thay vì đẩy nút ra ngoài.
 
 <a id="headings-and-labels"></a>
@@ -136,6 +138,29 @@ Font lấy từ đâu:
 | Trình duyệt | các font mà site đóng gói kèm (xem [trình duyệt](../browsers.md)) |
 
 Ngoài macOS, các thư mục font của hệ thống được đọc một lần. Mỗi kiểu font được nhận biết theo họ, độ đậm, nghiêng và độ rộng, và được nạp ở lần dùng đầu, có kerning. Font dự phòng cung cấp các ký tự mà một font thiếu.
+
+<a id="language"></a>
+
+### Ngôn ngữ
+
+```zig
+var t = ui.Theme.light;
+t.language = "ja";
+```
+
+Tiếng Trung, Nhật và Hàn dùng chung nhiều ký tự nhưng mỗi nơi vẽ một kiểu, như 直 và 骨. `language` của theme chọn font dự phòng cho các ký tự này.
+
+- Đó là một tag BCP 47: `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`.
+- Mặc định null thì lấy theo locale của người dùng.
+
+| Nền tảng | Cách dùng ngôn ngữ |
+|---|---|
+| macOS | thuộc tính ngôn ngữ của CoreText; null thì theo các ngôn ngữ ưu tiên |
+| Windows | locale của text format DirectWrite; null là locale của người dùng |
+| Linux | `lang` của fontconfig cho font dự phòng; null thì đọc `LC_ALL`, `LC_CTYPE`, `LANG` |
+| Trình đọc font riêng của myzig | các họ CJK của ngôn ngữ đó được thử trước: Noto Sans JP hoặc CJK JP, Yu Gothic, Meiryo, Microsoft YaHei, Malgun Gothic và các họ khác |
+
+Trình đọc font riêng của myzig bỏ qua font có đường viền CFF, như phần lớn file `.otf`.
 
 <a id="how-text-is-drawn"></a>
 

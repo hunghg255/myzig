@@ -447,7 +447,7 @@ pub const Surface = struct {
                 return null;
             },
             w.WM_CHAR => self.char(@truncate(wp)),
-            else => return null,
+            else => return @import("surface_ime.zig").handle(self, h, msg, wp, lp),
         }
         return 0;
     }

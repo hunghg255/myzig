@@ -28,6 +28,9 @@ pub const Query = struct {
     char: ?u21 = null,
     /// Prefer a color font (emoji).
     color: bool = false,
+    /// The text's language, as fontconfig names it ("ja", "zh-tw"):
+    /// Han characters in its forms.
+    lang: ?[:0]const u8 = null,
 };
 
 fn fcWeight(w: u16) c_int {
@@ -50,6 +53,7 @@ pub fn match(gpa: std.mem.Allocator, cfg: ?*anyopaque, q: Query) ?Match {
     _ = fc.FcPatternAddInteger(p, "weight", fcWeight(q.weight));
     _ = fc.FcPatternAddInteger(p, "slant", if (q.italic) api.fc_slant_italic else api.fc_slant_roman);
     if (q.color) _ = fc.FcPatternAddBool(p, "color", 1);
+    if (q.lang) |l| _ = fc.FcPatternAddString(p, "lang", l);
     var cs: ?*api.FcCharSet = null;
     defer if (cs) |c| fc.FcCharSetDestroy(c);
     if (q.char) |cp| {

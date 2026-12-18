@@ -112,11 +112,18 @@ Trong field một dòng, dấu xuống dòng khi paste thành dấu cách. Trên
 | Nền tảng | |
 |---|---|
 | macOS | view native là một `NSTextInputClient` (`src/ui/textinput.zig`) |
-| Linux | input method context của GTK đưa cho field chữ mà bộ gõ commit |
-| Windows | ký tự gõ vào, và chữ IME commit, đến dưới dạng ký tự |
+| Linux | input method context của GTK (IBus, Fcitx): chữ đang soạn (preedit) và chữ commit |
+| Windows | các message IMM32: chuỗi đang soạn, rồi chuỗi kết quả |
 | trình duyệt | một text area ẩn nhận chữ đang soạn, hiện có gạch chân |
 
-Trên macOS, mọi field đều nhận dấu (giữ một phím), Character Viewer, đọc chính tả, và bộ gõ tiếng Trung, Nhật, Hàn. Chữ đang soạn hiện có gạch chân, với cửa sổ chọn chữ ngay dưới con trỏ.
+Trên macOS, mọi field đều nhận dấu (giữ một phím), Character Viewer, đọc chính tả, và bộ gõ tiếng Trung, Nhật, Hàn.
+
+Trên mọi nền tảng, chữ đang soạn hiện ngay trong field, có gạch chân.
+
+- Cửa sổ chọn chữ nằm ngay dưới con trỏ soạn thảo.
+- Chữ kết quả thay cho chữ đang soạn, không bị gõ hai lần.
+- Khi đang soạn, Backspace, Enter và các phím mũi tên đi tới bộ gõ.
+- Trên Linux, chữ đang soạn bị bỏ khi field mất focus.
 
 <a id="search-fields"></a>
 

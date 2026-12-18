@@ -19,6 +19,7 @@ const Theme = @import("../ui/theme.zig").Theme;
 const Context = ctx_mod.Context;
 const Window = @import("window.zig").Window;
 const surface_access = @import("surface_access.zig");
+const surface_ime = @import("surface_ime.zig");
 const options = @import("build_options");
 
 /// `-Dvulkan=true`: frames are drawn with Vulkan where a driver exists
@@ -60,6 +61,7 @@ pub const Surface = struct {
     cursor: ctx_mod.Cursor = .arrow,
     /// Text the input method committed during this key event.
     committed: std.ArrayList(u8) = .empty,
+    ime: surface_ime.State = .{},
     /// The press that started a double or triple click was already sent.
     pressed: bool = false,
     zoom: @import("surface_zoom.zig").State = .{},
@@ -112,7 +114,7 @@ pub const Surface = struct {
             gtk.connect(area, "render", @ptrCast(&onRender), self);
             gtk.connect(area, "unrealize", @ptrCast(&onUnrealize), self);
         }
-        gtk.connect(self.im, "commit", @ptrCast(&onCommit), self);
+        surface_ime.install(self);
         g.gtk_container_add(window.gtkwindow.?, area);
         return self;
     }
@@ -154,6 +156,7 @@ pub const Surface = struct {
         self.last_frame_time = now;
         const r = frame_mod.run(c, self.view, &self.text, &self.instances, self.size, self.scale, self.theme(), dt, now - self.start_time);
         surface_access.afterFrame(self);
+        surface_ime.place(self);
         self.stale = true;
         gtk.api.gtk_widget_queue_draw(self.area);
         self.updateCursor();
@@ -432,11 +435,6 @@ fn onFocusOut(_: *gtk.Widget, _: *gtk.Event, data: ?*anyopaque) callconv(.c) c_i
     return 0;
 }
 
-fn onCommit(_: *anyopaque, str: [*:0]const u8, data: ?*anyopaque) callconv(.c) void {
-    const s = of(data);
-    s.committed.appendSlice(s.gpa, std.mem.span(str)) catch {};
-}
-
 /// GDK key values of the keys that are not text.
 fn keyOf(keyval: c_uint) ?ctx_mod.Key {
     return switch (keyval) {
@@ -521,6 +519,7 @@ fn onKeyPress(_: *gtk.Widget, e: *gtk.Event, data: ?*anyopaque) callconv(.c) c_i
     const in = &s.ctx.input;
     in.shift = state & gtk.shift_mask != 0;
     in.cmd = false;
+    if (surface_ime.composingKey(s, e)) return 1;
     const ctrl = state & gtk.control_mask != 0;
     in.ctrl = ctrl;
     const alt = state & gtk.alt_mask != 0;
@@ -557,7 +556,7 @@ fn onKeyPress(_: *gtk.Widget, e: *gtk.Event, data: ?*anyopaque) callconv(.c) c_i
     }
     if (ctrl) return 0;
     s.committed.clearRetainingCapacity();
-    if (g.gtk_im_context_filter_keypress(s.im, e) == 0 and cp >= 0x20 and cp != 0x7f) {
+    if (surface_ime.filter(s, e) == 0 and cp >= 0x20 and cp != 0x7f) {
         var buf: [4]u8 = undefined;
         const n = std.unicode.utf8Encode(cp, &buf) catch return 0;
         s.committed.appendSlice(s.gpa, buf[0..n]) catch {};

@@ -58,6 +58,9 @@ pub const Engine = struct {
     order: std.ArrayList(u32) = .empty,
     text: std.ArrayList(u8) = .empty,
     scratch: std.ArrayList(u8) = .empty,
+    /// The text's language for fontconfig (`setLanguage`).
+    lang_buf: [16]u8 = undefined,
+    lang: ?[:0]const u8 = null,
 
     const Seg = struct { start: u32, end: u32, level: u8, face: usize, size: f32 };
 
@@ -173,6 +176,13 @@ pub const Engine = struct {
         return ok;
     }
 
+    /// Text in language `tag` (BCP 47 or POSIX; null: fontconfig's own
+    /// guess): characters a style's face lacks are looked for again.
+    pub fn setLanguage(e: *Engine, tag: ?[]const u8) void {
+        e.lang = @import("text_lang.zig").fcLang(tag, &e.lang_buf);
+        e.fallbacks.clearRetainingCapacity();
+    }
+
     /// A face that has `cp`, for text its style's face lacks.
     fn fallback(e: *Engine, cp: u21, weight: u16, italic: bool, emoji: bool) ?usize {
         const key: FallbackKey = .{ .cp = cp, .weight = weight, .italic = italic, .emoji = emoji };
@@ -181,7 +191,7 @@ pub const Engine = struct {
         if (emoji) if (fcm.match(e.gpa, e.config, .{ .family = "emoji", .weight = 400, .italic = false, .char = cp, .color = true })) |m| {
             h = e.open(m, 400, false);
         };
-        if (h == null) if (fcm.match(e.gpa, e.config, .{ .family = "sans-serif", .weight = weight, .italic = italic, .char = cp })) |m| {
+        if (h == null) if (fcm.match(e.gpa, e.config, .{ .family = "sans-serif", .weight = weight, .italic = italic, .char = cp, .lang = e.lang })) |m| {
             h = e.open(m, weight, italic);
         };
         if (h) |x| if (!e.faces.items[x].has(cp)) {

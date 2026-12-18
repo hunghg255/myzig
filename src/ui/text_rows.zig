@@ -11,10 +11,11 @@ const text = @import("text.zig");
 const types = @import("types.zig");
 const caret = @import("text_caret.zig");
 const utf8 = @import("utf8.zig");
+const linebreak = @import("linebreak.zig");
 
 /// The bytes rows of `s` (laid out as `lay`) start at, wrapped at `width`:
-/// after the last space that fits, or between characters for a word wider
-/// than the row. Every byte belongs to a row (spaces end the row they
+/// after the last space that fits (or CJK break, `linebreak.zig`), or
+/// between characters for a word wider than the row. Every byte belongs to a row (spaces end the row they
 /// follow). In `gpa` (a frame's arena).
 pub fn breakRows(gpa: std.mem.Allocator, lay: anytype, s: []const u8, width: f32) []u32 {
     var out: std.ArrayList(u32) = .empty;
@@ -30,6 +31,7 @@ pub fn breakRows(gpa: std.mem.Allocator, lay: anytype, s: []const u8, width: f32
     while (i < s.len) {
         const next = @min(s.len, i + utf8.seqLen(s[i]));
         const end_x = xs[next];
+        if (i > row_start and linebreak.before(s, i)) space = .{ .at = i, .x = xs[i] };
         if (end_x - row_x > width and i > row_start and s[i] != ' ') {
             const brk = if (space) |sp| if (sp.at > row_start) sp else null else null;
             const b = if (brk) |sp| sp.at else i;

@@ -21,6 +21,11 @@ pub extern "c" const kCFTypeDictionaryValueCallBacks: opaque {};
 pub extern "c" const kCFBooleanTrue: CFTypeRef;
 pub extern "c" const kCTFontAttributeName: CFStringRef;
 pub extern "c" const kCTForegroundColorFromContextAttributeName: CFStringRef;
+pub extern "c" const kCTLanguageAttributeName: CFStringRef;
+
+/// The text's language (`TextSystem.setLanguage`), given to the strings
+/// CoreText lays out: Han characters take its forms and fallback fonts.
+pub var language: ?CFStringRef = null;
 
 pub extern "c" fn CFRelease(ref: *anyopaque) void;
 pub extern "c" fn CFRetain(ref: *anyopaque) *anyopaque;
@@ -64,9 +69,10 @@ pub fn string(s: []const u8) CFStringRef {
 pub fn attributed(s: []const u8, font: CTFontRef) CFAttributedStringRef {
     const str = string(s);
     defer CFRelease(str);
-    const keys = [_]?*const anyopaque{ kCTFontAttributeName, kCTForegroundColorFromContextAttributeName };
-    const values = [_]?*const anyopaque{ font, kCFBooleanTrue };
-    const attrs = CFDictionaryCreate(null, &keys, &values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks).?;
+    const keys = [_]?*const anyopaque{ kCTFontAttributeName, kCTForegroundColorFromContextAttributeName, kCTLanguageAttributeName };
+    const values = [_]?*const anyopaque{ font, kCFBooleanTrue, language };
+    const n: CFIndex = if (language != null) 3 else 2;
+    const attrs = CFDictionaryCreate(null, &keys, &values, n, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks).?;
     defer CFRelease(attrs);
     return CFAttributedStringCreate(null, str, attrs).?;
 }

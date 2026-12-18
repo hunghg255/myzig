@@ -1,0 +1,141 @@
+//! Where a line may break other than at spaces: a practical subset of
+//! UAX #14 for Chinese and Japanese, which put no spaces between words.
+//! A line may break before or after an ideograph, kana or CJK symbol
+//! (between two of them, and between them and Latin text), except by
+//! kinsoku shori: never before closing punctuation, small kana, the
+//! prolonged sound mark and iteration marks (、。」ー っ ゝ …), nor after
+//! opening brackets (「『（【), nor before a combining mark. Korean puts
+//! spaces between words: hangul breaks at spaces, as Latin does. Text
+//! without CJK characters keeps its breaks (only at spaces), so line
+//! breaking costs it one comparison a character.
+const std = @import("std");
+const utf8 = @import("utf8.zig");
+
+/// Whether a line may break before byte `i` of `s` (a character's first
+/// byte), for its CJK characters; spaces are the caller's.
+pub fn before(s: []const u8, i: usize) bool {
+    if (i == 0 or i >= s.len) return false;
+    // ASCII on both sides: never.
+    if (s[i] < 0x80 and s[i - 1] < 0x80) return false;
+    var j = i - 1;
+    while (j > 0 and (s[j] & 0xc0) == 0x80) j -= 1;
+    const prev = utf8.decode(s[j..i]) catch return false;
+    const n = @min(utf8.seqLen(s[i]), s.len - i);
+    const cur = utf8.decode(s[i..][0..n]) catch return false;
+    return between(prev, cur);
+}
+
+/// Whether a line may break between `prev` and `cur` (neither a space).
+pub fn between(prev: u21, cur: u21) bool {
+    if (closes(cur) or opens(prev) or mark(cur) or prev == 0x200d) return false;
+    return cjk(prev) or cjk(cur);
+}
+
+/// Ideographs, kana, bopomofo, CJK symbols and punctuation, fullwidth
+/// forms; not hangul.
+pub fn cjk(cp: u21) bool {
+    return switch (cp) {
+        0x2e80...0x2fff, // radicals, Kangxi, description characters
+        0x3000...0x312f, // symbols and punctuation, hiragana, katakana, bopomofo
+        0x3190...0x31ff, // kanbun, bopomofo extended, strokes, small katakana
+        0x3200...0x4dbf, // enclosed, compatibility, extension A
+        0x4e00...0x9fff, // unified ideographs
+        0xa000...0xa4cf, // Yi
+        0xf900...0xfaff, // compatibility ideographs
+        0xfe30...0xfe4f, // compatibility forms
+        0xff00...0xff9f, // fullwidth forms, halfwidth katakana
+        0xffe0...0xffe6, // fullwidth signs
+        0x1b000...0x1b16f, // kana supplement and extended
+        0x20000...0x3ffff, // extensions B onwards
+        => true,
+        else => false,
+    };
+}
+
+/// Characters a line never starts with: closing punctuation, small kana,
+/// marks of iteration and prolonged sound, and Latin closers.
+pub fn closes(cp: u21) bool {
+    return switch (cp) {
+        ')', ']', '}', ',', '.', '!', '?', ':', ';', '%' => true,
+        0x00b0, 0x2019, 0x201d, 0x2025, 0x2026, 0x2030, 0x2032, 0x2033, 0x203c, 0x2047...0x2049, 0x2103 => true,
+        // 、。〃 〉》」』】〕〗〙〛 々〻 〜〞〟
+        0x3001, 0x3002, 0x3003, 0x3005, 0x3009, 0x300b, 0x300d, 0x300f, 0x3011, 0x3015, 0x3017, 0x3019, 0x301b, 0x301c, 0x301e, 0x301f, 0x303b => true,
+        // Small hiragana, sound marks and iteration marks.
+        0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308e, 0x3095, 0x3096, 0x3099...0x309e => true,
+        // ゠, small katakana, ・ ー and iteration marks.
+        0x30a0, 0x30a1, 0x30a3, 0x30a5, 0x30a7, 0x30a9, 0x30c3, 0x30e3, 0x30e5, 0x30e7, 0x30ee, 0x30f5, 0x30f6, 0x30fb...0x30fe, 0x31f0...0x31ff => true,
+        // Fullwidth ！ ％ ） ， ． ： ； ？ ］ ｝ ｠, halfwidth ｡ ｣ ､ ･ and small kana.
+        0xff01, 0xff05, 0xff09, 0xff0c, 0xff0e, 0xff1a, 0xff1b, 0xff1f, 0xff3d, 0xff5d, 0xff60, 0xff61, 0xff63...0xff65, 0xff67...0xff70, 0xff9e, 0xff9f, 0xffe0 => true,
+        // Vertical and small forms of the same.
+        0xfe10...0xfe19, 0xfe36, 0xfe38, 0xfe3a, 0xfe3c, 0xfe3e, 0xfe40, 0xfe42, 0xfe44, 0xfe48, 0xfe50...0xfe57, 0xfe5a, 0xfe5c, 0xfe5e => true,
+        else => false,
+    };
+}
+
+/// Characters a line never ends with: opening brackets and quotes, and
+/// signs that go before a number.
+pub fn opens(cp: u21) bool {
+    return switch (cp) {
+        '(', '[', '{', '$' => true,
+        0x00a3, 0x00a5, 0x2018, 0x201c, 0x20ac => true,
+        // 〈《「『【〔〖〘〚〝
+        0x3008, 0x300a, 0x300c, 0x300e, 0x3010, 0x3014, 0x3016, 0x3018, 0x301a, 0x301d => true,
+        // Fullwidth ＄ （ ［ ｛ ｟, halfwidth ｢, ￡ ￥.
+        0xff04, 0xff08, 0xff3b, 0xff5b, 0xff5f, 0xff62, 0xffe1, 0xffe5 => true,
+        0xfe35, 0xfe37, 0xfe39, 0xfe3b, 0xfe3d, 0xfe3f, 0xfe41, 0xfe43, 0xfe47, 0xfe59, 0xfe5b, 0xfe5d => true,
+        else => false,
+    };
+}
+
+/// Combining marks, joiners and variation selectors: they stay with the
+/// character before them.
+fn mark(cp: u21) bool {
+    return switch (cp) {
+        0x0300...0x036f, 0x1ab0...0x1aff, 0x1dc0...0x1dff, 0x200c, 0x200d, 0x20d0...0x20ff, 0xfe00...0xfe0f, 0xfe20...0xfe2f, 0xe0100...0xe01ef, 0x1f3fb...0x1f3ff => true,
+        else => false,
+    };
+}
+
+fn breaks(s: []const u8) [16]usize {
+    var out: [16]usize = @splat(0);
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < s.len) : (i += utf8.seqLen(s[i])) {
+        if (before(s, i)) {
+            out[n] = i;
+            n += 1;
+        }
+    }
+    return out;
+}
+
+test "breaks between ideographs and kana, by kinsoku" {
+    const t = std.testing;
+    // 日本語 breaks between each; not before 。 nor after 「.
+    try t.expect(before("日本", 3));
+    try t.expect(!before("本。", 3));
+    try t.expect(!before("「本", 3));
+    try t.expect(before("。本", 3));
+    // Small kana and ー stay with what comes before them.
+    try t.expect(!before("きょ", 3));
+    try t.expect(!before("カー", 3));
+    try t.expect(!before("まっ", 3));
+    // Between CJK and Latin both ways, not inside Latin or Vietnamese.
+    try t.expect(before("aは", 1));
+    try t.expect(before("はa", 3));
+    try t.expect(!before("ab", 1));
+    try t.expect(!before("Việt", 2));
+    try t.expect(!before("Vi\xe1\xbb\x87t", 5));
+    // A Latin closer after an ideograph, a variation selector: no.
+    try t.expect(!before("字,", 3));
+    try t.expect(!before("字\xef\xb8\x80", 3));
+    // Hangul breaks at spaces only.
+    try t.expect(!before("한국", 3));
+    try t.expect(!before("a한", 1));
+    // Every break of a sentence.
+    const s = "「東京」へ行った。";
+    const got = breaks(s);
+    // 「東|京」|へ|行っ|た。
+    try t.expectEqualSlices(usize, &.{ 6, 12, 15, 21 }, got[0..4]);
+    try t.expectEqual(@as(usize, 0), got[4]);
+}

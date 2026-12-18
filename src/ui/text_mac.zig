@@ -88,6 +88,7 @@ pub const TextSystem = struct {
     /// The theme's font families (null: the system's).
     family: ?[]const u8 = null,
     mono_family: ?[]const u8 = null,
+    lang: @import("text_lang.zig").State = .{},
     /// Every size times this (`Context.setZoom`).
     zoom: f32 = 1,
 
@@ -137,6 +138,15 @@ pub const TextSystem = struct {
         if (same(self.family, family) and same(self.mono_family, mono_family)) return;
         self.family = family;
         self.mono_family = mono_family;
+        self.dropCaches();
+    }
+
+    /// Text in language `tag` (BCP 47; null: the system's preferred
+    /// languages), as CoreText's language attribute.
+    pub fn setLanguage(self: *TextSystem, tag: ?[]const u8) void {
+        if (!self.lang.update(tag)) return;
+        if (cf.language) |l| cf.CFRelease(l);
+        cf.language = if (tag) |t| cf.string(t) else null;
         self.dropCaches();
     }
 

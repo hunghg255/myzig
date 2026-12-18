@@ -62,6 +62,7 @@ Its fields, in points; `bend` and `band` are fractions of the short side:
 | `glow_color` | white | the hover glow's color |
 | `shadow` | 0.22 black, 28 blur, 10 down | a `ui.Shadow`, or null |
 | `studio` | 0 | the kit's switch, slider and checkbox glass: their rim, lit from the right; their top reflection; a design unit this many points |
+| `frost_edge` | `#e9ebef` | with `studio`, the frost's color at the rim; `tint` is its middle |
 
 `liquid.apply(c, index, material, state)` makes any open box a pane.
 `liquid.State` carries what changes frame to frame:
@@ -73,7 +74,25 @@ Its fields, in points; `bend` and `band` are fractions of the short side:
 | `swell` | 1 | the rim bends this many times as far |
 | `light` | null | the light's direction, when not the material's |
 | `lean` | 0 | with `studio`, how far the rim turns toward `light` |
-| `drop` | null | the pane's own shadow, kept out of what shows through (`apply` sets it with `studio`) |
+
+With `studio`, the glass is shaded as the kit's:
+
+- three bands of shade inside the rim, and a thin fresnel line;
+- frost from `tint` in the middle to `frost_edge` at the rim;
+- `press` and `press_at` are the kit's pointer light: white, out to
+  `press_reach`.
+
+`liquid.studio` draws the rest of a held control:
+
+| function | |
+|---|---|
+| `studio.shadow(c, x, y, w, h, radius, shadow, canvas)` | the kit's shadow under a lens, heavier below; open it before the glass |
+| `studio.Shadow.kit(press, clear, k, unit)` | the kit's opacity, softness and offset for a press |
+| `studio.light(c, index, w, h, held, strength, *State)` | the kit's pointer light: it springs in when held and fades out |
+
+- The shadow is cut at `canvas`, the kit's canvas around the control,
+  and fades out within 14 px of its edge.
+- It is an over shader that never reads the backdrop.
 
 ## Widgets
 
@@ -236,13 +255,19 @@ neck that stretches and snaps, as the kit's.
 | function | |
 |---|---|
 | `dialog(c, *bool, opts)` | a pane over the dimmed window; fill it, then `c.end()` twice |
-| `accordion(c, items, open, tone)` | pills that open into cards; returns the open one |
+| `accordion(c, items, open, opts)` | pills that open into cards; returns the open one |
 | `toast(c, *ToastState, news, opts)` | stands at the window's top right for 5 s |
 | `field(c, *ui.TextBuffer, opts)` | a frosted text field; its clear button is a droplet of it |
 | `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | the result picked; its layers bud off as droplets |
 | `reel(c, wheels, opts)` | wheels of values that turn like a drum |
 
 - `liquid.Tone` is `tokens` and `dark` together.
+- `AccordionOptions` holds `look` (a `Tone`), `width` (576), `height`
+  and `key`.
+- The accordion's pills stay in one column at the left. The open card
+  shows its title in bold before its words.
+- A close button stands at the top right, and up and down buttons at
+  the left move between the items. Escape closes.
 - A press on the dimmed window shuts a dialog. It rises on ω 14, ζ 0.55.
 - Set `ToastState.since` to `c.time` to show a toast. Its action shuts it.
 - The page meets it as the kit's does (`gatherPage`):

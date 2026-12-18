@@ -42,50 +42,49 @@ pub const Show = struct {
         const dark = look == .dark;
         const tokens: liquid.Tokens = if (dark) .dark else .light;
         if (eq(slug, "badge")) {
+            // The kit's: a plain card (no glass), its badge on the corner.
             _ = c.open(.{}, "badge-demo");
-            var m = liquid.pill(dark);
-            m.tint.a = if (dark) 0.3 else 0.2;
-            m.rim_light = 0.9;
-            m.shadow = .{ .color = .{ .a = 0.05 }, .blur = 10, .y = 2 };
-            _ = liquid.card(c, .{ .width = .{ .px = 300 } }, .{ .material = m, .radius = 22, .padding = 22 });
-            ui.text(c, "Aralık", .{ .size = 20, .weight = .bold, .color = k.foreground });
-            ui.text(c, "Sliders, switches and checkboxes, now in liquid glass.", .{ .size = 13, .color = k.muted_fg, .wrap = true, .leading = 1.4 });
+            _ = c.open(.{ .width = .{ .px = 320 }, .padding = .all(24), .gap = 8, .radius = 28, .border = if (dark) .{ .r = 1, .g = 1, .b = 1, .a = 0.2 } else .{ .r = 0.04, .g = 0.04, .b = 0.04, .a = 0.15 } }, "card");
+            ui.text(c, "Aralık", .{ .size = 24, .color = k.foreground });
+            ui.text(c, "Sliders, switches and checkboxes, now in liquid glass.", .{ .size = 14, .color = if (dark) .hex(0xa3a3a3) else .hex(0x525252), .wrap = true, .leading = 1.15 });
             c.end();
-            _ = c.open(.{ .absolute = true, .offset = .{ .x = 248, .y = -10 } }, "where");
-            var b = liquid.Material.tinted(.hex(0xff5a1f));
+            _ = c.open(.{ .absolute = true, .offset = .{ .x = 270, .y = -10 } }, "where");
+            var b = liquid.Material.tinted(.hex(0xf54900));
             b.tint.a = 0.95;
             b.blur = 0;
-            liquid.badge(c, "• New •", .{ .material = b, .size = 11 });
+            liquid.badge(c, "• New •", .{ .material = b, .size = 12 });
             c.end();
             c.end();
         } else if (eq(slug, "card")) {
-            _ = c.open(.{ .width = .fill, .height = .fill, .align_items = .center, .justify = .center }, "card-demo");
+            _ = c.open(.{ .width = .fill, .height = .fill, .align_items = .center, .justify = .center, .clip = true }, "card-demo");
             // Two rows of bright pills behind the glass.
-            for (0..2) |row| for (0..5) |i| {
-                c.keyed(row * 5 + i);
-                const x = @as(f32, @floatFromInt(i)) * 140 - 30 + @as(f32, @floatFromInt(row)) * 40;
-                const y: f32 = 150 + @as(f32, @floatFromInt(row)) * 64;
-                _ = c.leaf(.{ .absolute = true, .offset = .{ .x = x, .y = y }, .width = .{ .px = 110 }, .height = .{ .px = 44 }, .radius = 22, .background = .hex(blobs[(row * 5 + i) % blobs.len]) }, .none, null);
+            for (0..2) |row| for (0..10) |i| {
+                c.keyed(row * 10 + i);
+                const x = @as(f32, @floatFromInt(i)) * 108 - 40 - @as(f32, @floatFromInt(row)) * 54;
+                const y: f32 = 158 + @as(f32, @floatFromInt(row)) * 60;
+                _ = c.leaf(.{ .absolute = true, .offset = .{ .x = x, .y = y }, .width = .{ .px = 96 }, .height = .{ .px = 48 }, .radius = 24, .background = .hex(blobs[(row * 3 + i) % blobs.len]) }, .none, null);
             };
-            _ = c.open(.{ .direction = .row, .gap = 16 }, "cards");
+            // The kit's sizes: 176 square and 256 by 176, 20 apart.
+            _ = c.open(.{ .direction = .row, .gap = 20 }, "cards");
             var m: liquid.Material = .frost;
             m.tint = if (dark) .{ .r = 0.1, .g = 0.1, .b = 0.12, .a = 0.55 } else .{ .r = 1, .g = 1, .b = 1, .a = 0.6 };
             m.blur = 14;
-            _ = liquid.card(c, .{ .width = .{ .px = 150 }, .height = .{ .px = 150 } }, .{ .material = m, .radius = 22, .padding = 14, .gap = 2 });
+            _ = liquid.card(c, .{ .width = .{ .px = 176 }, .height = .{ .px = 176 } }, .{ .material = m, .radius = 22, .padding = 16, .gap = 2 });
             ui.text(c, "Istanbul", .{ .size = 13, .weight = .bold, .color = k.foreground });
-            ui.text(c, "16°", .{ .size = 40, .weight = .regular, .color = k.foreground });
+            ui.text(c, "16°", .{ .size = 44, .weight = .regular, .color = k.foreground });
             _ = c.leaf(.{ .grow = 1 }, .none, "gap");
             ui.text(c, "Cloudy", .{ .size = 12, .weight = .bold, .color = k.foreground });
-            ui.text(c, "H:19° L:15°", .{ .size = 12, .color = k.foreground });
+            ui.text(c, "H:19° L:15°", .{ .size = 12, .weight = .bold, .color = k.foreground.alpha(0.6) });
             c.end();
-            _ = liquid.card(c, .{ .width = .{ .px = 220 }, .height = .{ .px = 150 } }, .{ .material = m, .radius = 22, .padding = 14, .gap = 8 });
+            _ = liquid.card(c, .{ .width = .{ .px = 256 }, .height = .{ .px = 176 } }, .{ .material = m, .radius = 22, .padding = 20, .gap = 8 });
             _ = c.open(.{ .direction = .row, .width = .fill }, "head");
-            ui.text(c, "Thursday", .{ .size = 13, .weight = .bold, .color = k.foreground });
+            ui.text(c, "Thursday", .{ .size = 14, .weight = .bold, .color = k.foreground });
             _ = c.leaf(.{ .grow = 1 }, .none, "gap");
-            ui.text(c, "17", .{ .size = 26, .weight = .bold, .color = k.foreground });
+            ui.text(c, "17", .{ .size = 34, .weight = .bold, .color = k.foreground });
             c.end();
+            _ = c.leaf(.{ .grow = 1 }, .none, "push");
             event(c, k, "Design review", "10:00 · Studio", .hex(0x0a84ff));
-            event(c, k, "Team standup", "14:30 · Room 4", .hex(0xff9f0a));
+            event(c, k, "Team standup", "14:30 · Room 4", .hex(0xff6b3d));
             c.end();
             c.end();
             c.end();
@@ -141,11 +140,11 @@ pub const Show = struct {
 
 fn event(c: *ui.Context, k: *const theme.Colors, title: []const u8, when: []const u8, color: ui.Color) void {
     c.keyed(title);
-    _ = c.open(.{ .direction = .row, .gap = 8 }, null);
-    _ = c.leaf(.{ .width = .{ .px = 3 }, .height = .{ .px = 30 }, .radius = 2, .background = color }, .none, "bar");
+    _ = c.open(.{ .direction = .row, .gap = 10 }, null);
+    _ = c.leaf(.{ .width = .{ .px = 4 }, .height = .{ .px = 30 }, .radius = 2, .background = color }, .none, "bar");
     _ = c.open(.{ .gap = 1 }, "words");
-    ui.text(c, title, .{ .size = 12, .weight = .bold, .color = k.foreground });
-    ui.text(c, when, .{ .size = 11, .color = k.muted_fg });
+    ui.text(c, title, .{ .size = 13, .weight = .bold, .color = k.foreground });
+    ui.text(c, when, .{ .size = 11, .weight = .medium, .color = k.foreground.alpha(0.6) });
     c.end();
     c.end();
 }

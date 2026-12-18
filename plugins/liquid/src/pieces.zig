@@ -122,6 +122,7 @@ pub const SlideState = struct {
 
 pub const SlideOptions = struct {
     width: f32 = 288,
+    /// The kit's sizes: sm 40, md 48, lg 56, xl 96.
     height: f32 = 64,
     tokens: Tokens = .light,
     dark: bool = false,
@@ -136,7 +137,6 @@ pub fn slideToConfirm(c: *ui.Context, s: *SlideState, label: []const u8, opts: S
     const h = opts.height;
     const pad: f32 = 4;
     const kd = h - 2 * pad;
-    const t = opts.tokens;
     const track = c.open(.{ .width = .{ .px = opts.width }, .height = .{ .px = h }, .radius = h / 2, .background = if (opts.dark) .{ .r = 1, .g = 1, .b = 1, .a = 0.1 } else .{ .a = 0.07 }, .align_items = .center, .justify = .center, .control = true }, opts.key);
     defer c.end();
     const it = c.interact(track, .{ .focusable = true, .keys = true });
@@ -162,7 +162,12 @@ pub fn slideToConfirm(c: *ui.Context, s: *SlideState, label: []const u8, opts: S
     // Held, it follows the pointer closely; let go, it springs back.
     const pos = ui.motion.animateTo(c, it.id, "liquid.pos", goal, if (s.held != null) material.spring(60, 1) else material.spring(18, 0.7));
     const press = ui.motion.animateTo(c, it.id, "liquid.press", if (s.held != null) 1 else 0, press_spring);
-    ui.text(c, label, .{ .size = opts.height * 0.22, .weight = .bold, .color = t.muted.alpha(1 - 0.8 * std.math.clamp(pos * 1.4, 0, 1)) });
+    // The words, centred right of the thumb's place, the kit's grey
+    // (neutral-400; 500 on a dark page), in a medium weight.
+    _ = c.open(.{ .absolute = true, .offset = .{ .x = h }, .width = .{ .px = opts.width - h }, .height = .fill, .align_items = .center, .justify = .center }, "words");
+    const ink: ui.Color = if (opts.dark) .hex(0x737373) else .hex(0xa3a3a3);
+    ui.text(c, label, .{ .size = h * 0.208, .weight = .medium, .color = ink.alpha(1 - 0.8 * std.math.clamp(pos * 1.4, 0, 1)) });
+    c.end();
     const sc = 1 + 0.12 * std.math.clamp(press, 0, 1.2);
     const kb = c.open(.{
         .absolute = true,
@@ -173,7 +178,11 @@ pub fn slideToConfirm(c: *ui.Context, s: *SlideState, label: []const u8, opts: S
         .align_items = .center,
         .justify = .center,
     }, "thumb");
-    material.apply(c, kb, controls.knob(press, kd * sc), .{});
+    // At rest the kit's thumb is a white disc on a close, soft shadow.
+    var m = controls.knob(press, kd * sc);
+    const pc = std.math.clamp(press, 0, 1);
+    m.shadow = .{ .color = .{ .a = 0.16 + 0.04 * pc }, .blur = 8 + 16 * pc, .y = 3 + 5 * pc };
+    material.apply(c, kb, m, .{});
     _ = c.leaf(.{ .width = .{ .px = kd * 0.36 }, .height = .{ .px = kd * 0.36 }, .radius = 4, .background = .hex(0x0b0b0c) }, .none, "mark");
     c.end();
     return confirmed;

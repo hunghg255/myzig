@@ -53,6 +53,7 @@ Các trường, tính bằng điểm; `bend` và `band` là tỉ lệ của cạ
 | `glow_color` | trắng | màu sáng lên khi hover |
 | `shadow` | đen 0.22, blur 28, lệch xuống 10 | một `ui.Shadow`, hoặc null |
 | `studio` | 0 | kính của switch, slider và checkbox trong kit: viền sáng từ bên phải, phản chiếu phía trên của chúng; một đơn vị thiết kế bằng bấy nhiêu point |
+| `frost_edge` | `#e9ebef` | với `studio`, màu lớp mờ ở viền; `tint` là màu ở giữa |
 
 `liquid.apply(c, index, material, state)` biến box đang mở bất kỳ thành tấm kính. `liquid.State` chứa những gì thay đổi theo từng frame:
 
@@ -63,7 +64,25 @@ Các trường, tính bằng điểm; `bend` và `band` là tỉ lệ của cạ
 | `swell` | 1 | vành bẻ cong xa gấp bấy nhiêu lần |
 | `light` | null | hướng ánh sáng, khi không lấy của chất liệu |
 | `lean` | 0 | với `studio`, viền ngả về phía `light` đến đâu |
-| `drop` | null | bóng của chính tấm kính, không hiện qua kính (`apply` đặt khi có `studio`) |
+
+Với `studio`, kính được tô bóng như của kit:
+
+- ba dải bóng bên trong viền, và một đường fresnel mảnh;
+- lớp mờ đi từ `tint` ở giữa đến `frost_edge` ở viền;
+- `press` và `press_at` là ánh sáng con trỏ của kit: màu trắng, tỏa
+  đến `press_reach`.
+
+`liquid.studio` vẽ phần còn lại của một control đang được giữ:
+
+| hàm | |
+|---|---|
+| `studio.shadow(c, x, y, w, h, radius, shadow, canvas)` | bóng của kit dưới một lens, đậm hơn ở dưới; mở nó trước tấm kính |
+| `studio.Shadow.kit(press, clear, k, unit)` | độ đậm, độ mềm và độ lệch của kit cho một lần bấm |
+| `studio.light(c, index, w, h, held, strength, *State)` | ánh sáng con trỏ của kit: bật lên khi giữ và mờ dần khi thả |
+
+- Bóng bị cắt ở `canvas`, canvas của kit quanh control. Nó mờ dần
+  trong 14 px cuối trước mép.
+- Đó là một over shader không đọc backdrop.
 
 <a id="widgets"></a>
 
@@ -224,13 +243,19 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
 | hàm | |
 |---|---|
 | `dialog(c, *bool, opts)` | một tấm kính trên cửa sổ bị làm tối; điền nó, rồi gọi `c.end()` hai lần |
-| `accordion(c, items, open, tone)` | các viên thuốc mở thành card; trả về mục đang mở |
+| `accordion(c, items, open, opts)` | các viên thuốc mở thành card; trả về mục đang mở |
 | `toast(c, *ToastState, news, opts)` | đứng ở góc trên bên phải cửa sổ 5 giây |
 | `field(c, *ui.TextBuffer, opts)` | một ô nhập bằng kính mờ; nút xóa là một giọt kính của nó |
 | `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | kết quả được chọn; các lớp của nó tách ra thành giọt |
 | `reel(c, wheels, opts)` | các bánh xe giá trị quay như một cái trống |
 
 - `liquid.Tone` gộp `tokens` và `dark`.
+- `AccordionOptions` có `look` (một `Tone`), `width` (576), `height`
+  và `key`.
+- Các viên thuốc của accordion nằm trên một cột bên trái. Card đang mở
+  ghi tiêu đề đậm trước nội dung.
+- Nút đóng nằm ở góc trên bên phải; nút lên và xuống ở bên trái chuyển
+  giữa các mục. Escape để đóng.
 - Bấm vào cửa sổ bị làm tối thì dialog đóng. Nó nổi lên trên lò xo ω 14, ζ 0.55.
 - Đặt `ToastState.since` bằng `c.time` để hiện toast. Nút hành động của nó đóng nó.
 - Trang đón nó như của kit (`gatherPage`):

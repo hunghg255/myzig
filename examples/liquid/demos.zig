@@ -91,7 +91,7 @@ pub const Demos = struct {
             _ = c.open(.{ .width = .{ .px = 288 }, .height = .{ .px = 92 }, .radius = 46, .background = .hex(0xff6a00), .align_items = .center, .justify = .center, .shadow = .{ .color = .{ .a = 0.12 }, .blur = 12, .y = 4 } }, "snooze");
             ui.text(c, "Snooze", .{ .size = 20, .weight = .bold, .color = .white });
             c.end();
-            _ = liquid.slideToConfirm(c, &d.slide, "Slide to stop", .{ .tokens = tokens, .dark = look == .dark, .height = 92 });
+            _ = liquid.slideToConfirm(c, &d.slide, "Slide to stop", .{ .tokens = tokens, .dark = look == .dark, .height = 96 });
             c.end();
             c.end();
         } else if (eq(slug, "button-group")) {

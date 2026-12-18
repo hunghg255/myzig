@@ -322,7 +322,7 @@ Với `.wave = null`, dải màu lật trang, như nút đổi theme của bộ 
 - Chỗ kit trộn hai ảnh qua mặt sóng, mỗi trang nhạt dần về màu nền của trang kia, 60 point mỗi bên.
 - Kit làm mờ bằng cách chồng hai ảnh đã mờ. Thấu kính làm mờ bằng mười sáu lần đọc trên một đường xoắn ốc góc vàng, như phần nghiêng.
 - Góc vuông: cửa sổ không có góc bo của điện thoại.
-- Nút đổi theme của chính bộ kit dùng dải màu. Trang trưng bày lật bằng con sóng.
+- Nút đổi theme của chính bộ kit dùng dải màu, và nút của trang trưng bày cũng vậy (`.wave = null`). Nút hành động của nó lật bằng con sóng.
 
 </details>
 
@@ -396,19 +396,19 @@ Trang nghiêng vào đón toast và khi nút hành động lật trang, một tr
 - Các frame tệ nhất của lần lật là lúc trang nghiêng vào: khi đó vòng của nó
   phủ gần hết cửa sổ. Khi dải màu chạy, một frame mất chưa tới 2 ms.
 
-Con sóng, trang của ví dụ ở 1280×800, 1x, mỗi frame được renderer CPU vẽ lại toàn bộ, ms một frame:
+Nút đổi theme và con sóng, trang của ví dụ ở 1280×800, 1x, mỗi frame được renderer CPU vẽ lại toàn bộ trên bốn core, ms một frame:
 
 | | lúc gom lại | lúc rời đi | chỉ còn các cạnh | tệ nhất |
 |---|---|---|---|---|
-| nút đổi theme, sáng sang tối | 28 đến 29 | 20 đến 54 | 4 đến 6 | 45 đến 58 |
-| nút đổi theme, tối sang sáng | 22 đến 24 | 27 đến 42 | 4 đến 6 | 42 đến 43 |
-| vòng của nút hành động | không có | 12 đến 33 | 4 đến 5 | 30 đến 34 |
-| vòng của nút hành động, bản tương ứng biên dịch phủ cả cửa sổ | không có | 35 đến 139 | 72 đến 83 | 139 |
+| nút đổi theme, dải màu | 2 đến 13 | 2 đến 12 | dưới 4.5 | 11.6 đến 13.2 |
+| con sóng từ nút đổi theme, sáng sang tối | 14 đến 30 | 20 đến 40 | dưới 6 | 34 đến 40 |
+| con sóng từ nút đổi theme, tối sang sáng | 14 đến 33 | 20 đến 36 | dưới 7 | 35 đến 36 |
+| vòng của nút hành động | 11 đến 15 | 12 đến 23 | 1.4 đến 4.4 | 20 đến 23 |
 
-- Con sóng chưa đạt mức 8 ms một frame mà dải màu giữ được khi chạy. Lúc nó rời đi, thấu kính và lớp màu mỗi thứ phủ gần hết cửa sổ.
-- Thấu kính chỉ vẽ trên cả cửa sổ khi con sóng gom lại hoặc khi có hai trang. Ngoài ra nó chỉ vẽ gần mặt sóng, rộng bằng phần nó đọc.
-- Lớp màu được vẽ theo ô 32 point ở nơi nó có thể hiện: trên mặt sóng, trong phần trước và sau nó, và sâu vào từ các cạnh bằng độ dày của vành ở đó.
-- Cả hai bản tương ứng trên CPU đều viết tay. Độ dày của vành được lập bảng dọc cạnh mỗi frame một lần. Blur rộng đọc các bản thô hơn của backdrop.
+- Con sóng chưa đạt 8 ms một frame. Lúc nó rời đi, thấu kính và lớp màu mỗi thứ phủ gần hết cửa sổ: trang bị bẻ cong, tách màu và làm mờ ở từng pixel.
+- Thấu kính chỉ giữ phần nó dịch đi hoặc làm mờ, và 60 point nơi hai trang hòa vào nhau. Nó vẽ trên cả cửa sổ khi gom lại; ngoài ra chỉ gần mặt sóng, rộng bằng phần nó đọc.
+- Lớp màu được vẽ theo ô 32 point ở nơi nó có thể hiện. Nó không đọc gì bên dưới (over shader không có `backdrop()`).
+- Cả hai bản tương ứng trên CPU đều viết tay và vẽ thô (`cpu_coarse`): cách một pixel theo cả hai chiều, và điền phần giữa khi các giá trị đó khớp nhau. Thấu kính đánh dấu phần trang bị bẻ cong mà gần như không mờ là sắc, lớp màu đánh dấu đường viền mảnh của nó; ở đó chúng được vẽ ở từng pixel.
 
 <a id="tests"></a>
 

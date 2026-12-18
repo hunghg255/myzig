@@ -45,14 +45,10 @@ pub const Bufs = struct {
 pub const Own = struct {
     line: []f32,
     along: []f32,
-    /// A coarse twin's (`Shader.cpu_coarse`): two rows of its pixels.
-    grid: []f32 = &.{},
 };
 
 /// About this much work (`Plan.rowsOf`) a chunk of rows.
 pub const work_per_chunk = 1 << 10;
-/// Rows a chunk of an effect with a coarse twin draws, at least.
-const coarse_rows = 16;
 /// Rows of texels a chunk of an effect drawn as it is reads, at least.
 const shade_texel_rows = 2;
 
@@ -121,19 +117,7 @@ pub const Plan = struct {
         const need: ?backdrop.Span = if (p.shader == null) p.b.texelsAt(a) else null;
         p.st = .of(&p.b, need);
         if (p.st.out.empty()) return null;
-        // A shader that reads nothing under it: no texels to read.
-        if (!p.reads()) {
-            const none: backdrop.Span = .{ .c0 = 0, .c1 = 0, .r0 = 0, .r1 = 0 };
-            p.st = .{ .down = none, .across = none, .out = p.st.out };
-        }
         return p;
-    }
-
-    /// Whether it reads the backdrop: all but over shaders that do not
-    /// (`Shader.reads`).
-    fn reads(p: *const Plan) bool {
-        const sh = p.shader orelse return true;
-        return sh.reads;
     }
 
     /// The floats each buffer takes (`own`: a thread's).
@@ -145,31 +129,17 @@ pub const Plan = struct {
         const texel_rows = p.rowsOf(.shade).per / p.b.down + 4;
         return .{
             // Its texels, then the copies its twin reads.
-            .pix = if (p.reads()) n + p.levelsLen() else 0,
+            .pix = n + p.levelsLen(),
             .tmp = if (p.st.blurs()) n + backdrop.pad else 0,
             .cols = if (flat) aw else 0,
             // Lanes read past a row's last pixel: room for them.
-            .own = p.st.lineLen(&p.b) + (if (flat) texel_rows * 3 * aw + n_lanes else 0) + if (p.coarse() != null) 2 * gridLen(aw + 1) else 0,
+            .own = p.st.lineLen(&p.b) + if (flat) texel_rows * 3 * aw + n_lanes else 0,
         };
-    }
-
-    /// Its shader's `cpu_coarse`, where it is drawn so.
-    fn coarse(p: *const Plan) ?*const effect.Coarse {
-        const sh = p.shader orelse return null;
-        if (!sh.over or sh.cpu_lanes == null) return null;
-        return sh.cpu_coarse;
-    }
-
-    /// The floats a row of a coarse twin's pixels takes, `aw` pixels
-    /// across from an even column (`raster_coarse.zig`).
-    pub fn gridLen(aw: usize) usize {
-        return 5 * (std.mem.alignForward(usize, aw / 2 + 2, n_lanes) + n_lanes);
     }
 
     /// What makes the backdrop's copies its shader's twin reads, if any.
     fn levels(p: *const Plan) ?*const effect.Levels {
         const sh = p.shader orelse return null;
-        if (!sh.reads) return null;
         return sh.cpu_levels;
     }
 
@@ -188,7 +158,6 @@ pub const Plan = struct {
     /// The thread's own buffers in `f`, `sizes().own` floats.
     pub fn own(p: *const Plan, f: []f32) Own {
         const line = p.st.lineLen(&p.b);
-        if (p.coarse() != null) return .{ .line = f[0..line], .along = &.{}, .grid = f[line..][0 .. 2 * gridLen(p.a[2] - p.a[0] + 1)] };
         return .{ .line = f[0..line], .along = if (p.shader != null) &.{} else f[line..] };
     }
 
@@ -214,9 +183,6 @@ pub const Plan = struct {
         // Drawn as it is, a chunk samples along the rows of texels it
         // reads, as the chunks before and after it may.
         if (s == .shade and flat) per = @max(per, shade_texel_rows * p.b.down);
-        // A coarse twin's chunk draws a row of its grid more than its own
-        // (`raster_coarse.zig`): rows enough for that to be little.
-        if (s == .shade and p.coarse() != null) per = std.mem.alignForward(usize, @max(per, coarse_rows), 2);
         // Its copies' rows come from whole squares of its own.
         if (s == p.ready() and p.levels() != null) per = std.mem.alignForward(usize, per, 1 << backdrop.Backdrop.levels);
         return .{ .r0 = rr[0], .r1 = rr[1], .per = per, .work = work };
@@ -270,7 +236,6 @@ pub const Plan = struct {
     /// time, or as the backdrop is, bilinearly sampled, the rows of texels
     /// they read sampled along (into `mine.along`) first.
     fn shade(p: *const Plan, out: gpu.Pixels, bufs: *const Bufs, y0: usize, y1: usize, mine: Own) void {
-        if (p.coarse()) |c| return c(p, out, y0, y1, mine.grid);
         const a = p.a;
         const aw = a[2] - a[0];
         const k: f32 = @floatFromInt(p.b.down);

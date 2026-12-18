@@ -88,6 +88,7 @@ const drop = ui.shader.compileWith("drop", @embedFile("drop.zsl"), .{ .over = tr
 - Box của nó không có radius, và chừa chỗ quanh hình cho bóng đổ.
 - `backdrop()` vẫn đọc backdrop đã làm mờ, cho chính lớp kính.
 - Kính tan chảy của plugin liquid được vẽ như vậy (`liquid.melt`).
+- Shader không bao giờ gọi `backdrop()` thì trên CPU không đọc gì dưới box của nó, nên một box rộng chỉ tốn công cho chính các pixel của nó.
 
 <a id="uniforms"></a>
 

@@ -1,7 +1,8 @@
-//! An over shader's twin drawn coarsely (`effect.Shader.cpu_coarse`): at
-//! every other pixel across and down (its grid), and in between as the
-//! mean of the grid's pixels round it, where they agree within
-//! `tolerance` and the twin marks none of them sharp (`Lanes.sharp`).
+//! An over shader's twin drawn coarsely (`effect.Shader.cpu_coarse`), in
+//! a frame drawn as one job (`raster_sched.zig`): at every other pixel
+//! across and down (its grid), and in between as the mean of the grid's
+//! pixels round it, where they agree within `tolerance` and the twin
+//! marks none of them sharp (`Lanes.sharp`).
 //! Eight pixels of a row whose grid does not agree so are drawn by the
 //! twin, as `raster_effect.Plan` draws every pixel. The grid's own pixels
 //! are the twin's, so a twin whose color is smooth comes out within a
@@ -22,8 +23,23 @@ const V4 = @Vector(4, f32);
 /// their premultiplied channels, for it to be drawn from them.
 const tolerance: f32 = 3.0 / 255.0;
 
+/// `effect.coarse`.
+pub const coarse: effect.Coarse = .{ .shade = shade, .floats = floats, .rows = 16 };
+
+/// A thread's floats for a plan `aw` pixels across: two rows of the grid,
+/// from an even column to one past the last.
+fn floats(aw: usize) usize {
+    return 2 * rowLen(aw + 1);
+}
+
+/// The floats a row of the grid takes, `aw` pixels across from its first
+/// column.
+fn rowLen(aw: usize) usize {
+    return 5 * (std.mem.alignForward(usize, aw / 2 + 2, n) + n);
+}
+
 /// A row of the grid: premultiplied red, green, blue, alpha, and 1 where
-/// sharp, each `len` floats (`Plan.gridLen` the five).
+/// sharp, each `len` floats (`rowLen` the five).
 const Row = struct {
     planes: [5][]f32,
 
@@ -39,12 +55,14 @@ const Row = struct {
     }
 };
 
-/// `effect.Coarse`: rows [y0, y1) of plan `pv`. The grid is the window's
-/// even columns and rows, wherever the plan's pixels start, so that a
-/// part of the frame drawn again comes out as the whole frame does.
+/// `Coarse.shade`: rows [y0, y1) of plan `pv`, `grid` a thread's own
+/// (`floats`). The grid is the window's even columns and rows, wherever
+/// the plan's pixels start, so that a part of the frame drawn again comes
+/// out as the whole frame does.
 pub fn shade(pv: *const anyopaque, out: gpu.Pixels, y0: usize, y1: usize, grid: []f32) void {
     const p: *const re.Plan = @ptrCast(@alignCast(pv));
-    const half = grid.len / 2;
+    std.debug.assert(p.shader.?.over);
+    const half = rowLen(p.a[2] - first(p));
     var g0 = Row.of(grid[0..half]);
     var g1 = Row.of(grid[half..][0..half]);
     var y = y0 & ~@as(usize, 1);
@@ -99,6 +117,10 @@ fn row(p: *const re.Plan, out: gpu.Pixels, a: Row, b: Row, y: usize) void {
     const x0 = first(p);
     var x = x0;
     while (x < p.a[2]) : (x += n) {
+        const at0 = (x - x0) / 2;
+        const how = agree(a, b, at0);
+        // Nothing round them: nothing to draw.
+        if (how == .clear) continue;
         const left: usize = @min(n, p.a[2] - x);
         const px = lanes.centers(x, 1);
         // Lanes left of the plan's first pixel (`first`) draw nothing.
@@ -108,13 +130,12 @@ fn row(p: *const re.Plan, out: gpu.Pixels, a: Row, b: Row, y: usize) void {
         const cov = @select(f32, @as(@Vector(n, bool), @bitCast(in_row)), p.coverAt(px, ay, py), splat(0));
         const keep = in_row & @as(u8, @bitCast(!(cov <= splat(0))));
         if (keep == 0) continue;
-        const at0 = (x - x0) / 2;
         var src: [4]V = undefined;
-        if (agree(a, b, at0)) {
+        if (how == .agree) {
             // The mean of the grid's pixels round each.
             inline for (0..4) |ch| {
-                const top = between(a.planes[ch][at0..][0 .. n / 2 + 1]);
-                const bot = between(b.planes[ch][at0..][0 .. n / 2 + 1]);
+                const top = between(a.planes[ch][at0..]);
+                const bot = between(b.planes[ch][at0..]);
                 src[ch] = (top + bot) * splat(0.5) * cov;
             }
         } else {
@@ -129,10 +150,13 @@ fn row(p: *const re.Plan, out: gpu.Pixels, a: Row, b: Row, y: usize) void {
     }
 }
 
-/// Whether the grid's pixels round eight pixels from grid column `at0`
-/// agree, none sharp.
-fn agree(a: Row, b: Row, at0: usize) bool {
+/// How the grid's pixels round eight pixels from grid column `at0` are:
+/// all clear, none sharp; agreeing, none sharp; or neither.
+fn agree(a: Row, b: Row, at0: usize) enum { clear, agree, differ } {
+    const sharp = @max(@max(a.at(4, at0), a.at(4, at0 + 1)), @max(b.at(4, at0), b.at(4, at0 + 1)));
+    if (@reduce(.Max, sharp) != 0) return .differ;
     var most: V4 = @splat(0);
+    var alpha: V4 = @splat(0);
     inline for (0..4) |ch| {
         const p0 = a.at(ch, at0);
         const p1 = a.at(ch, at0 + 1);
@@ -141,19 +165,17 @@ fn agree(a: Row, b: Row, at0: usize) bool {
         const hi = @max(@max(p0, p1), @max(q0, q1));
         const lo = @min(@min(p0, p1), @min(q0, q1));
         most = @max(most, hi - lo);
+        if (ch == 3) alpha = hi;
     }
-    if (@reduce(.Max, most) > tolerance) return false;
-    const sharp = @max(@max(a.at(4, at0), a.at(4, at0 + 1)), @max(b.at(4, at0), b.at(4, at0 + 1)));
-    return @reduce(.Max, sharp) == 0;
+    if (@reduce(.Max, alpha) <= 0) return .clear;
+    return if (@reduce(.Max, most) > tolerance) .differ else .agree;
 }
 
 /// Eight pixels from five grid pixels: each grid pixel, then the mean of
 /// it and the next.
-inline fn between(g: *const [n / 2 + 1]f32) V {
-    var v: [n]f32 = undefined;
-    inline for (0..n / 2) |k| {
-        v[2 * k] = g[k];
-        v[2 * k + 1] = (g[k] + g[k + 1]) * 0.5;
-    }
-    return v;
+inline fn between(g: []const f32) V {
+    const here: V = g[0..n].*;
+    const next: V = g[1..][0..n].*;
+    const mid = (here + next) * splat(0.5);
+    return @shuffle(f32, here, mid, [n]i32{ 0, -1, 1, -2, 2, -3, 3, -4 });
 }

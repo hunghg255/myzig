@@ -69,8 +69,9 @@ pub const Shader = struct {
     over: bool = false,
     /// Whether its CPU twin reads the backdrop (`Lanes.backdrop`). An
     /// over shader that does not (a ZSL one without `backdrop(p)`) is drawn
-    /// on the CPU without reading what is under its box: its twin's color
-    /// is blended over the frame as it is.
+    /// on the CPU without reading what is under its box, where the frame is
+    /// drawn as one job (`cpu_frame`): its twin's color is blended over the
+    /// frame as it is.
     reads: bool = true,
     hlsl: []const u8 = "",
     glsl: []const u8 = "",
@@ -96,20 +97,29 @@ pub const Shader = struct {
     /// (`Backdrop.level`), for wide blurs at a few readings: `levels`, or
     /// null for none. The GPUs ignore it.
     cpu_levels: ?*const Levels = null,
-    /// How the CPU draws an over shader's twin (`over`, `cpu_lanes`):
+    /// How the CPU draws an over shader's twin (`over`, `cpu_lanes`, both
+    /// needed):
     /// `coarse`, at every other pixel across and down, and in between
     /// from them where they agree within a level or two and the twin
     /// marks none of them sharp (`Lanes.sharp`); or null, at every pixel.
-    /// For shaders whose color is mostly smooth over wide areas. The GPUs
-    /// ignore it.
+    /// For shaders whose color is mostly smooth over wide areas. Only a
+    /// frame drawn as one job (`cpu_frame`) draws it so; the GPUs ignore
+    /// it.
     cpu_coarse: ?*const Coarse = null,
 };
 
-/// Draws rows [y0, y1) of an effect (a `raster_effect.Plan`) whose
-/// shader is `Shader.cpu_coarse`, with `grid` its own floats.
-pub const Coarse = fn (plan: *const anyopaque, out: gpu.Pixels, y0: usize, y1: usize, grid: []f32) void;
+/// How the CPU draws an effect whose shader is `Shader.cpu_coarse`.
+pub const Coarse = struct {
+    /// Rows [y0, y1) of the effect (a `raster_effect.Plan`), with `grid`
+    /// a thread's own `floats(aw)` floats.
+    shade: *const fn (plan: *const anyopaque, out: gpu.Pixels, y0: usize, y1: usize, grid: []f32) void,
+    /// The floats a thread takes for an effect `aw` pixels across.
+    floats: *const fn (aw: usize) usize,
+    /// Rows a chunk of the effect goes over at least.
+    rows: usize,
+};
 /// `Shader.cpu_coarse` for a twin drawn at every other pixel.
-pub const coarse: *const Coarse = &@import("raster_coarse.zig").shade;
+pub const coarse: *const Coarse = &@import("raster_coarse.zig").coarse;
 
 /// How the CPU renderer makes a backdrop's coarser copies: the floats
 /// they take, and their rows from rows of the backdrop's texels.

@@ -343,7 +343,8 @@ With `.wave = null` the band turns the page, as the kit's theme switch does:
 - The kit blurs by stacking two blurred pictures. The lens blurs by
   sixteen readings on a golden-angle spiral, as the lean does.
 - Corners are square: a window has none of a phone's.
-- The kit's own theme switch asks for the band. The showcase turns with the wave.
+- The kit's own theme switch asks for the band, and so does the
+  showcase's (`.wave = null`). Its action button turns with the wave.
 
 </details>
 
@@ -431,25 +432,28 @@ The page leaning in for a toast and for an action's sweep, a test page at
 - The sweep's worst frames are while the page leans in: its ring covers
   most of the window then. Once the band runs, a frame takes under 2 ms.
 
-The wave, the showcase's page at 1280×800, 1x, every frame drawn whole by
-the CPU renderer, ms a frame:
+The theme switch and the wave, the showcase's page at 1280×800, 1x,
+every frame drawn whole by the CPU renderer on four cores, ms a frame:
 
 | | while it gathers | as it leaves | its edges alone | worst |
 |---|---|---|---|---|
-| the theme's switch, light to dark | 28 to 29 | 20 to 54 | 4 to 6 | 45 to 58 |
-| the theme's switch, dark to light | 22 to 24 | 27 to 42 | 4 to 6 | 42 to 43 |
-| the action button's ring | none | 12 to 33 | 4 to 5 | 30 to 34 |
-| the action button's ring, compiled twins over the whole window | none | 35 to 139 | 72 to 83 | 139 |
+| the theme's switch, the band | 2 to 13 | 2 to 12 | under 4.5 | 11.6 to 13.2 |
+| the wave from the theme's switch, light to dark | 14 to 30 | 20 to 40 | under 6 | 34 to 40 |
+| the wave from the theme's switch, dark to light | 14 to 33 | 20 to 36 | under 7 | 35 to 36 |
+| the action button's ring | 11 to 15 | 12 to 23 | 1.4 to 4.4 | 20 to 23 |
 
-- The wave misses the 8 ms a frame the band keeps under once it runs.
-  The lens and the colour each cover most of the window as it leaves.
-- The lens is drawn over the window only while it gathers or two pages
-  show. Otherwise only near the front, as far round it as it reads.
-- The colour is drawn in tiles of 32 points where it can show: on the
-  front, within its lead and tail, and as deep in from the edges as the
-  rim is thick there.
-- Both CPU twins are written by hand. The rim's thickness is tabled along
-  the edge once a frame. Wide blurs read the backdrop's coarser copies.
+- The wave misses the 8 ms a frame. As it leaves, the lens and the colour
+  each cover most of the window: the page bent, split into colours and
+  blurred at every pixel.
+- The lens owns only what it moves or blurs, and the 60 points where two
+  pages fade into one another. It is drawn over the window while it
+  gathers; otherwise near the front, as far round it as it reads.
+- The colour is drawn in tiles of 32 points where it can show. It reads
+  nothing under it (an over shader without `backdrop()`).
+- Both CPU twins are written by hand and coarse (`cpu_coarse`): drawn at
+  every other pixel across and down, and in between where those agree.
+  The lens marks the page bent but barely blurred as sharp, the colour
+  its hairline; there they are drawn at every pixel.
 
 ## Tests
 

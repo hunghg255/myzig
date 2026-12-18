@@ -28,19 +28,35 @@ extern "kernel32" fn CreateEventW(attrs: ?*anyopaque, manual: w.BOOL, initial: w
 extern "kernel32" fn SetEvent(h: HANDLE) callconv(.winapi) w.BOOL;
 extern "kernel32" fn ResetEvent(h: HANDLE) callconv(.winapi) w.BOOL;
 extern "kernel32" fn CloseHandle(h: HANDLE) callconv(.winapi) w.BOOL;
+extern "kernel32" fn CreateThread(attrs: ?*anyopaque, stack: usize, start: *const fn (?*anyopaque) callconv(.winapi) u32, param: ?*anyopaque, flags: u32, id: ?*u32) callconv(.winapi) ?HANDLE;
 extern "user32" fn MonitorFromWindow(hwnd: w.HWND, flags: u32) callconv(.winapi) ?*anyopaque;
 
 const infinite: u32 = 0xffffffff;
 const monitor_defaulttonearest = 2;
+/// CreateThread's size is the stack's reservation, not its commit.
+const stack_size_is_reservation = 0x10000;
 
-/// An `f64` the thread writes and the main thread reads, in two halves (32-bit
-/// Windows has no 64-bit atomics): a read retries while a write is under
-/// way, which takes a few instructions, so it never waits for long.
-const Stamp = struct {
+/// An `f64` the thread writes and the main thread reads: one atomic on
+/// 64-bit Windows, else `Halves`.
+const Stamp = if (@sizeOf(usize) >= 8) struct {
+    bits: std.atomic.Value(u64) = .init(0),
+
+    fn store(s: *@This(), t: f64) void {
+        s.bits.store(@bitCast(t), .release);
+    }
+
+    fn load(s: *const @This()) f64 {
+        return @bitCast(s.bits.load(.acquire));
+    }
+} else Halves;
+
+/// In two halves (32-bit Windows has no 64-bit atomics): a read retries
+/// while a write is under way, a few instructions, so never for long.
+const Halves = struct {
     seq: std.atomic.Value(u32) = .init(0),
     halves: [2]std.atomic.Value(u32) = .{ .init(0), .init(0) },
 
-    fn store(s: *Stamp, t: f64) void {
+    fn store(s: *Halves, t: f64) void {
         const bits: u64 = @bitCast(t);
         _ = s.seq.fetchAdd(1, .acq_rel);
         s.halves[0].store(@truncate(bits), .release);
@@ -48,7 +64,7 @@ const Stamp = struct {
         _ = s.seq.fetchAdd(1, .acq_rel);
     }
 
-    fn load(s: *const Stamp) f64 {
+    fn load(s: *const Halves) f64 {
         while (true) {
             const before = s.seq.load(.acquire);
             const lo = s.halves[0].load(.acquire);
@@ -73,6 +89,11 @@ const Shared = struct {
     posted: std.atomic.Value(bool) = .init(false),
     /// The last refresh's time (0: none yet).
     stamp: Stamp = .{},
+
+    fn entry(param: ?*anyopaque) callconv(.winapi) u32 {
+        run(@ptrCast(@alignCast(param)));
+        return 0;
+    }
 
     fn run(s: *Shared) void {
         var d: display.Display = .{};
@@ -117,7 +138,7 @@ const Shared = struct {
             switch (v) {
                 .frame => |t| s.post(t),
                 .skip => {},
-                .sleep => |sec| _ = WaitForSingleObject(s.halt, @intFromFloat(std.math.clamp(@ceil(sec * 1000), 1, 100))),
+                .sleep => |sec| _ = WaitForSingleObject(s.halt, @as(u32, @intFromFloat(@min(sec, 0.1) * 1000)) + 1),
                 .fail => s.fail(),
             }
         }
@@ -140,7 +161,7 @@ const Shared = struct {
 pub const Clock = struct {
     gpa: std.mem.Allocator,
     shared: ?*Shared = null,
-    thread: ?std.Thread = null,
+    thread: ?HANDLE = null,
     running: bool = false,
     /// When it started: refreshes from before are not this run's.
     started: f64 = 0,
@@ -171,8 +192,9 @@ pub const Clock = struct {
             return null;
         };
         s.* = .{ .hwnd = hwnd, .go = go, .halt = halt };
-        // It waits and posts: a default stack would commit 16 MB.
-        c.thread = std.Thread.spawn(.{ .stack_size = 64 * 1024 }, Shared.run, .{s}) catch {
+        // It waits and posts: 64 KB of stack. CreateThread itself, not
+        // std.Thread: an app pays for less.
+        c.thread = CreateThread(null, 64 * 1024, Shared.entry, s, stack_size_is_reservation, null) orelse {
             _ = CloseHandle(go);
             _ = CloseHandle(halt);
             c.gpa.destroy(s);
@@ -222,7 +244,10 @@ pub const Clock = struct {
         s.quit.store(true, .release);
         _ = SetEvent(s.halt);
         _ = SetEvent(s.go);
-        if (c.thread) |t| t.join();
+        if (c.thread) |t| {
+            _ = WaitForSingleObject(t, infinite);
+            _ = CloseHandle(t);
+        }
         _ = CloseHandle(s.go);
         _ = CloseHandle(s.halt);
         c.gpa.destroy(s);

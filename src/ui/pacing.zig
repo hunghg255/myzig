@@ -144,7 +144,8 @@ pub const Ticks = struct {
     /// display's real rate.
     fn even(t: *const Ticks, end: f64) f64 {
         if (t.stamp <= 0) return end;
-        const n = @round((end - t.stamp) / t.period);
+        // Truncated after adding a half: rounded, without a call for it.
+        const n: f64 = @floatFromInt(@as(i64, @intFromFloat((end - t.stamp) / t.period + 0.5)));
         if (n < 1) return end;
         // Rounded to whole periods: never more than half of one away.
         const predicted = t.stamp + n * t.period;

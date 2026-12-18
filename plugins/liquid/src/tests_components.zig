@@ -44,7 +44,7 @@ const Demo = struct {
         if (liquid.button(c, "Notify", .{}).clicked) s.toast.since = c.time;
         c.end();
         _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search"), .invalid_at = s.bad, .message = "Enter a word." });
-        s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{});
+        s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{ .width = 420 });
         _ = liquid.reel(c, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{});
         c.end();
         if (liquid.dialog(c, &s.dialog, .{})) |_| {
@@ -273,21 +273,32 @@ test "an accordion's pill opens into its card and shuts again" {
     var t: ui.Tester = undefined;
     try tester(&t, &s);
     defer t.deinit();
-    try testing.expect(!t.hasText("Five prayers a day."));
+    const words = "Salah. Five prayers a day.";
+    try testing.expect(!t.hasText(words));
     const shut = t.findText("Hajj").?.y - t.findText("Salah").?.y;
+    const column = t.findText("Salah").?.x;
     const p = try at(&t, "Salah");
     t.click(p[0], p[1]);
     t.settle(2);
     try testing.expectEqual(@as(?usize, 0), s.open);
-    try testing.expect(t.hasText("Five prayers a day."));
-    // The card grows by the whole of its text: the next pill makes room.
-    const words = t.findText("Five prayers a day.").?;
-    try testing.expect(words.h > 10);
-    try testing.expect(t.findText("Hajj").?.y - t.findText("Salah").?.y >= shut + words.h);
-    const q = try at(&t, "Salah");
-    t.click(q[0], q[1]);
+    // The card says its title in its words, bold, and no longer as a label.
+    try testing.expect(t.hasText(words));
+    try testing.expect(!t.hasText("Salah"));
+    // The card grows by the whole of its text: the next pill makes room,
+    // and the column stays where it was across.
+    const card = t.findText(words).?;
+    try testing.expect(card.h > 10);
+    try testing.expect(t.findText("Hajj").?.y - card.y >= shut);
+    try testing.expectApproxEqAbs(column, t.findText("Hajj").?.x, 0.5);
+    // A press on the card does nothing; Escape hands it back to its pill.
+    t.click(card.x + 10, card.y + 4);
+    t.settle(1);
+    try testing.expectEqual(@as(?usize, 0), s.open);
+    t.key(.escape);
     t.settle(2);
-    try testing.expect(!t.hasText("Five prayers a day."));
+    try testing.expectEqual(@as(?usize, null), s.open);
+    try testing.expect(!t.hasText(words));
+    try testing.expect(t.hasText("Salah"));
 }
 
 test "a toast stands five seconds, then goes" {

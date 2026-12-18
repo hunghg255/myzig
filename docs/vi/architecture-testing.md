@@ -69,7 +69,7 @@ Mỗi hành vi của widget đều có test qua `ui.Tester` trong `src/ui/tests*
 | `--myzig-generate=DIR` | ghi client đã sinh (`myzig.js`, `myzig.d.ts`) rồi thoát |
 | `--myzig-snapshot=PNG` | render offscreen cửa sổ native UI đầu tiên ra PNG rồi thoát |
 | `--myzig-script=STEPS` | đi cùng `--myzig-snapshot`: chạy các bước Tester này trước |
-| `--myzig-tree[=JSON]` | ghi cây phần tử của cửa sổ native UI đầu tiên ra JSON (ra stdout khi không có đường dẫn) rồi thoát; sau `--myzig-script` |
+| `--myzig-tree[=JSON]` | ghi cây phần tử của cửa sổ native UI đầu tiên ra JSON (ra stdout khi không có đường dẫn) rồi thoát; sau `--myzig-script`; trong các bản build có inspector |
 | `--myzig-dark` | đi cùng `--myzig-snapshot`: giao diện tối |
 | `--myzig-wait=SECONDS` | đi cùng `--myzig-snapshot`: chạy event loop trong khoảng đó trước |
 | `--myzig-hidden` | không bao giờ hiện cửa sổ; các thư mục của app là thư mục tạm (headless) |

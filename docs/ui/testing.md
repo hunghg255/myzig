@@ -123,7 +123,9 @@ assistive technology sees.
   are left out, and their children go to the parent.
 - Without accessibility on, `tree` runs one frame with it on first. That
   frame moves no time.
-- The app flag `--myzig-tree` writes the same JSON.
+- The app flag `--myzig-tree` writes the same JSON. Like the
+  [inspector](inspector.md), it is in Debug builds and with
+  `-Dinspector=true` only, so a release pays nothing for it.
 
 ### Time
 

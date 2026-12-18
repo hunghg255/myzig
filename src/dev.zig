@@ -7,7 +7,8 @@
 //!                            click, move, type, key, scroll, drag:A>B, wait, frames:N, live, resize)
 //!   --myzig-tree[=JSON]     write the first native UI window's element tree (roles, names,
 //!                            rectangles, states) as JSON, to the file or stdout, and exit;
-//!                            with --myzig-script, after the steps; with --myzig-snapshot too
+//!                            with --myzig-script, after the steps; with --myzig-snapshot too.
+//!                            In builds with the inspector (Debug, -Dinspector=true)
 //!   --myzig-dark            with --myzig-snapshot: the dark appearance
 //!   --myzig-wait=SECONDS    with --myzig-snapshot: run the event loop that long first, so
 //!                            processes, timers and replies the app waits for arrive
@@ -39,8 +40,8 @@ pub const Flags = struct {
             if (value(arg, "--myzig-script=")) |v| f.script = try arena.dupe(u8, v);
             if (value(arg, "--myzig-eval=")) |v| f.eval = try arena.dupe(u8, v);
             if (value(arg, "--myzig-wait=")) |v| f.wait = std.fmt.parseFloat(f64, v) catch 0;
-            if (value(arg, "--myzig-tree=")) |v| f.tree = try arena.dupe(u8, v);
-            if (std.mem.eql(u8, arg, "--myzig-tree")) f.tree = "";
+            // `--myzig-tree` (stdout) or `--myzig-tree=PATH`.
+            if (value(arg, "--myzig-tree")) |v| f.tree = try arena.dupe(u8, if (v.len > 0) v[1..] else v);
             if (std.mem.eql(u8, arg, "--myzig-dark")) f.dark = true;
             if (std.mem.eql(u8, arg, "--myzig-hidden")) f.hidden = true;
         }
@@ -90,7 +91,12 @@ pub fn snapshot(app: anytype) !void {
             try t.screenshot(path);
             std.debug.print("myzig: wrote {s} ({d}x{d} points at {d}x)\n", .{ path, t.size.w, t.size.h, t.scale });
         }
-        if (app.flags.tree) |path| try writeTree(app.io, &t, path);
+        if (app.flags.tree) |path| {
+            // A debug tool, in builds with the inspector (Debug,
+            // -Dinspector=true), as the frame log: a release pays nothing.
+            if (!@import("ui/inspector.zig").enabled) return error.TreeNeedsInspectorBuild;
+            try writeTree(app.io, &t, path);
+        }
         return;
     }
     return error.NoNativeWindow;

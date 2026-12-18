@@ -60,7 +60,7 @@ fn node(t: *const Tree, i: u32, w: *Writer) Writer.Error!void {
     try w.print(",\"rect\":[{d},{d},{d},{d}]", .{ round(n.rect.x), round(n.rect.y), round(n.rect.w), round(n.rect.h) });
     try flags(access.States, n.states, "states", w);
     try flags(access.Actions, n.actions, "actions", w);
-    if (n.role.ranged()) try w.print(",\"range\":{{\"min\":{d},\"max\":{d},\"now\":{d}}}", .{ n.range.min, n.range.max, n.range.now });
+    if (n.role.ranged()) try w.print(",\"range\":{{\"min\":{d},\"max\":{d},\"now\":{d}}}", .{ narrow(n.range.min), narrow(n.range.max), narrow(n.range.now) });
     if (n.level != 0) try w.print(",\"level\":{d}", .{n.level});
     if (n.set_size != 0) try w.print(",\"pos_in_set\":{d},\"set_size\":{d}", .{ n.pos_in_set, n.set_size });
     if (n.role == .text_field or n.role == .combo_box) try w.print(",\"selection\":[{d},{d}]", .{ n.sel_start, n.sel_end });
@@ -77,9 +77,14 @@ fn roleName(r: access.Role) []const u8 {
     return if (s[s.len - 1] == '_') s[0 .. s.len - 1] else s;
 }
 
-/// Points to a hundredth: layout's fractions without float noise.
-fn round(v: f32) f64 {
-    return @round(@as(f64, v) * 100) / 100;
+/// Points to a hundredth: layout's fractions without float noise. Floats
+/// are written as f32, which every app formats already (`dev.snapshot`).
+fn round(v: f32) f32 {
+    return @round(v * 100) / 100;
+}
+
+fn narrow(v: f64) f32 {
+    return @floatCast(v);
 }
 
 /// The fields of a packed struct of flags that are set, as names.

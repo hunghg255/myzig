@@ -78,7 +78,7 @@ without touching the screen:
 | `--myzig-generate=DIR` | write the generated client (`myzig.js`, `myzig.d.ts`) and exit |
 | `--myzig-snapshot=PNG` | render the first native UI window offscreen to PNG and exit |
 | `--myzig-script=STEPS` | with `--myzig-snapshot`: run these Tester steps first |
-| `--myzig-tree[=JSON]` | write the first native UI window's element tree as JSON (stdout without a path) and exit; after `--myzig-script` |
+| `--myzig-tree[=JSON]` | write the first native UI window's element tree as JSON (stdout without a path) and exit; after `--myzig-script`; in builds with the inspector |
 | `--myzig-dark` | with `--myzig-snapshot`: the dark appearance |
 | `--myzig-wait=SECONDS` | with `--myzig-snapshot`: run the event loop that long first |
 | `--myzig-hidden` | never show windows; the app's directories are temporary (headless) |

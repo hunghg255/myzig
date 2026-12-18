@@ -144,6 +144,7 @@ const architecture = [
       page('Architecture', '/architecture'),
       page('IPC and TypeScript generation', '/architecture-ipc'),
       page('Rendering native UI', '/architecture-rendering'),
+      page('Frame pacing', '/architecture-pacing'),
       page('Testing, size and features', '/architecture-testing'),
     ],
   },

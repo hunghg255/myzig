@@ -199,6 +199,7 @@ test {
     _ = @import("markdown/tests_restart.zig");
     _ = @import("markdown/tests_view.zig");
     _ = @import("markdown/tests_stream.zig");
+    _ = @import("markdown/tests_view_kept.zig");
     // CoreText's fast path, on macOS.
     if (!@import("text.zig").portable) _ = @import("shaper.zig");
     _ = @import("raster.zig");

@@ -258,8 +258,8 @@ pub const Parser = struct {
             } else if (!indented and !(ck == .paragraph and !all_matched) and bs.thematicBreak(p.line, fns)) {
                 container = p.addChild(container, .thematic_break, fns);
                 p.advance(p.line.len - p.offset, false);
-            } else if (!deep and (!indented or ck == .list) and p.indent < 4 and bs.listMarker(p.line, fns, ck == .paragraph) != null) {
-                const m = bs.listMarker(p.line, fns, ck == .paragraph).?;
+            } else if (!deep and (!indented or ck == .list) and p.indent < 4 and bs.listMarker(p.line, fns, ck == .paragraph, p.d.ext.any_number_interrupts) != null) {
+                const m = bs.listMarker(p.line, fns, ck == .paragraph, p.d.ext.any_number_interrupts).?;
                 container = p.listItem(container, m);
             } else if (indented and !maybe_lazy and !p.blank and ck != .table) {
                 p.advance(4, true);

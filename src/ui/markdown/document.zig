@@ -142,6 +142,10 @@ pub const Extensions = packed struct {
     /// GFM's tagfilter: as HTML, the raw tags whose content a browser reads
     /// to their end (`<script>`, `<style>`, `<textarea>`, ...) are escaped.
     tagfilter: bool = true,
+    /// An ordered list starting at any number interrupts a paragraph, as
+    /// models write steps right under a line of text ("Then:\n2. Run
+    /// it"). CommonMark lets only 1 do it; off, the specs' examples hold.
+    any_number_interrupts: bool = false,
 
     pub const commonmark: Extensions = .{ .tables = false, .task_lists = false, .strikethrough = false, .autolinks = false, .tagfilter = false };
     pub const gfm: Extensions = .{};
@@ -174,6 +178,9 @@ pub const Document = struct {
     /// The key `setStream` was last given: while it is the same, the
     /// source only grew.
     stream_key: ?u64 = null,
+    /// Changes whenever the source is parsed again from its start: what
+    /// was made of the blocks before is not theirs any more.
+    generation: u32 = 0,
     /// The block holding the end (a paragraph, heading or table cell), or none.
     tail: u32 = none,
     /// Where the source shown ends: text held back while streaming is past it.
@@ -218,6 +225,7 @@ pub const Document = struct {
         d.refs.clearRetainingCapacity();
         d.rs = .{};
         d.tail = none;
+        d.generation +%= 1;
     }
 
     fn freeDef(d: *Document, df: Def) void {

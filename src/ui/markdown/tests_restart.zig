@@ -153,3 +153,50 @@ test "a growing table, code block or list parses its last row, line or item agai
     const item = "1. Step: the cache keeps each block.\n   - nested, a sentence.\n";
     try testing.expect(try maxParsedPerPiece("1. First.\n", item, 300) <= 2 * item.len);
 }
+
+test "setStream: a key kept while the text grows appends; a new key or other text parses again" {
+    const gpa = testing.allocator;
+    var d = Document.init(gpa, .{});
+    defer d.deinit();
+    const text = "# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n\nThe end.";
+    var i: usize = 0;
+    while (i < text.len) : (i += 4) d.setStream(text[0..@min(text.len, i + 4)], 7);
+    const gen = d.generation;
+    var whole = Document.parse(gpa, text, .{});
+    defer whole.deinit();
+    var got: std.ArrayList(u8) = .empty;
+    defer got.deinit(gpa);
+    var want: std.ArrayList(u8) = .empty;
+    defer want.deinit(gpa);
+    signature(&d, &got);
+    signature(&whole, &want);
+    try testing.expectEqualStrings(want.items, got.items);
+    // The same text again: nothing parsed.
+    const bytes = d.stats.parsed_bytes;
+    d.setStream(text, 7);
+    try testing.expectEqual(bytes, d.stats.parsed_bytes);
+    try testing.expectEqual(gen, d.generation);
+    // Edited under the same key, longer but its start differs: parsed
+    // again whole, as the text is.
+    const edited = "#" ++ text ++ " More.";
+    d.setStream(edited, 7);
+    try testing.expect(d.generation != gen);
+    var w2 = Document.parse(gpa, edited, .{});
+    defer w2.deinit();
+    got.clearRetainingCapacity();
+    want.clearRetainingCapacity();
+    signature(&d, &got);
+    signature(&w2, &want);
+    try testing.expectEqualStrings(want.items, got.items);
+    d.setStream("# Title\n\nOther text.", 7);
+    try testing.expectEqual(@as(u32, 3), d.len());
+    // A new key, the text replaced by a longer one: parsed again whole.
+    const g2 = d.generation;
+    d.setStream("Another reply, longer than the one before it was.", 8);
+    try testing.expect(d.generation != g2);
+    try testing.expectEqual(@as(u32, 2), d.len());
+    // Shorter under the same key: parsed again whole.
+    d.setStream("Another", 8);
+    try testing.expectEqual(@as(u32, 2), d.len());
+    try testing.expectEqual(@as(u32, 7), d.block(1).end);
+}

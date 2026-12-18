@@ -39,9 +39,38 @@ Truyền cho `ui.markdown` một `ui.Markdown` giữ trong state của app, mỗ
 
 State giữ tài liệu đã parse và những gì đã dựng từ các block: box và id của chúng, các inline, chữ đã render và các dòng đã tô màu.
 
-- Khi văn bản nguồn dài thêm, chỉ phần thêm vào được parse. Block ngoài cùng còn mở ngay trước nó, nếu có, cũng được parse lại.
+- Khi văn bản nguồn dài thêm, chỉ phần thêm vào được parse, cùng phần còn có thể đổi của block còn mở ngay trước nó:
+
+  | Còn mở ở cuối | Được parse lại |
+  |---|---|
+  | một bảng | hàng cuối của nó |
+  | một code block dạng fence | dòng cuối của nó |
+  | một danh sách | mục cuối của nó |
+  | block khác | cả block |
+
 - Các block phía trước giữ nguyên, nên view giữ lại những gì đã dựng từ chúng.
 - Mọi thay đổi khác của văn bản nguồn, như sửa ở giữa, sẽ parse lại toàn bộ. Đổi `extensions` cũng vậy.
+
+View giữ box của các block sẽ không đổi nữa:
+
+- Các block cấp ngoài cùng được gom thành từng nhóm 32 block. Một nhóm toàn block đã đóng được [`ui.memo`](memo.md) giữ lại, và code của nó không chạy.
+- Các hàng đã đóng của bảng được giữ theo cách đó, mỗi lần 32 hàng.
+- Độ rộng của một ô trong bảng chỉ được đo một lần.
+- Link, hover, chọn chữ và Copy trong các nhóm được giữ vẫn hoạt động như ở chỗ khác.
+
+<a id="streaming-key"></a>
+
+## Key khi stream
+
+```zig
+const res = ui.markdown(c, m.text, .{ .state = &m.md, .streaming = !m.done, .stream = m.id });
+```
+
+Mỗi frame, `ui.markdown` so văn bản nguồn với của frame trước, để phân biệt chữ được thêm vào với chữ bị sửa. Việc đó đọc lại cả câu trả lời ở mọi frame.
+
+- Có `stream`, một key của văn bản, nó chỉ so 32 byte đầu và 32 byte cuối của văn bản nguồn trước. Văn bản được tin là chỉ dài thêm.
+- Đổi key mỗi khi văn bản bị thay hoặc bị sửa. Id của tin nhắn cùng số lần nó được sửa là một key tốt.
+- Văn bản ngắn hơn, hoặc có hai đầu khác đi, vẫn được so toàn bộ.
 
 Không có state (`.state = null`) thì văn bản nguồn được parse toàn bộ ở mọi frame. Như vậy vẫn ổn với một đoạn chữ ngắn, cố định.
 
@@ -68,6 +97,7 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 |---|---|---|
 | `state` | null | `ui.Markdown` giữ qua các frame |
 | `streaming` | false | văn bản vẫn đang được viết |
+| `stream` | null | key của văn bản khi nó chỉ dài thêm ([bên trên](#streaming-key)) |
 | `extensions` | bật hết | `ui.MarkdownExtensions` (bên dưới) |
 | `size` | 14 | cỡ chữ thân bài; heading, code và khoảng cách co giãn theo nó |
 | `leading` | 1.45 | chiều cao dòng, tính theo cỡ chữ |
@@ -76,10 +106,13 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 | `syntax` | true | tô màu code block với các ngôn ngữ mà bộ tô màu biết |
 | `highlighter` | null | một `ui.MarkdownHighlighter` của riêng bạn |
 | `max_column_width` | 320 | cột của bảng rộng tối đa chừng này; chữ trong đó xuống dòng |
+| `max_table_cells` | 4096 | bảng hiện khoảng chừng này ô; một hàng cuối đếm phần còn lại |
 | `key` | null | key của box chứa view |
 | `images` | null | một `ui.MarkdownImageReader` để hiện ảnh ([bên dưới](#what-is-shown)) |
 
 `ui.MarkdownExtensions` có `tables`, `task_lists`, `strikethrough`, `autolinks` và `tagfilter`, mặc định bật hết (`.gfm`). `.commonmark` tắt hết, cho CommonMark chuẩn. `tagfilter` là của GitHub: khi xuất ra HTML, tài liệu escape các thẻ thô mà trình duyệt đọc tới tận thẻ đóng (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
+
+`any_number_interrupts`, mặc định tắt, cho một danh sách có số bắt đầu từ số bất kỳ ngắt một đoạn văn. Model hay viết các bước như vậy: `Then:` rồi `2. Run it` ở dòng kế. CommonMark chỉ cho `1.` làm vậy.
 
 <a id="what-it-returns"></a>
 
@@ -89,7 +122,7 @@ Một `ui.MarkdownResult`:
 
 - `link`: đích của link được bấm trong frame này.
 - `hovered_link`: link dưới con trỏ, như thanh trạng thái hiển thị.
-- `copied`: đoạn code mà nút Copy của code block vừa đưa vào clipboard (để hiện một toast báo việc đó).
+- `copied`: đoạn code mà nút Copy của code block vừa đưa vào clipboard (để hiện một toast báo việc đó), hoặc Markdown của một bảng bị cắt bớt.
 
 Link không được tự mở. Mở bằng `myzig.shell.openUrl`, hoặc điều hướng trong app.
 
@@ -112,7 +145,7 @@ Một số ngôn ngữ được tô những thứ khác:
 - Markdown: heading, trích dẫn, danh sách, nhấn mạnh, code và link.
 - Diff: các dòng thêm, dòng xóa và dòng hunk.
 
-Nó tô từng dòng một, từ trạng thái mà dòng trước để lại (đang trong block comment, chuỗi nhiều dòng). Nhờ vậy một block đang stream về chỉ tô các dòng mới.
+Nó tô từng dòng một, từ trạng thái mà dòng trước để lại (đang trong block comment, chuỗi nhiều dòng). Nhờ vậy một block đang stream về chỉ tô các dòng mới. Dòng dài hơn 4096 byte, như code đã minify, hiện không tô màu.
 
 ```zig
 fn highlight(_: ?*anyopaque, gpa: std.mem.Allocator, language: []const u8, code: []const u8, dark: bool, out: *std.ArrayList(ui.Span)) bool {
@@ -138,6 +171,7 @@ Bộ tô màu của riêng bạn là một hàm thêm các `ui.Span` cho một d
 - Trích dẫn, danh sách có thứ tự và gạch đầu dòng, lồng nhau, sát và thưa, và task list với checkbox.
 - Code block dạng fence và dạng thụt lề.
 - Bảng, với cách căn của các cột. Bảng rộng hơn trang thì scroll ngang bằng Shift và con lăn, hoặc bằng thanh scroll của nó. Chỉ dùng con lăn thì trang được scroll.
+- Bảng vượt `max_table_cells` hiện các hàng đầu, rồi `… N more rows` và một nút Copy. Copy đưa Markdown của cả bảng vào clipboard.
 - Đường kẻ ngang. HTML block và HTML inline hiện như chữ, nên không có gì bị giấu trong đó.
 
 **Ảnh** hiện phần mô tả (chữ thay thế), in nghiêng. Khi `images` của tùy chọn (một `ui.MarkdownImageReader`) đọc được ảnh:
@@ -165,6 +199,7 @@ Các ngôn ngữ này không đặt khoảng trắng quanh phần nhấn mạnh,
 
 - `MarkdownDocument.parse(gpa, source, extensions)` parse toàn bộ một văn bản.
 - Tài liệu tạo bằng `init(gpa, extensions)` nhận văn bản qua `set(source)` và `append(more)`.
+- `setStream(source, key)` là `set` có tin vào một key, như tùy chọn `stream` của view.
 
 Các block là một mảng phẳng theo thứ tự trong tài liệu, mỗi block theo sau là các phần tử con của nó:
 

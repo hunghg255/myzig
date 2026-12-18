@@ -42,12 +42,44 @@ document shown, and the source on every frame. Make it with
 The state keeps the parsed document and what was made of its blocks:
 their boxes and ids, their inlines, rendered text and highlighted lines.
 
-- When the source grows, only the text appended is parsed. So is the
-  outermost block still open before it, if there is one.
+- When the source grows, only the text appended is parsed, with the part
+  of the block still open before it that may change:
+
+  | open at the end | parsed again |
+  |---|---|
+  | a table | its last row |
+  | a fenced code block | its last line |
+  | a list | its last item |
+  | any other block | the whole block |
+
 - The blocks before it are left as they were, so the view keeps what it
   made of them.
 - Any other change of the source, such as an edit in the middle, parses
   it all again. So does a change of `extensions`.
+
+The view keeps the boxes of blocks that will not change again:
+
+- Top-level blocks go in chunks of 32. A chunk of closed blocks is kept
+  by [`ui.memo`](memo.md), and its code does not run.
+- A table's closed rows are kept the same way, 32 rows at a time.
+- A table cell's width is measured once.
+- Links, hover, selection and Copy work in kept chunks as elsewhere.
+
+## Streaming key
+
+```zig
+const res = ui.markdown(c, m.text, .{ .state = &m.md, .streaming = !m.done, .stream = m.id });
+```
+
+Each frame, `ui.markdown` compares the source with the last frame's, to
+tell text appended from text edited. That reads the whole reply every
+frame.
+
+- With `stream`, a key of the text, it compares only the first and last
+  32 bytes of the last source. The text is trusted to have only grown.
+- Change the key whenever the text is replaced or edited. A message's id
+  and its edit count make a good key.
+- A shorter text, or one whose ends differ, is compared whole anyway.
 
 Without a state (`.state = null`), the source is parsed whole on every
 frame. That is fine for a short, fixed text.
@@ -74,6 +106,7 @@ exactly.
 |---|---|---|
 | `state` | null | the `ui.Markdown` kept across frames |
 | `streaming` | false | the text is still being written |
+| `stream` | null | a key of the text while it only grows ([above](#streaming-key)) |
 | `extensions` | all on | `ui.MarkdownExtensions` (below) |
 | `size` | 14 | the size of body text; headings, code and spacing scale with it |
 | `leading` | 1.45 | line height, in sizes |
@@ -82,12 +115,17 @@ exactly.
 | `syntax` | true | color code blocks in the languages the highlighter knows |
 | `highlighter` | null | a `ui.MarkdownHighlighter` of your own |
 | `max_column_width` | 320 | a table's columns are at most this wide; their text wraps |
+| `max_table_cells` | 4096 | a table shows about this many cells; a last row counts the rest |
 | `key` | null | the key of the view's box |
 | `images` | null | a `ui.MarkdownImageReader` that shows images ([below](#what-is-shown)) |
 
 `ui.MarkdownExtensions` has `tables`, `task_lists`, `strikethrough`,
 `autolinks` and `tagfilter`, all on by default (`.gfm`). `.commonmark`
-turns them all off, for strict CommonMark. `tagfilter` is GitHub's: as
+turns them all off, for strict CommonMark.
+
+`any_number_interrupts`, off by default, lets an ordered list at any
+number interrupt a paragraph. Models write steps that way: `Then:` and
+`2. Run it` on the next line. CommonMark lets only `1.` do it. `tagfilter` is GitHub's: as
 HTML, the document escapes the raw tags a browser reads to their end
 (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
 
@@ -98,7 +136,7 @@ A `ui.MarkdownResult`:
 - `link`: the destination of a link clicked this frame.
 - `hovered_link`: the link under the pointer, as a status bar shows it.
 - `copied`: the code a code block's Copy button put on the clipboard (for a
-  toast saying so).
+  toast saying so), or a cut-short table's Markdown.
 
 Links are not opened for you. Open them with `myzig.shell.openUrl`, or
 route them within the app.
@@ -126,7 +164,8 @@ Some languages color other things:
 
 It works a line at a time, from the state the line before left (inside a
 block comment, a multiline string). So a block streaming in highlights
-only its new lines.
+only its new lines. A line longer than 4096 bytes, such as minified code,
+shows plain.
 
 ```zig
 fn highlight(_: ?*anyopaque, gpa: std.mem.Allocator, language: []const u8, code: []const u8, dark: bool, out: *std.ArrayList(ui.Span)) bool {
@@ -158,6 +197,9 @@ function, for a highlighter with state of its own.
 - Tables, with their columns' alignment. A table wider than the page
   scrolls sideways with Shift and the wheel, or its bar. The wheel alone
   scrolls the page.
+- A table past `max_table_cells` shows its first rows, then `… N more
+  rows` and a Copy button. Copy puts the whole table's Markdown on the
+  clipboard.
 - Thematic breaks. HTML blocks and inline HTML are shown as their text,
   so nothing hides in them.
 
@@ -194,6 +236,8 @@ structure rather than the view. Free it with `deinit()`.
 - `MarkdownDocument.parse(gpa, source, extensions)` parses a text whole.
 - A document made with `init(gpa, extensions)` takes text with
   `set(source)` and `append(more)`.
+- `setStream(source, key)` is `set` trusting a key, as the view's
+  `stream` option does.
 
 Blocks are a flat array in document order, each followed by its children:
 

@@ -60,6 +60,9 @@ pub const Rendered = struct {
     /// The images: their destinations, and their descriptions in `text`.
     images: []Link = &.{},
     key: u64 = 0,
+    /// Its width on one line, as a table cell measures it; negative
+    /// until measured.
+    width: f32 = -1,
 
     pub fn deinit(r: *Rendered, gpa: std.mem.Allocator) void {
         gpa.free(r.text);

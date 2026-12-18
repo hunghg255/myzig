@@ -303,6 +303,10 @@ const Bare = struct {
             liquid.apply(c, p, m, states[k]);
             c.end();
         }
+        // The kit's controls' glass, with its shadow taken out of it.
+        const lens = c.open(.{ .absolute = true, .offset = .{ .x = 300, .y = 140 }, .width = .{ .px = 92 }, .height = .{ .px = 45 }, .radius = 22.5 }, null);
+        liquid.apply(c, lens, liquid.lens(1, 45, 0.375, 0.088, 0.31, 1), .{ .light = .{ 1, 0.2 }, .lean = 0.4 });
+        c.end();
         var m: liquid.Material = .frost;
         m.shadow = null;
         _ = c.open(.{ .absolute = true, .offset = .{ .x = 40, .y = 150 } }, null);

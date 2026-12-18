@@ -58,6 +58,8 @@ pub const slide_spring = widgets.slide_spring;
 
 pub const Tokens = controls.Tokens;
 pub const knob = controls.knob;
+pub const lens = controls.lens;
+pub const pointerLight = controls.pointerLight;
 pub const SwitchOptions = controls.SwitchOptions;
 pub const switchControl = controls.switchControl;
 pub const SliderOptions = controls.SliderOptions;

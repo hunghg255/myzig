@@ -52,6 +52,7 @@ Các trường, tính bằng điểm; `bend` và `band` là tỉ lệ của cạ
 | `light` | góc trên bên trái | ánh sáng đến từ đâu |
 | `glow_color` | trắng | màu sáng lên khi hover |
 | `shadow` | đen 0.22, blur 28, lệch xuống 10 | một `ui.Shadow`, hoặc null |
+| `studio` | 0 | kính của switch, slider và checkbox trong kit: viền sáng từ bên phải, phản chiếu phía trên của chúng; một đơn vị thiết kế bằng bấy nhiêu point |
 
 `liquid.apply(c, index, material, state)` biến box đang mở bất kỳ thành tấm kính. `liquid.State` chứa những gì thay đổi theo từng frame:
 
@@ -61,6 +62,8 @@ Các trường, tính bằng điểm; `bend` và `band` là tỉ lệ của cạ
 | `press`, `press_at` | 0, (0, 0) | chớp sáng khi bấm, và vị trí trong box |
 | `swell` | 1 | vành bẻ cong xa gấp bấy nhiêu lần |
 | `light` | null | hướng ánh sáng, khi không lấy của chất liệu |
+| `lean` | 0 | với `studio`, viền ngả về phía `light` đến đâu |
+| `drop` | null | bóng của chính tấm kính, không hiện qua kính (`apply` đặt khi có `studio`) |
 
 <a id="widgets"></a>
 
@@ -97,13 +100,22 @@ _ = liquid.slider(c, &s.brightness, .{ .label = "Brightness", .start_icon = "moo
 _ = liquid.checkbox(c, &s.remember, "Remember this device", .{});
 ```
 
-Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô được vẽ phẳng; bên trên là một viên thuốc trắng hóa thành kính trong khi được giữ (`liquid.knob(press, height)`).
+Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô được vẽ phẳng; bên trên là một viên thuốc trắng hóa thành kính trong khi được giữ.
+
+Kính đó là kính riêng của các control trong kit (`liquid.lens(press, height, unit, rest_bend, bend, frost)`):
+
+- đường viền sáng từ bên phải, với ánh xanh dội lại ở bên trái;
+- khi con trỏ ở trên cửa sổ, ánh sáng ngả 0.4 về phía nó (`liquid.pointerLight`);
+- phía trên tối đi một chút, và chỉ phần vát ngoài bẻ cong;
+- bóng của chính nó không hiện qua kính.
+
+`liquid.knob(press, height)` là viên thuốc đơn giản hơn của plugin, sáng từ góc trên bên trái như các tấm kính.
 
 | hàm | | kích thước, theo bộ kit |
 |---|---|---|
 | `switchControl(c, *bool, opts)` | núm trượt qua, phồng ×1.55 thành thấu kính khi đang đi | rãnh cao 28 |
 | `slider(c, *f32, opts)` | giá trị từ 0 đến 1; núm mở thành thấu kính rộng khi giữ | rãnh 12, núm 50×26, thấu kính 92×45 |
-| `checkbox(c, *bool, label, opts)` | ô đầy màu khi dấu check hiện vào, dưới một nắp kính ×1.2 | ô 20 |
+| `checkbox(c, *bool, label, opts)` | ô đầy màu khi dấu check vẽ vào, dưới một nắp kính trong ×1.2 | ô 22 |
 
 - `liquid.Tokens` chứa màu của bộ kit: `.light` và `.dark`, màu nhấn `#3291FF`.
 - Bấm thì lò xo ω 16, ζ 0.6; núm thì ω 15, ζ 0.7.

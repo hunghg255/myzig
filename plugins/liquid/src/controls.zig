@@ -54,6 +54,43 @@ pub fn knob(press: f32, h: f32) Material {
     };
 }
 
+/// The glass of the kit's canvas controls (`Material.studio`), `h`
+/// points tall in a design of `unit` points: frosted white by `frost` at
+/// rest, clear as it is pressed, bending its rim from `rest_bend` to
+/// `bend` of its height through the outer 0.35 of a bevel 0.42 to 0.52
+/// of it, as the kit's `pressedLens` does.
+pub fn lens(press: f32, h: f32, unit: f32, rest_bend: f32, bend: f32, frost: f32) Material {
+    const p = std.math.clamp(press, 0, 1);
+    const fr = frost * (1 - p);
+    const clear = 1 - fr;
+    var m = knob(press, h);
+    m.tint.a = fr;
+    m.bend = (rest_bend + (bend - rest_bend) * p) * (0.06 + 0.94 * clear);
+    m.bend_max = 1e4;
+    m.band = 0.42 + 0.1 * p;
+    m.band_max = 1e4;
+    m.dispersion = 0.12 * clear;
+    m.sheen = 0.3 * clear;
+    m.rim_light = 0.55 * (0.04 + 0.96 * clear);
+    m.shade = 0.1 * clear;
+    m.saturation = 1;
+    m.studio = unit;
+    return m;
+}
+
+/// The kit's cursor light: with the pointer on the window, the rim of
+/// glass box `index` leans 0.4 of the way toward it.
+pub fn pointerLight(c: *ui.Context, index: u32) material.State {
+    const r = c.rects.get(c.node(index).id) orelse return .{};
+    const m = c.input.mouse;
+    if (m.x < -1e5) return .{};
+    const dx = m.x - (r.x + r.w / 2);
+    const dy = m.y - (r.y + r.h / 2);
+    const len = @sqrt(dx * dx + dy * dy);
+    if (len < 0.5) return .{ .light = .{ 1, 0 }, .lean = 0.4 };
+    return .{ .light = .{ dx / len, dy / len }, .lean = 0.4 };
+}
+
 const spring = ui.motion.animateTo;
 
 pub const SwitchOptions = struct {
@@ -100,7 +137,7 @@ pub fn switchControl(c: *ui.Context, on: *bool, opts: SwitchOptions) bool {
         .height = .{ .px = kh * s },
         .radius = kh * s / 2,
     }, "knob");
-    material.apply(c, kb, knob(press, kh * s), .{});
+    material.apply(c, kb, lens(press, kh * s, unit, 0.077, 26.0 / 79.0, 1), pointerLight(c, kb));
     c.end();
     c.end();
     if (opts.label.len > 0) {
@@ -175,7 +212,7 @@ pub fn slider(c: *ui.Context, value: *f32, comptime opts: SliderOptions) bool {
     const inset = gw / 2 * (1 - 0.44 * p);
     const cx = std.math.clamp(shown * len - 22 * unit * p, inset, @max(inset, len - inset));
     const g = c.open(.{ .absolute = true, .offset = .{ .x = cx - gw / 2, .y = y - gh / 2 }, .width = .{ .px = gw }, .height = .{ .px = gh }, .radius = gh / 2 }, "thumb");
-    material.apply(c, g, knob(press, gh), .{});
+    material.apply(c, g, lens(press, gh, unit, 0.088, 0.31, 1), pointerLight(c, g));
     c.end();
     c.end();
     if (opts.end_icon) |n| _ = ui.svg(c, ui.lucide.svg(n), .{ .width = icon_size, .height = icon_size, .crisp = true, .color = t.muted });
@@ -186,7 +223,7 @@ pub const CheckboxOptions = struct {
     description: []const u8 = "",
     tokens: Tokens = .light,
     /// The box's side: the kit's md.
-    size: f32 = 20,
+    size: f32 = 22,
     circle: bool = false,
     /// How far the cap swells while held.
     swell: f32 = 1.18,
@@ -249,11 +286,13 @@ pub fn checkbox(c: *ui.Context, on: *bool, label: []const u8, opts: CheckboxOpti
     const cap = b * 1.2 * (1 + (opts.swell - 1) * std.math.clamp(press, 0, 1.2));
     const cr = r * cap / b;
     const g = c.open(.{ .absolute = true, .offset = .{ .x = (b - cap) / 2, .y = (b - cap) / 2 }, .width = .{ .px = cap }, .height = .{ .px = cap }, .radius = cr }, "cap");
-    var m = knob(1, cap);
-    m.tint = .{ .r = 1, .g = 1, .b = 1, .a = 0.08 };
-    m.bend = 0.12 + 0.16 * std.math.clamp(press, 0, 1);
-    m.shadow = .{ .color = .{ .a = 0.10 }, .blur = 6, .y = 2 };
-    material.apply(c, g, m, .{});
+    // The kit's cap: clear glass that bends the box's edge, its rim lit
+    // from the right; its shadow under the bottom.
+    const pc = std.math.clamp(press, 0, 1);
+    const u = b / 100;
+    var m = lens(press, cap, u, 0.2, 0.31, 0);
+    m.shadow = .{ .color = .{ .a = 0.12 * (0.55 + 0.45 * pc) }, .blur = 34 * opts.swell * u * (0.6 + 0.4 * pc), .y = 22 * opts.swell * u * (0.5 + 0.5 * pc) };
+    material.apply(c, g, m, pointerLight(c, g));
     c.end();
     c.end();
     _ = c.open(.{ .gap = 1 }, "label");

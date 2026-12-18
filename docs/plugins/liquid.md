@@ -61,6 +61,7 @@ Its fields, in points; `bend` and `band` are fractions of the short side:
 | `light` | upper left | where light comes from |
 | `glow_color` | white | the hover glow's color |
 | `shadow` | 0.22 black, 28 blur, 10 down | a `ui.Shadow`, or null |
+| `studio` | 0 | the kit's switch, slider and checkbox glass: their rim, lit from the right; their top reflection; a design unit this many points |
 
 `liquid.apply(c, index, material, state)` makes any open box a pane.
 `liquid.State` carries what changes frame to frame:
@@ -71,6 +72,8 @@ Its fields, in points; `bend` and `band` are fractions of the short side:
 | `press`, `press_at` | 0, (0, 0) | the press flash, and where in the box |
 | `swell` | 1 | the rim bends this many times as far |
 | `light` | null | the light's direction, when not the material's |
+| `lean` | 0 | with `studio`, how far the rim turns toward `light` |
+| `drop` | null | the pane's own shadow, kept out of what shows through (`apply` sets it with `studio`) |
 
 ## Widgets
 
@@ -109,14 +112,25 @@ _ = liquid.checkbox(c, &s.remember, "Remember this device", .{});
 ```
 
 Each returns true when the user changed it. The track or box is drawn
-flat; over it is a white pill that turns to clear glass while held
-(`liquid.knob(press, height)`).
+flat; over it is a white pill that turns to clear glass while held.
+
+That glass is the kit's controls' own (`liquid.lens(press, height, unit,
+rest_bend, bend, frost)`):
+
+- its rim line is lit from the right, with a cool bounce on the left;
+- with the pointer on the window, the light leans 0.4 toward it
+  (`liquid.pointerLight`);
+- its top darkens a little, and only its outer bevel bends;
+- its own shadow does not show through it.
+
+`liquid.knob(press, height)` is the plugin's plainer pill, lit from the
+upper left as panes are.
 
 | function | | sizes, after the kit |
 |---|---|---|
 | `switchControl(c, *bool, opts)` | the knob slides, swelling ×1.55 into a lens while it travels | track 28 high |
 | `slider(c, *f32, opts)` | a value from 0 to 1; the thumb opens into a wide lens while held | track 12, thumb 50×26, lens 92×45 |
-| `checkbox(c, *bool, label, opts)` | the box fills as the check comes in, under a cap of glass ×1.2 | box 20 |
+| `checkbox(c, *bool, label, opts)` | the box fills as the check draws in, under a cap of clear glass ×1.2 | box 22 |
 
 - `liquid.Tokens` holds the kit's colours: `.light` and `.dark`, accent `#3291FF`.
 - A press springs on ω 16, ζ 0.6; the knob on ω 15, ζ 0.7.

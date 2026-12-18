@@ -130,3 +130,25 @@ test "the backdrop sampled eight points at a time is sampled a point at a time" 
         }
     }
 }
+
+test "the backdrop sampled at lanes a texel apart (read as runs) is sampled a point at a time" {
+    const gpa = testing.allocator;
+    var prng = std.Random.DefaultPrng.init(29);
+    const rand = prng.random();
+    for (0..200) |_| {
+        var b = try randomBackdrop(gpa, rand);
+        defer b.deinit(gpa);
+        const k: f32 = @floatFromInt(b.down);
+        // Mostly inside the backdrop, some lanes past its edges.
+        const x0 = rand.float(f32) * 420 - 60;
+        const y0 = rand.float(f32) * 320 - 60;
+        var x: [n]f32 = undefined;
+        for (0..n) |l| x[l] = x0 + k * @as(f32, @floatFromInt(l));
+        const v = b.sampleLanes(n, x, @splat(y0));
+        const got: [3][n]f32 = .{ v[0], v[1], v[2] };
+        for (0..n) |l| {
+            const want = b.sample(x[l], y0);
+            for (0..3) |ch| try testing.expectEqual(@as(u32, @bitCast(want[ch])), @as(u32, @bitCast(got[ch][l])));
+        }
+    }
+}

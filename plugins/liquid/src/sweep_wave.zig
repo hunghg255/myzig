@@ -141,15 +141,17 @@ pub fn over(c: *ui.Context, r: *const wave.Run, f: model.Front, wv: wave.Wave, t
     particles(c, r, f);
 }
 
-/// The lens's box: the window, or without a pull or two pages, what
-/// is near enough the front for the lens to own any of it (as its CPU
+/// The lens's box: the window while it pulls, else what is near enough
+/// the front for the lens to own any of it (as its CPU
 /// twin works it out, `wave_cpu.lensReach`) and as far round it as the
 /// lens reads.
 fn lensBox(r: *const wave.Run, f: model.Front, lv: wave.LensValues, w: f32, h: f32) tiles.Box {
     const all: tiles.Box = .{ .x = 0, .y = 0, .w = w, .h = h };
-    if (lv.gravity != 0 or lv.cover != 0) return all;
+    if (lv.gravity != 0) return all;
     const reach = @import("wave_cpu.zig").lensReach(lv.energy, lv.amplitude, lv.blur, lv.lens_width, lv.blur_ahead, lv.blur_behind);
-    const l_hi = f.radius + @max(f.squash, 1) * (reach[0] + @abs(f.swell));
+    // Two pages fade into one another within 60 of the front.
+    const ahead = if (lv.cover != 0) @max(reach[0], 61) else reach[0];
+    const l_hi = f.radius + @max(f.squash, 1) * (ahead + @abs(f.swell));
     const X = (f.spine + l_hi) / f.squash;
     const Y = l_hi;
     const cs = @abs(@cos(f.tilt));

@@ -43,6 +43,8 @@ pub fn with(comptime sh: *const ui.shader.Shader, comptime lanes: fn (*const Lan
     var e = sh.effect;
     e.cpu_lanes = &lanes;
     e.cpu_levels = if (levels) ui.effect.levels else null;
+    // Mostly smooth: drawn at every other pixel where it is.
+    e.cpu_coarse = ui.effect.coarse;
     return .{ .effect = e, .uniforms = sh.uniforms };
 }
 
@@ -50,14 +52,14 @@ pub fn with(comptime sh: *const ui.shader.Shader, comptime lanes: fn (*const Lan
 /// thread: again only when the params change.
 pub fn Frame(comptime D: type, comptime make: fn (*const Lanes) D) type {
     return struct {
-        threadlocal var key: [32]u32 = @splat(0xffff_ffff);
+        threadlocal var key: @Vector(32, u32) = @splat(0xffff_ffff);
         threadlocal var val: D = undefined;
 
         pub fn of(in: *const Lanes) *const D {
-            var now: [32]u32 = undefined;
-            now[0..16].* = @bitCast(in.params.*);
-            now[16..32].* = @bitCast(in.more.*);
-            if (!std.mem.eql(u32, &now, &key)) {
+            const a: @Vector(16, u32) = @bitCast(in.params.*);
+            const b: @Vector(16, u32) = @bitCast(in.more.*);
+            const now = std.simd.join(a, b);
+            if (!@reduce(.And, now == key)) {
                 val = make(in);
                 key = now;
             }
@@ -270,13 +272,17 @@ pub fn lens(in: *const Lanes) [3]V {
     const p = f.point(in);
     const fl = f.field(p);
     const rough = (fl.l - s(f.radius)) / fl.g;
-    if (z.gravity == 0 and !z.cover) {
+    if (z.gravity == 0) {
+        // Two pages fade into one another only where |d| < 60.
+        const fade: f32 = if (z.cover) 61 else 0;
         const sw_ = s(@abs(f.swell));
-        const near = (rough - sw_ < s(z.ahead)) & (rough + sw_ > s(-z.behind)) & on;
-        if (!@reduce(.Or, near)) return m.finish(in.active, cpu.here(in));
+        const near = (rough - sw_ < s(@max(z.ahead, fade))) & (rough + sw_ > s(-@max(z.behind, fade))) & on;
+        if (!@reduce(.Or, near)) return clear(in);
     }
-    const bn = f.bend(fl);
-    const d = rough + s(f.swell) * bn.bend;
+    // Without its swell, blur or two pages (a pull alone), d picks only
+    // what is multiplied by naught: the swell's bend is left out.
+    const calm = z.energy == 0 and !z.cover;
+    const d = if (calm) rough else rough + s(f.swell) * f.bend(fl).bend;
     const n0x = fl.gx / fl.g;
     const n0y = fl.gy / fl.g;
     const nx = s(f.cs) * n0x - s(f.sn) * n0y;
@@ -285,7 +291,7 @@ pub fn lens(in: *const Lanes) [3]V {
     const ahead = d > s(0);
     const lw = sel(ahead, s(z.lens_width * 0.85), s(z.lens_width * 1.5));
     const u = d / lw;
-    const lift = m.exp(-u * u);
+    const lift = if (calm) s(0) else m.exp(-u * u);
     const r = @max(len(fl.rx, fl.ry), s(1));
     const sw = s(z.energy * z.amplitude) * lift * held;
     const swx = nx * sw;
@@ -304,13 +310,13 @@ pub fn lens(in: *const Lanes) [3]V {
     const spy = (swy - iny * pull2) * s(z.aberration);
     const ba = sel(ahead, s(z.blur_ahead), s(z.blur_behind));
     const bu = d / ba;
-    const rb = s(z.energy * z.blur) * m.exp(-bu * bu) * held;
+    const rb = if (calm) s(0) else s(z.energy * z.blur) * m.exp(-bu * bu) * held;
     const mix_old = if (z.cover) m.smoothstep(-60, 60, d) else s(1);
     const moved = @max(m.smoothstep(0.03, 0.4, len(sx - p[0], sy - p[1])), m.smoothstep(0.03, 0.4, len(spx, spy)));
     var own = @max(moved, m.smoothstep(0, 0.6, rb));
-    if (z.cover) own = @max(own, s(1) - m.smoothstep(0.9, 1, mix_old));
+    if (z.cover) own = @max(own, m.smoothstep(0, 0.1, mix_old) * (s(1) - m.smoothstep(0.9, 1, mix_old)));
     const live = (own >= s(least)) & on;
-    if (!@reduce(.Or, live)) return m.finish(in.active, cpu.here(in));
+    if (!@reduce(.Or, live)) return clear(in);
 
     // In the frame's pixels.
     const k = f.k;
@@ -321,6 +327,14 @@ pub fn lens(in: *const Lanes) [3]V {
     const blurred = (sigma >= s(0.2)) & live;
     const many = (rr >= s(2.5 * k)) & blurred;
     const few = blurred & !many;
+    if (in.sharp) |to| {
+        // The page bent or split but blurred by less than a pixel or two
+        // is about as sharp as the page: drawn at every pixel round it,
+        // whatever its color here.
+        const sharp = live & (rr < s(1.5 * k));
+        to.* = @bitCast(sharp);
+        if (@reduce(.And, sharp | !live)) return clear(in);
+    }
     var col = soft(in, px, py, rr, few, many);
     const far = (spx * spx + spy * spy >= s(0.0625)) & live;
     if (@reduce(.Or, far)) {
@@ -346,10 +360,16 @@ pub fn lens(in: *const Lanes) [3]V {
     }
     const nz = dither(in) * s(1.0 / 255.0);
     inline for (0..3) |i| col[i] += nz;
-    const o = sel(live, own, s(0));
-    if (@reduce(.And, (o == s(1)) | !on)) return m.finish(in.active, col);
-    const under = cpu.here(in);
-    var out: [3]V = undefined;
-    inline for (0..3) |i| out[i] = col[i] * o + under[i] * (s(1) - o);
-    return m.finish(in.active, out);
+    // Over what is under it (`Shader.over`): its color, and how much of
+    // the pixel it owns.
+    const lit = live & (own > s(0));
+    if (in.alpha) |to| to.* = sel(lit, @min(own, s(1)), s(0));
+    inline for (0..3) |i| col[i] = sel(lit, col[i], s(0));
+    return m.finish(@bitCast(lit), col);
+}
+
+/// Nothing at any of `in`'s pixels (`Shader.over`).
+pub fn clear(in: *const Lanes) [3]V {
+    if (in.alpha) |to| to.* = s(0);
+    return @splat(s(0));
 }

@@ -11,7 +11,6 @@ const std = @import("std");
 const ui = @import("myzig").ui;
 const m = @import("sweep_math.zig");
 const wm = @import("wave_math.zig");
-const cpu = @import("sweep_cpu.zig");
 const wc = @import("wave_cpu.zig");
 const model = @import("wave_model.zig");
 const dots = @import("wave_dots.zig");
@@ -312,7 +311,11 @@ pub fn Paint(comptime p: model.Palette, comptime sh: *const ui.shader.Shader) ty
             const near = (inset < s(z.reach)) & @as(B, @splat(z.rim > 0));
             const banded = @as(B, @splat(z.glow > 0)) & (rough - s(swell) < s(z.lead)) & (rough + s(swell) > s(-1.3 * z.tail));
             const rimmed = near & (rough - s(swell) < s(0.5 * z.lead));
-            if (!@reduce(.Or, (banded | rimmed) & on)) return m.finish(in.active, cpu.here(in));
+            if (!@reduce(.Or, (banded | rimmed) & on)) return wc.clear(in);
+            // The hairline is thinner than every other pixel.
+            if (in.sharp) |to| if (z.hair_w > 0) {
+                to.* = @bitCast(rimmed & on & (inset < s(z.hair_w * 0.5 + 3)));
+            };
 
             const bn = f.bend(fl);
             const d = rough + s(f.swell) * bn.bend;
@@ -356,7 +359,7 @@ pub fn Paint(comptime p: model.Palette, comptime sh: *const ui.shader.Shader) ty
             const a = s(1) - (s(1) - band_a) * (s(1) - rim_a);
             const total = s(1) - (s(1) - a) * (s(1) - hair_a);
             const shows = (total > s(0.0005)) & on;
-            if (!@reduce(.Or, shows)) return m.finish(in.active, cpu.here(in));
+            if (!@reduce(.Or, shows)) return wc.clear(in);
 
             var flow = s(0.62 + c * 0.13) + d * s(0.0015);
             flow += if (f.ring) bn.turn * s(1.0 / (2.0 * pi)) else al * s(0.2) + s(0.05) * m.sin(fl.qy * s(0.009) + s(c));
@@ -395,10 +398,13 @@ pub fn Paint(comptime p: model.Palette, comptime sh: *const ui.shader.Shader) ty
             } else rgb = toSrgb(lb);
             const noise = wc.dither(in) * s(2.0 / 255.0);
             const over = sel(shows, m.clamp(total + noise, 0, 1), s(0));
-            const under = cpu.here(in);
+            // Over what is under it (`Shader.over`): its color, and the
+            // alpha it is laid on with.
+            const lit = on & (over > s(0));
+            if (in.alpha) |to| to.* = sel(lit, over, s(0));
             var out: [3]V = undefined;
-            inline for (0..3) |i| out[i] = m.clamp(rgb[i] + noise, 0, 1) * over + under[i] * (s(1) - over);
-            return m.finish(in.active, out);
+            inline for (0..3) |i| out[i] = sel(lit, m.clamp(rgb[i] + noise, 0, 1), s(0));
+            return m.finish(@bitCast(lit), out);
         }
     };
 }

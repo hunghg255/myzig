@@ -143,9 +143,9 @@ const Ring = struct {
     }
 };
 
-const lens_compiled = liquid.wave.compiled.of(&liquid.wave.lens);
-const blue_compiled = liquid.wave.compiled.of(blue);
-const kit_compiled = liquid.wave.compiled.of(liquid.wave.paint(liquid.wave.kit));
+const lens_compiled = liquid.wave.compiled.lens;
+const blue_compiled = liquid.wave.compiled.paint(liquid.wave.blue).*;
+const kit_compiled = liquid.wave.compiled.paint(liquid.wave.kit).*;
 
 fn renderRing(r: *Ring) !Image {
     var t: ui.Tester = undefined;

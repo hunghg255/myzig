@@ -1,8 +1,9 @@
 //! Liquid glass, after the liquid-glass kit (MIT, Bilal Abdullah Gürşen):
 //! its docs as a showcase, a page for each component with its demo on a
 //! light-grey stage, and the theme's switch at the top right, which turns
-//! the page behind a wave (Distortion Waves, as the kit draws its sweep).
-//! The glass is the liquid plugin's (`plugins/liquid`).
+//! the page behind a band of colour as the kit's does. The action button
+//! turns it behind a wave (Distortion Waves, the kit's sweep). The glass
+//! is the liquid plugin's (`plugins/liquid`).
 const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
@@ -47,7 +48,9 @@ pub const State = struct {
     pub fn switchTheme(s: *State, c: *ui.Context, center: ui.Point) void {
         const to: Look = if (s.sweep.look == .dark) .light else .dark;
         s.sweep.turn(c, to, center, .{
-            .wave = .{ .paint = if (to == .dark) to_dark else to_light },
+            // The band, as the kit's own theme switch asks for it.
+            .tune = .{ .palette = if (to == .dark) .to_dark else .to_light },
+            .wave = null,
             .old_bg = theme.of(s.sweep.look).background,
             .new_bg = theme.of(to).background,
         });
@@ -55,11 +58,6 @@ pub const State = struct {
 };
 
 const Shell = shell.Shell(State);
-
-/// The wave's colours on the way to dark and to light: the kit's theme
-/// palettes, read as its `paletteOf` reads a band's.
-const to_dark = liquid.wave.paint(liquid.wave.ofBand(liquid.SweepPalette.to_dark));
-const to_light = liquid.wave.paint(liquid.wave.ofBand(liquid.SweepPalette.to_light));
 
 pub fn main(init: std.process.Init) !void {
     const app = try myzig.App.create(init, .{ .name = "Liquid" });

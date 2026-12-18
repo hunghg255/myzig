@@ -25,7 +25,7 @@ pub const Style = model.WaveStyle;
 pub const Type = model.WaveType;
 pub const Palette = model.Palette;
 
-pub const lens_zsl = ui.shader.compile("liquid.wave.lens", @embedFile("wave_lens.zsl"));
+pub const lens_zsl = ui.shader.compileWith("liquid.wave.lens", @embedFile("wave_lens.zsl"), .{ .over = true });
 /// The lens: compiled for the GPUs, written out for the CPU (`wave_cpu.zig`).
 pub const lens = wave_cpu.with(&lens_zsl, wave_cpu.lens, true);
 
@@ -34,16 +34,20 @@ pub const lens = wave_cpu.with(&lens_zsl, wave_cpu.lens, true);
 /// before `wave_paint.zsl`; for the CPU, written out by hand
 /// (`wave_cpu_paint.zig`).
 pub fn paint(comptime p: Palette) *const ui.shader.Shader {
-    const S = struct {
+    return &Paint(p).shader;
+}
+
+fn Paint(comptime p: Palette) type {
+    return struct {
         const src = prefix(p) ++ @embedFile("wave_paint.zsl");
         const name = blk: {
             @setEvalBranchQuota(1_000_000);
             break :blk std.fmt.comptimePrint("liquid.wave.paint.{x}", .{std.hash.Wyhash.hash(0, prefix(p))});
         };
-        const zsl = ui.shader.compile(name, src);
+        // Over the frame (`Shader.over`), reading nothing under it.
+        const zsl = ui.shader.compileWith(name, src, .{ .over = true });
         const shader = wave_cpu.with(&zsl, cpu_paint.Paint(p, &zsl).color, false);
     };
-    return &S.shader;
 }
 
 /// The rim's unevenness and how near white its line leans: the style's
@@ -370,11 +374,9 @@ pub fn paintEffect(c: *ui.Context, sh: *const ui.shader.Shader, v: PaintValues) 
 
 /// The shaders as compiled, their CPU twins too: for tests.
 pub const compiled = struct {
-    pub fn of(comptime sh: *const ui.shader.Shader) ui.shader.Shader {
-        var e = sh.effect;
-        e.cpu_lanes = null;
-        e.cpu_levels = null;
-        return .{ .effect = e, .uniforms = sh.uniforms };
+    pub const lens: ui.shader.Shader = lens_zsl;
+    pub fn paint(comptime p: Palette) *const ui.shader.Shader {
+        return &Paint(p).zsl;
     }
 };
 

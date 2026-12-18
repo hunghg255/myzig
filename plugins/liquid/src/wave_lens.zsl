@@ -155,7 +155,7 @@ pub fn fragment(pos: vec2) vec4 {
     const moved = max(smoothstep(0.03, 0.4, length(s - p)), smoothstep(0.03, 0.4, length(split)));
     var own = max(moved, smoothstep(0, 0.6, radius_blur));
     if (cover > 0.5) {
-        own = max(own, 1 - smoothstep(0.9, 1, mix_old));
+        own = max(own, smoothstep(0, 0.1, mix_old) * (1 - smoothstep(0.9, 1, mix_old)));
     }
     if (own <= 0) {
         return vec4(0);

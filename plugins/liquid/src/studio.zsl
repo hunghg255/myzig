@@ -1,0 +1,40 @@
+// The drop shadow of the kit's canvas controls (controls/glass/runtime.ts,
+// liquid-glass, MIT, Bilal Abdullah Gürşen), drawn around their glass (an
+// over shader that reads nothing under it): a tight shadow and an ambient
+// one, each the glass's box moved down and softened by a smoothstep,
+// weighted to the bottom, fading out into the glass and gone inside it.
+// It darkens what is under it as the kit's does, by (1 - s)^(1 / 2.2),
+// and fades out within 14 pixels of the edge of the kit's canvas, as the
+// kit's does. Points, from the effect box's corner.
+//
+// The glass: its middle and half size, and its corners' radius.
+uniform lens: vec4;
+uniform radius: f32;
+// The shadow's strength, softness and offset down, and the kit's design
+// unit (its fixed lengths are in it).
+uniform shadow: vec4;
+// The kit's canvas: its left, top, right and bottom.
+uniform canvas: vec4;
+
+fn sdbox(p: vec2, b: vec2, r: f32) f32 {
+    const rr = min(r, min(b.x, b.y));
+    const q = abs(p) - b + vec2(rr);
+    return length(max(q, vec2(0))) + min(max(q.x, q.y), 0) - rr;
+}
+
+pub fn fragment(pos: vec2) vec4 {
+    const at = pos - lens.xy;
+    const d = sdbox(at, lens.zw, radius);
+    const cover = clamp(0.5 - d * pixel_scale(), 0, 1);
+    if (cover >= 1) {
+        return vec4(0, 0, 0, 0);
+    }
+    const u = shadow.w;
+    const near = 1 - smoothstep(-6 * u, shadow.y, sdbox(at - vec2(0, shadow.z), lens.zw, radius));
+    const far = 1 - smoothstep(-10 * u, shadow.y * 1.5, sdbox(at - vec2(0, shadow.z * 1.6), lens.zw, radius));
+    const fall = smoothstep(-0.1, 0.9, at.y / lens.w) * 0.92 + 0.08;
+    const rim = min(min(pos.x - canvas.x, pos.y - canvas.y), min(canvas.z - pos.x, canvas.w - pos.y));
+    const s = clamp((near + far) * shadow.x * fall * smoothstep(-4 * u, 14 * u, d), 0, 0.85) * smoothstep(0, 14 / pixel_scale(), rim);
+    const keep = pow(1 - s, 0.45454545);
+    return vec4(0, 0, 0, (1 - keep) * (1 - cover));
+}

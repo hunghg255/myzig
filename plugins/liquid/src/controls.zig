@@ -5,6 +5,7 @@
 const std = @import("std");
 const ui = @import("myzig").ui;
 const material = @import("material.zig");
+const studio = @import("studio.zig");
 const Material = material.Material;
 
 /// The kit's colours for its controls, on a light page and a dark one
@@ -15,6 +16,8 @@ pub const Tokens = struct {
     text: ui.Color,
     muted: ui.Color,
     well: ui.Color,
+    /// How white a press lights the glass (the kit's LIGHT strength).
+    shine: f32 = 0.3,
 
     pub const light: Tokens = .{
         .track = .hex(0xc6c5c9),
@@ -27,6 +30,7 @@ pub const Tokens = struct {
         .text = .hex(0xf5f5f7),
         .muted = .hex(0x8d8d95),
         .well = .{ .r = 1, .g = 1, .b = 1, .a = 0.06 },
+        .shine = 0.16,
     };
 };
 
@@ -75,6 +79,8 @@ pub fn lens(press: f32, h: f32, unit: f32, rest_bend: f32, bend: f32, frost: f32
     m.shade = 0.1 * clear;
     m.saturation = 1;
     m.studio = unit;
+    // Its shadow is the kit's, drawn apart (`studio.shadow`).
+    m.shadow = null;
     return m;
 }
 
@@ -89,6 +95,14 @@ pub fn pointerLight(c: *ui.Context, index: u32) material.State {
     const len = @sqrt(dx * dx + dy * dy);
     if (len < 0.5) return .{ .light = .{ 1, 0 }, .lean = 0.4 };
     return .{ .light = .{ dx / len, dy / len }, .lean = 0.4 };
+}
+
+/// How glass box `index` (`w` by `h`) of a control is lit: toward the
+/// pointer, and where a press landed while `held`.
+fn lit(c: *ui.Context, index: u32, w: f32, h: f32, held: bool, t: Tokens) material.State {
+    var s = pointerLight(c, index);
+    studio.light(c, index, w, h, held, t.shine, &s);
+    return s;
 }
 
 const spring = ui.motion.animateTo;
@@ -130,6 +144,8 @@ pub fn switchControl(c: *ui.Context, on: *bool, opts: SwitchOptions) bool {
     _ = c.leaf(.{ .absolute = true, .width = .fill, .height = .fill, .radius = h / 2, .background = t.accent, .opacity = std.math.clamp(pos, 0, 1) }, .none, "fill");
     const s = 1 + 0.55 * std.math.clamp(press, 0, 1.2);
     const x = pad + kw / 2 + pos * (w - kw - 2 * pad);
+    const pc = std.math.clamp(press, 0, 1);
+    studio.shadow(c, x - kw * s / 2, h / 2 - kh * s / 2, kw * s, kh * s, kh * s / 2, .kit(pc, pc, 51 * 1.55 / 120.0, unit), .{ -60 * unit, -50 * unit, w + 60 * unit, h + 130 * unit });
     const kb = c.open(.{
         .absolute = true,
         .offset = .{ .x = x - kw * s / 2, .y = h / 2 - kh * s / 2 },
@@ -137,7 +153,7 @@ pub fn switchControl(c: *ui.Context, on: *bool, opts: SwitchOptions) bool {
         .height = .{ .px = kh * s },
         .radius = kh * s / 2,
     }, "knob");
-    material.apply(c, kb, lens(press, kh * s, unit, 0.077, 26.0 / 79.0, 1), pointerLight(c, kb));
+    material.apply(c, kb, lens(press, kh * s, unit, 0.077, 26.0 / 79.0, 1), lit(c, kb, kw * s, kh * s, it.pressed, t));
     c.end();
     c.end();
     if (opts.label.len > 0) {
@@ -211,8 +227,9 @@ pub fn slider(c: *ui.Context, value: *f32, comptime opts: SliderOptions) bool {
     const gh = rest_h + (held_h - rest_h) * press;
     const inset = gw / 2 * (1 - 0.44 * p);
     const cx = std.math.clamp(shown * len - 22 * unit * p, inset, @max(inset, len - inset));
+    studio.shadow(c, cx - gw / 2, y - gh / 2, gw, gh, gh / 2, .kit(p, p, 1, unit), .{ -80 * unit, y - 80 * unit, len + 80 * unit, y + 220 * unit });
     const g = c.open(.{ .absolute = true, .offset = .{ .x = cx - gw / 2, .y = y - gh / 2 }, .width = .{ .px = gw }, .height = .{ .px = gh }, .radius = gh / 2 }, "thumb");
-    material.apply(c, g, lens(press, gh, unit, 0.088, 0.31, 1), pointerLight(c, g));
+    material.apply(c, g, lens(press, gh, unit, 0.088, 0.31, 1), lit(c, g, gw, gh, it.pressed, t));
     c.end();
     c.end();
     if (opts.end_icon) |n| _ = ui.svg(c, ui.lucide.svg(n), .{ .width = icon_size, .height = icon_size, .crisp = true, .color = t.muted });
@@ -285,14 +302,13 @@ pub fn checkbox(c: *ui.Context, on: *bool, label: []const u8, opts: CheckboxOpti
     }
     const cap = b * 1.2 * (1 + (opts.swell - 1) * std.math.clamp(press, 0, 1.2));
     const cr = r * cap / b;
-    const g = c.open(.{ .absolute = true, .offset = .{ .x = (b - cap) / 2, .y = (b - cap) / 2 }, .width = .{ .px = cap }, .height = .{ .px = cap }, .radius = cr }, "cap");
     // The kit's cap: clear glass that bends the box's edge, its rim lit
     // from the right; its shadow under the bottom.
     const pc = std.math.clamp(press, 0, 1);
     const u = b / 100;
-    var m = lens(press, cap, u, 0.2, 0.31, 0);
-    m.shadow = .{ .color = .{ .a = 0.12 * (0.55 + 0.45 * pc) }, .blur = 34 * opts.swell * u * (0.6 + 0.4 * pc), .y = 22 * opts.swell * u * (0.5 + 0.5 * pc) };
-    material.apply(c, g, m, pointerLight(c, g));
+    studio.shadow(c, (b - cap) / 2, (b - cap) / 2, cap, cap, cr, .kit(pc, 1, 1.2 * opts.swell, u), .{ -40 * u, -40 * u, b + 40 * u, b + 120 * u });
+    const g = c.open(.{ .absolute = true, .offset = .{ .x = (b - cap) / 2, .y = (b - cap) / 2 }, .width = .{ .px = cap }, .height = .{ .px = cap }, .radius = cr }, "cap");
+    material.apply(c, g, lens(press, cap, u, 0.2, 0.31, 0), lit(c, g, cap, cap, it.pressed, t));
     c.end();
     c.end();
     _ = c.open(.{ .gap = 1 }, "label");

@@ -303,9 +303,14 @@ const Bare = struct {
             liquid.apply(c, p, m, states[k]);
             c.end();
         }
-        // The kit's controls' glass, with its shadow taken out of it.
+        // The kit's controls' glass, lit where it was pressed, over its
+        // own shadow; and a frosted pill at rest.
+        liquid.studio.shadow(c, 300, 140, 92, 45, 22.5, .kit(1, 1, 1, 0.375), .{ 260, 110, 440, 220 });
         const lens = c.open(.{ .absolute = true, .offset = .{ .x = 300, .y = 140 }, .width = .{ .px = 92 }, .height = .{ .px = 45 }, .radius = 22.5 }, null);
-        liquid.apply(c, lens, liquid.lens(1, 45, 0.375, 0.088, 0.31, 1), .{ .light = .{ 1, 0.2 }, .lean = 0.4 });
+        liquid.apply(c, lens, liquid.lens(1, 45, 0.375, 0.088, 0.31, 1), .{ .light = .{ 1, 0.2 }, .lean = 0.4, .press = 0.3, .press_at = .{ 30, 15 }, .press_reach = 83 });
+        c.end();
+        const rest = c.open(.{ .absolute = true, .offset = .{ .x = 430, .y = 150 }, .width = .{ .px = 50 }, .height = .{ .px = 26 }, .radius = 13 }, null);
+        liquid.apply(c, rest, liquid.lens(0, 26, 0.375, 0.088, 0.31, 1), .{});
         c.end();
         var m: liquid.Material = .frost;
         m.shadow = null;
@@ -413,4 +418,5 @@ test {
     _ = @import("tests_components.zig");
     _ = @import("tests_ripple.zig");
     _ = @import("tests_menus.zig");
+    _ = @import("tests_studio.zig");
 }

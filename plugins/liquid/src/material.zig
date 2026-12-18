@@ -35,11 +35,14 @@ pub const Material = struct {
     /// The hover glow's colour.
     glow_color: ui.Color = .white,
     /// The kit's canvas controls' glass (switch, slider, checkbox), whose
-    /// design unit is this many points: their rim, lit from the right;
-    /// their top reflection in place of the sheen; a bend only near the
-    /// rim; and its own shadow not seen through it (`liquid.zsl`). 0: this
-    /// plugin's glass.
+    /// design unit is this many points: their rim, lit from the right,
+    /// with its faint fresnel; their top reflection in place of the
+    /// sheen; a bend only near the rim; their three bands of shade; and
+    /// their frost, `tint` in the middle and `frost_edge` toward the rim
+    /// (`liquid.zsl`). Their shadow is drawn apart (`studio.shadow`). 0:
+    /// this plugin's glass.
     studio: f32 = 0,
+    frost_edge: ui.Color = .hex(0xe9ebef),
     /// The drop shadow under it, or none.
     shadow: ?ui.Shadow = .{ .color = .{ .a = 0.22 }, .blur = 28, .y = 10 },
 
@@ -88,6 +91,9 @@ pub const State = struct {
     press_at: [2]f32 = .{ 0, 0 },
     /// With a reach (points), the press is the kit's GLOW (its amount:
     /// 3.55 for one press), fading as exp(-d²/reach²), with no white.
+    /// With `Material.studio`, the press is the kit's LIGHT instead: white
+    /// laid over as much as `press`, fading evenly to nothing at the
+    /// reach (`studio.light`).
     press_reach: f32 = 0,
     /// The rim bends this many times as far (a swelling button's).
     swell: f32 = 1,
@@ -96,8 +102,6 @@ pub const State = struct {
     /// With `Material.studio`: how far its rim turns toward `light`
     /// (the kit's 0.4 while the pointer is on the page).
     lean: f32 = 0,
-    /// The shadow it casts, taken out of what shows through it (black).
-    drop: ?ui.Shadow = null,
 };
 
 /// The effect that draws `m` in `s`, for a box of corner `radius`,
@@ -121,7 +125,7 @@ pub fn effect(c: *ui.Context, m: Material, s: State, radius: f32) *const ui.Effe
         .press_at = s.press_at,
         .press_reach = s.press_reach,
         .studio = [2]f32{ m.studio, s.lean },
-        .drop = if (s.drop) |sh| [3]f32{ sh.color.a, sh.blur / 2, sh.y } else [3]f32{ 0, 0, 0 },
+        .frost_edge = [3]f32{ m.frost_edge.r, m.frost_edge.g, m.frost_edge.b },
     }, null, .{ .blur = m.blur });
 }
 
@@ -135,9 +139,7 @@ fn unit(v: [2]f32) [2]f32 {
 pub fn apply(c: *ui.Context, index: u32, m: Material, s: State) void {
     const st = &c.node(index).style;
     if (st.shadow == null) st.shadow = m.shadow;
-    var with = s;
-    if (m.studio > 0 and st.opacity == 1) with.drop = st.shadow;
-    st.effect = effect(c, m, with, st.radius);
+    st.effect = effect(c, m, s, st.radius);
 }
 
 /// Opens a pane of glass styled by `style`; close it with `c.end()`.

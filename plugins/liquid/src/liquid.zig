@@ -28,6 +28,8 @@ const gather_mod = @import("gather.zig");
 
 /// One body of several shapes: droplets and necks (`melt.zig`).
 pub const melt = @import("melt.zig");
+/// The kit's controls' shadow and press light.
+pub const studio = @import("studio.zig");
 
 pub const Material = material.Material;
 pub const State = material.State;
@@ -160,4 +162,5 @@ test {
     _ = @import("morph.zig");
     _ = @import("grow.zig");
     _ = @import("glow.zig");
+    _ = @import("studio.zig");
 }

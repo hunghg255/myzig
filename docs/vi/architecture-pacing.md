@@ -41,7 +41,7 @@ Cả hai được tìm bằng `GetProcAddress` lần đầu có thứ animate. A
 
 **Hành vi**
 
-- Thread được tạo ở animation đầu tiên. Khi không còn gì animate, nó ngủ trên một event: không thức dậy, không giữ output.
+- Thread được tạo ở animation đầu tiên. Khi không còn gì animate, nó ngủ trên một event, không thức dậy lần nào. Nó giữ output của màn hình cho animation sau.
 - Mỗi lúc chỉ một `WM_VBLANK` chờ. Refresh đến khi đã có một cái chờ thì không post thêm.
 - Main thread không bao giờ chờ refresh.
 - Thread theo màn hình của cửa sổ. Nó bind lại sau `WM_MOVE` sang màn hình khác, `WM_DPICHANGED` và `WM_DISPLAYCHANGE`.

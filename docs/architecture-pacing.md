@@ -43,7 +43,8 @@ An app that never animates loads neither.
 **Behavior**
 
 - The thread is made on the first animation. When nothing animates, it
-  parks on an event: no wakes, no output held.
+  parks on an event, with no wakes. It keeps the monitor's output for
+  the next animation.
 - One `WM_VBLANK` waits at a time. A refresh while one waits posts none.
 - The main thread never waits for the refresh.
 - The thread follows the window's monitor. It binds again after

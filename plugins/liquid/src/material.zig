@@ -34,6 +34,12 @@ pub const Material = struct {
     light: [2]f32 = .{ -0.6, -0.8 },
     /// The hover glow's colour.
     glow_color: ui.Color = .white,
+    /// The kit's canvas controls' glass (switch, slider, checkbox), whose
+    /// design unit is this many points: their rim, lit from the right;
+    /// their top reflection in place of the sheen; a bend only near the
+    /// rim; and its own shadow not seen through it (`liquid.zsl`). 0: this
+    /// plugin's glass.
+    studio: f32 = 0,
     /// The drop shadow under it, or none.
     shadow: ?ui.Shadow = .{ .color = .{ .a = 0.22 }, .blur = 28, .y = 10 },
 
@@ -80,10 +86,18 @@ pub const State = struct {
     /// The press flash, 0 to 1, and where it was pressed in the box.
     press: f32 = 0,
     press_at: [2]f32 = .{ 0, 0 },
+    /// With a reach (points), the press is the kit's GLOW (its amount:
+    /// 3.55 for one press), fading as exp(-d²/reach²), with no white.
+    press_reach: f32 = 0,
     /// The rim bends this many times as far (a swelling button's).
     swell: f32 = 1,
     /// The light's direction, when not the material's (the pointer's).
     light: ?[2]f32 = null,
+    /// With `Material.studio`: how far its rim turns toward `light`
+    /// (the kit's 0.4 while the pointer is on the page).
+    lean: f32 = 0,
+    /// The shadow it casts, taken out of what shows through it (black).
+    drop: ?ui.Shadow = null,
 };
 
 /// The effect that draws `m` in `s`, for a box of corner `radius`,
@@ -105,6 +119,9 @@ pub fn effect(c: *ui.Context, m: Material, s: State, radius: f32) *const ui.Effe
         .saturation = m.saturation,
         .press = s.press,
         .press_at = s.press_at,
+        .press_reach = s.press_reach,
+        .studio = [2]f32{ m.studio, s.lean },
+        .drop = if (s.drop) |sh| [3]f32{ sh.color.a, sh.blur / 2, sh.y } else [3]f32{ 0, 0, 0 },
     }, null, .{ .blur = m.blur });
 }
 
@@ -117,8 +134,10 @@ fn unit(v: [2]f32) [2]f32 {
 /// it has one.
 pub fn apply(c: *ui.Context, index: u32, m: Material, s: State) void {
     const st = &c.node(index).style;
-    st.effect = effect(c, m, s, st.radius);
     if (st.shadow == null) st.shadow = m.shadow;
+    var with = s;
+    if (m.studio > 0 and st.opacity == 1) with.drop = st.shadow;
+    st.effect = effect(c, m, with, st.radius);
 }
 
 /// Opens a pane of glass styled by `style`; close it with `c.end()`.

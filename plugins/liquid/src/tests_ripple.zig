@@ -36,7 +36,7 @@ const Demo = struct {
         _ = liquid.actionButton(c, &s.action, "Deploy", .{ .sweep = true, .takes = 0.5 });
         c.end();
         s.speed = liquid.select(c, &s.select, &.{ "Standard", "Express", "Closed" }, s.speed, "Choose a speed", .{ .key = "speed", .disabled = &.{2} });
-        if (liquid.menu(c, &s.menu, .{ .label = "Options", .height = 48 }, &.{ .{ .label = "Edit" }, .{ .label = "Share" } }, .{ .key = "options", .over = true, .width = 200 })) |k| s.picked = k;
+        if (liquid.menu(c, &s.menu, .{ .label = "Options", .height = 48 }, &.{ .{ .label = "Edit" }, .{ .label = "Share" } }, .{ .key = "options", .over = true, .width = 200 })) |k| s.picked = k.item;
         _ = liquid.toast(c, &s.toast, .{ .title = "Message sent", .description = "To the team", .action = "Undo" }, .{ .gather = s.gather });
     }
 };
@@ -156,7 +156,7 @@ test "a popup over its trigger is thrown first, then grows out of it, centred, a
     defer t.deinit();
     const o = try at(&t, "Options");
     t.click(o[0], o[1]);
-    t.advance(0.096);
+    t.advance(0.064);
     try testing.expectEqual(@as(f32, 0), s.menu.morph.open.x);
     try testing.expect(s.menu.morph.thrown() > 1);
     t.advance(0.6);

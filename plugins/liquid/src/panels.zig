@@ -9,6 +9,8 @@ const gather_mod = @import("gather.zig");
 const Tokens = controls.Tokens;
 
 const grow_spring = material.spring(15, 0.72);
+/// An open accordion card's width.
+const card_w = 320;
 
 pub const Tone = struct {
     tokens: Tokens = .light,
@@ -39,7 +41,7 @@ pub fn accordion(c: *ui.Context, items: []const AccordionItem, open: ?usize, loo
         // Shut, as wide as its title; open, as wide as a card.
         if (o > 0.001) if (c.rects.get(c.node(box).id)) |r| {
             const pill_w = @min(r.w, 160);
-            c.node(box).style.width = .{ .px = pill_w + (320 - pill_w) * o };
+            c.node(box).style.width = .{ .px = pill_w + (card_w - pill_w) * o };
         };
         var m = pieces.pill(look.dark);
         m.tint.a += 0.2 * @min(o, 1);
@@ -56,11 +58,16 @@ pub fn accordion(c: *ui.Context, items: []const AccordionItem, open: ?usize, loo
         ui.text(c, x.title, .{ .size = 16, .weight = .medium, .color = t.text });
         c.end();
         if (o > 0.05) {
-            // The text comes in as the card opens; its height grows with it.
-            const body = c.open(.{ .width = .fill, .opacity = std.math.clamp((o - 0.3) / 0.6, 0, 1), .padding = .{ .left = 4, .right = 4, .bottom = 4 } }, "body");
+            // The text comes in as the card opens, laid out at the open
+            // card's width from the start (the card's clip hides the rest),
+            // and the card grows by its height: the text's own, which no
+            // frame squeezes, so the card opens to the whole of it.
+            const body = c.open(.{ .width = .fill, .height = .{ .px = 0 }, .opacity = std.math.clamp((o - 0.3) / 0.6, 0, 1) }, "body");
+            const words = c.open(.{ .absolute = true, .width = .{ .px = card_w - 24 - 8 }, .offset = .{ .x = 4, .y = 0 } }, "words");
             ui.text(c, x.text, .{ .size = 14, .color = t.muted, .wrap = true, .leading = 1.4 });
             c.end();
-            if (c.rects.get(c.node(body).id)) |r| c.node(body).style.height = .{ .px = r.h * @min(o, 1) };
+            c.end();
+            if (c.rects.get(c.node(words).id)) |r| c.node(body).style.height = .{ .px = (r.h + 4) * @min(o, 1) };
         }
         c.end();
     }

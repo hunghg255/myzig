@@ -52,6 +52,7 @@ Các trường, tính bằng điểm; `bend` và `band` là tỉ lệ của cạ
 | `light` | góc trên bên trái | ánh sáng đến từ đâu |
 | `glow_color` | trắng | màu sáng lên khi hover |
 | `shadow` | đen 0.22, blur 28, lệch xuống 10 | một `ui.Shadow`, hoặc null |
+| `studio` | 0 | kính của switch, slider và checkbox trong kit: viền sáng từ bên phải, phản chiếu phía trên của chúng; một đơn vị thiết kế bằng bấy nhiêu point |
 
 `liquid.apply(c, index, material, state)` biến box đang mở bất kỳ thành tấm kính. `liquid.State` chứa những gì thay đổi theo từng frame:
 
@@ -61,6 +62,8 @@ Các trường, tính bằng điểm; `bend` và `band` là tỉ lệ của cạ
 | `press`, `press_at` | 0, (0, 0) | chớp sáng khi bấm, và vị trí trong box |
 | `swell` | 1 | vành bẻ cong xa gấp bấy nhiêu lần |
 | `light` | null | hướng ánh sáng, khi không lấy của chất liệu |
+| `lean` | 0 | với `studio`, viền ngả về phía `light` đến đâu |
+| `drop` | null | bóng của chính tấm kính, không hiện qua kính (`apply` đặt khi có `studio`) |
 
 <a id="widgets"></a>
 
@@ -97,13 +100,22 @@ _ = liquid.slider(c, &s.brightness, .{ .label = "Brightness", .start_icon = "moo
 _ = liquid.checkbox(c, &s.remember, "Remember this device", .{});
 ```
 
-Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô được vẽ phẳng; bên trên là một viên thuốc trắng hóa thành kính trong khi được giữ (`liquid.knob(press, height)`).
+Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô được vẽ phẳng; bên trên là một viên thuốc trắng hóa thành kính trong khi được giữ.
+
+Kính đó là kính riêng của các control trong kit (`liquid.lens(press, height, unit, rest_bend, bend, frost)`):
+
+- đường viền sáng từ bên phải, với ánh xanh dội lại ở bên trái;
+- khi con trỏ ở trên cửa sổ, ánh sáng ngả 0.4 về phía nó (`liquid.pointerLight`);
+- phía trên tối đi một chút, và chỉ phần vát ngoài bẻ cong;
+- bóng của chính nó không hiện qua kính.
+
+`liquid.knob(press, height)` là viên thuốc đơn giản hơn của plugin, sáng từ góc trên bên trái như các tấm kính.
 
 | hàm | | kích thước, theo bộ kit |
 |---|---|---|
 | `switchControl(c, *bool, opts)` | núm trượt qua, phồng ×1.55 thành thấu kính khi đang đi | rãnh cao 28 |
 | `slider(c, *f32, opts)` | giá trị từ 0 đến 1; núm mở thành thấu kính rộng khi giữ | rãnh 12, núm 50×26, thấu kính 92×45 |
-| `checkbox(c, *bool, label, opts)` | ô đầy màu khi dấu check hiện vào, dưới một nắp kính ×1.2 | ô 20 |
+| `checkbox(c, *bool, label, opts)` | ô đầy màu khi dấu check vẽ vào, dưới một nắp kính trong ×1.2 | ô 22 |
 
 - `liquid.Tokens` chứa màu của bộ kit: `.light` và `.dark`, màu nhấn `#3291FF`.
 - Bấm thì lò xo ω 16, ζ 0.6; núm thì ω 15, ζ 0.7.
@@ -140,10 +152,12 @@ Mỗi hàm trả về true khi người dùng đổi giá trị. Rãnh hoặc ô
 
 ```zig
 s.speed = liquid.select(c, &s.select, &.{ "Standard", "Express" }, s.speed, "Choose a speed", .{});
-if (liquid.menu(c, &s.menu, .{ .label = "Options", .chevron = true }, &.{
-    .{ .label = "Edit", .icon = ui.lucide.svg("pencil") },
-    .{ .label = "Share", .icon = ui.lucide.svg("share") },
-}, .{})) |picked| s.run(picked);
+if (liquid.menu(c, &s.menu, .{ .icon = ui.lucide.svg("ellipsis"), .round = true, .height = 48 }, &.{
+    .{ .label = "Share", .icon = ui.lucide.svg("share-2") },
+    .{ .label = "Move to", .items = &.{ .{ .label = "Archive" }, .{ .label = "New folder…" } } },
+    .{ .separator = true },
+    .{ .label = "Delete", .icon = ui.lucide.svg("trash-2"), .destructive = true },
+}, .{ .center = true })) |pick| s.run(pick.item, pick.sub);
 ```
 
 Kính của nút mở lớn ra thành panel, như một khối, và co lại vào nút khi đóng.
@@ -152,13 +166,32 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
 | hàm | |
 |---|---|
 | `popup(c, *PopupState, trigger, opts)` | một panel để điền: trả về `?Panel`, đóng bằng `Panel.end()` |
-| `menu(c, *PopupState, trigger, items, opts)` | mục được chọn, nếu có |
+| `menu(c, *PopupState, trigger, items, opts)` | `MenuPick` được chọn, nếu có: `item`, và `sub` trong menu con |
 | `select(c, *SelectState, options, chosen, placeholder, opts)` | lựa chọn |
 | `menuItem(c, item, tokens, dark)` | một dòng của panel; true khi được bấm |
+| `menuSeparator(c, tokens)` | một đường kẻ giữa các dòng |
+| `quietButton(c, item, tokens)` | nút của popover: một viên thuốc mờ; true khi được bấm |
 
-- Một `Trigger` có `label`, `icon`, `chevron`, `round`, `width`, `height` và `weight`.
+- Một `Trigger` có `label`, `icon`, `chevron`, `round`, `width`, `height`,
+  `weight`, `size` và `padding`.
 - `PopupOptions` đặt vị trí panel: `width`, `above`, `center`, `gap`.
-- Bấm ra ngoài panel, hoặc nhấn Escape, thì nó đóng.
+  `padding` và `spacing` là khoảng trống bên trong.
+- Một `MenuItem` có `label`, `icon`, `checked`, `destructive` (màu đỏ),
+  `separator` và `items`, một menu con.
+- Menu con mở bên cạnh dòng của nó khi con trỏ dừng trên dòng, hoặc khi bấm.
+  Đường kẻ không chiếm chỉ số.
+- Bấm ra ngoài panel và menu con thì nó đóng.
+- Mở hay đóng bằng phím, kể cả Escape, panel hiện ra hay biến mất ngay.
+  Bấm chuột thì giữ chuyển động.
+- Cú bấm lên nút làm nút sáng lên ở chỗ bấm (GLOW của kit). Một lần chọn
+  làm panel sáng quanh lựa chọn.
+- Không có `over`, kính lớn ra như Menu của kit (MENU, `grow_tune`):
+  - Cạnh đi đầu và kích thước chạy trên lò xo riêng, trên mỗi trục. Kính
+    vượt quá panel rồi ổn định.
+  - Nó mở với chu kỳ 0.94 giây và đóng với 0.56 giây, như một khối.
+  - Trên đường đi nó là viên thuốc, và lấy góc bo gần cuối.
+  - Label biến mất ngay. Nội dung rõ dần từ độ nhòe 8 điểm, lớn hơn 22%,
+    từ cạnh gần nút.
 - `PopupOptions.over` mở panel đè lên nút, căn giữa trên nút, như dropdown menu
   với `over="center"` và popover của kit (MORPH):
   - Cú bấm ném nút xuống. Label của nó biến mất ngay.
@@ -166,9 +199,11 @@ Danh sách của select phồng ra khỏi nút trên một cái cổ kéo dài r
     ω 30, ζ 1; cạnh kia trên ω 16, ζ 0.58.
   - Nó được nhấc cao hơn chỗ của nó 60 điểm, rồi hạ xuống trên ω 9.
   - Trên đường đi nó là viên thuốc, và lấy góc bo của mình khi ổn định (ω 12).
-    Nội dung hiện ra cùng nó, lớn theo mức kính đã mở.
+    Nội dung rõ dần cùng nó, từ độ nhòe 5.5 điểm.
+  - Ánh sáng của cú bấm phủ cả card cho tới khi nó mở được một phần mười,
+    rồi tắt dần.
   - Khi đóng, nội dung biến mất trong 0.12 giây và card trượt về nút trên ω 14, ζ 1.
-- Nó mở trên lò xo ω 15, ζ 0.72, và đóng trên ω 20, ζ 1.
+    Label hiện lại từng chữ một, cách nhau 0.01 giây.
 - Select mở trên ω 11, ζ 1. Cổ của nó đứt khi đi được một phần mười đường,
   kèm một cú giật lại.
 - Các lựa chọn của nó hiện lên lần lượt, cách nhau 0.06 giây.

@@ -94,7 +94,7 @@ pub fn popup(c: *Context, l: *ListState, anchor: types.Rect, labels: []const []c
     }, base.seedOf(l) +% 2);
     const pid = c.node(index).id;
     l.popup_id = pid;
-    c.node(index).style.opacity = base.fadeIn(c, pid, l.state.justOpened(c));
+    base.fadeInTrack(c, index, l.state.justOpened(c));
     _ = c.interact(index, .{});
     c.describe(pid, .{ .role = .list });
     l.highlight_id = 0;

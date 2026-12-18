@@ -118,6 +118,7 @@ pub const Surface = struct {
 
     /// A frame soon, for changes from outside the view.
     pub fn requestFrame(self: *Surface) void {
+        self.ctx.wantView();
         self.wanted = true;
         self.ask();
     }

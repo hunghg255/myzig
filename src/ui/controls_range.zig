@@ -271,7 +271,9 @@ pub fn spinnerStep(time: f64) u8 {
 
 /// An indicator of work of unknown length, as AppKit's spinning one: dots
 /// round a circle, fading behind the one leading, a step every twelfth of
-/// 0.9 s on the context's clock. It asks for a frame only at each step.
+/// 0.9 s on the context's clock. Its dots are clock tracks
+/// (`motion.clockWith`): a frame is asked for only at each step, and it
+/// does not run the view.
 pub fn spinner(c: *Context, opts: SpinnerOptions) void {
     const color = opts.color orelse c.theme.muted;
     const s = opts.size;
@@ -279,21 +281,28 @@ pub fn spinner(c: *Context, opts: SpinnerOptions) void {
     defer c.end();
     // Progress of unknown length: no range.
     c.describeOpen(.{ .role = .progress, .label = "Loading" });
-    const lead = spinnerStep(c.time);
-    const next_at = (@floor(c.time / (turn / spokes)) + 1) * (turn / spokes);
-    c.frameIn(@floatCast(@max(0.001, next_at - c.time)));
     const dot = s * 0.16;
     const radius = s / 2 - dot / 2;
     for (0..spokes) |k| {
         const a = @as(f32, @floatFromInt(k)) * 2 * std.math.pi / spokes - std.math.pi / 2.0;
-        const age: f32 = @floatFromInt((lead + spokes - k) % spokes);
-        _ = c.leaf(.{
+        const i = c.leaf(.{
             .absolute = true,
             .width = .{ .px = dot },
             .height = .{ .px = dot },
             .radius = dot / 2,
-            .background = color.alpha(1 - age / spokes * 0.85),
+            .background = color,
             .offset = .{ .x = s / 2 - dot / 2 + radius * @cos(a), .y = s / 2 - dot / 2 + radius * @sin(a) },
         }, .none, null);
+        @import("motion_track.zig").clockWith(c, i, turn, spokes, Dot{ .color = color, .k = @intCast(k) }, Dot.apply);
     }
 }
+
+/// A spinner's dot, fading behind the one leading.
+const Dot = struct {
+    color: types.Color,
+    k: u32,
+    fn apply(d: Dot, lead: f32, n: *@import("node.zig").Node) void {
+        const age: f32 = @floatFromInt((@as(u32, @intFromFloat(lead)) + spokes - d.k) % spokes);
+        n.style.background = d.color.alpha(1 - age / spokes * 0.85);
+    }
+};

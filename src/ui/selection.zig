@@ -166,7 +166,7 @@ pub fn afterPaint(c: anytype) void {
         if (s.hit orelse s.below) |p| if (s.focus == null or !std.meta.eql(p, s.focus.?)) {
             s.focus = p;
             if (s.anchor != null and !std.meta.eql(p, s.anchor.?)) s.moved = true;
-            c.animating = true;
+            c.animationFrame();
         };
     }
     if (!c.input.down) s.dragging = false;

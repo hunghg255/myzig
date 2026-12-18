@@ -36,6 +36,15 @@ pub const Transition = @import("motion_transition.zig").Transition;
 pub const Motion = @import("motion_transition.zig").Motion;
 pub const transition = @import("motion_transition.zig").apply;
 pub const transitioning = @import("motion_transition.zig").transitioning;
+const tracks = @import("motion_track.zig");
+/// Tracks: properties animated below the view (`motion_track.zig`).
+pub const Prop = tracks.Prop;
+pub const track = tracks.track;
+pub const trackColor = tracks.trackColor;
+pub const trackWith = tracks.trackWith;
+pub const setTrack = tracks.setTrack;
+pub const spin = tracks.spin;
+pub const clockWith = tracks.clockWith;
 
 /// Whether values should go to their targets at once: the app's say
 /// (`setReducedMotion`), else the desktop's (asked once; never in tests).
@@ -79,6 +88,15 @@ pub fn animateTo(c: *Context, id: u64, key: []const u8, target: f32, a: Animatio
     return move(c, id, key, target, a, reduced(c));
 }
 
+/// A fade from `from` toward `target`, as a hover track fades
+/// (`Animation.approach`, moved even while the desktop asks for less
+/// motion): a retained widget's hover, frame for frame as the immediate
+/// one's.
+pub fn fade(c: *Context, id: u64, key: []const u8, from: f32, target: f32, speed: f32) f32 {
+    _ = channel(c, id, key, from) orelse return target;
+    return move(c, id, key, target, .approach(speed), false);
+}
+
 fn move(c: *Context, id: u64, key: []const u8, target: f32, a: Animation, at_once: bool) f32 {
     if (!std.math.isFinite(target)) return target;
     const got = channel(c, id, key, target) orelse return target;
@@ -105,7 +123,7 @@ fn move(c: *Context, id: u64, key: []const u8, target: f32, a: Animation, at_onc
     } else if (goal != ch.goal()) {
         ch.pending = false;
         ch.retarget(goal, a);
-    } else if (ch.moving and !ch.curve and a.duration == 0 and !ch.pending) {
+    } else if (ch.moving and !ch.curve and ch.rate == 0 and a.duration == 0 and a.rate == 0 and !ch.pending) {
         // The spring's options may change on the way.
         const p = a.spring.physics();
         ch.m = p[0];
@@ -288,4 +306,5 @@ pub fn pose(c: *Context, index: u32, p: Pose, a: Animation) void {
 
 test {
     _ = curve;
+    _ = @import("motion_track_test.zig");
 }

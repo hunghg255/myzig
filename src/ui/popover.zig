@@ -78,7 +78,7 @@ pub fn popover(c: *Context, state: *OverlayState, anchor: Interaction, opts: Pop
     const index = base.overlay(c, .{ .absolute = true }, anchor.id);
     const n = c.node(index);
     const opened = state.justOpened(c);
-    n.style.opacity = base.fadeIn(c, n.id, opened);
+    base.fadeInTrack(c, index, opened);
     if (!opts.bare) {
         n.style.width = opts.width;
         n.style.max_width = opts.max_width;

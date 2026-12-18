@@ -505,7 +505,7 @@ fn scrollOffset(c: *Context, id: u64, st: types.Style, content_h: f32, view_h: f
                 const want = if (c.scroll_cap.get(id)) |cap| @min(max_scroll, cap) else max_scroll;
                 // Moved by following: what reads the last layout (a
                 // pinned header, a pill) needs one more frame.
-                if (g.value_ptr.* != want) c.animating = true;
+                if (g.value_ptr.* != want) c.animationFrame();
                 g.value_ptr.* = want;
             }
             c.scroll_follow.put(c.gpa, id, follow) catch {};

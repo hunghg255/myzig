@@ -31,6 +31,7 @@ const types = @import("types.zig");
 const Context = @import("context.zig").Context;
 const retained = @import("retained.zig");
 const Island = retained.Island;
+const track = @import("motion_track.zig");
 
 /// Memos by their boxes' ids, which are hashes already.
 pub const Map = std.HashMapUnmanaged(u64, *Entry, struct {
@@ -68,9 +69,12 @@ pub const Entry = struct {
     /// It opened an overlay: it is never kept.
     plain: bool = false,
     wants: Wants = .{},
+    /// The tracks its boxes use, from its first box (`motion_track.zig`).
+    tracks: std.ArrayList(track.Use) = .empty,
 
     fn deinit(e: *Entry, gpa: std.mem.Allocator) void {
         e.isl.deinit();
+        e.tracks.deinit(gpa);
         e.ids.deinit(gpa);
         e.focus.deinit(gpa);
     }
@@ -115,7 +119,9 @@ pub fn memo(c: *Context, style: types.Style, deps: anytype, ctx: anytype, compti
         if (e.wants.moves) c.wants_moves = true;
         if (e.wants.wheel) c.wants_wheel = true;
         if (e.wants.keys) c.wants_keys = true;
-        return retained.retained(c, &e.isl, style, &e.isl, keep);
+        retained.retained(c, &e.isl, style, &e.isl, keep);
+        if (e.tracks.items.len > 0) track.replay(c, e.tracks.items, e.isl.base);
+        return;
     }
     // Built and let go before it was ever kept: it waits a frame longer
     // before it is built again.
@@ -133,6 +139,7 @@ pub fn memo(c: *Context, style: types.Style, deps: anytype, ctx: anytype, compti
     c.wants_wheel = false;
     c.wants_keys = false;
     var first: u32 = undefined;
+    const uses = track.mark(c);
     if (build) {
         e.trial = true;
         const Run = struct {
@@ -144,6 +151,7 @@ pub fn memo(c: *Context, style: types.Style, deps: anytype, ctx: anytype, compti
         const run: Run = .{ .ctx = ctx };
         retained.retained(c, &e.isl, style, &run, Run.island);
         first = e.isl.base;
+        track.keep(c, &e.tracks, uses, first);
     } else {
         first = c.open(style, null);
         view(ctx, c);

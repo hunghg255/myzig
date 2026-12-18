@@ -13,6 +13,8 @@ const Context = @import("context.zig").Context;
 const none = @import("node.zig").none;
 const View = @import("ui.zig").View;
 const now = @import("clock.zig").now;
+const cause_mod = @import("frame_cause.zig");
+const Cause = @import("frame_stats.zig").Cause;
 
 pub const Result = struct {
     /// The box under a still pointer changed: another frame should follow.
@@ -20,6 +22,21 @@ pub const Result = struct {
 };
 
 pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayList(gpu.Instance), size: types.Size, scale: f32, theme: Theme, dt: f32, time: f64) Result {
+    const cause = cause_mod.of(c, size, scale, &theme, time);
+    if (c.tracks) |t| {
+        // The tree as built, tracks' last values taken out.
+        t.fns.restore(c);
+        const args: @import("frame_motion.zig").Args = .{ .c = c, .view = view, .ts = ts, .instances = instances, .size = size, .scale = scale, .theme = theme, .dt = dt, .time = time, .cause = cause };
+        if (t.fns.motion(&args)) |hot| return .{ .hot_changed = hot };
+    }
+    return full(c, view, ts, instances, size, scale, theme, dt, time, cause);
+}
+
+/// A frame that runs the view: build, layout, tracks, paint.
+pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayList(gpu.Instance), size: types.Size, scale: f32, theme: Theme, dt: f32, time: f64, cause: Cause) Result {
+    cause_mod.sawHot(c);
+    if (c.tracks) |t| t.kept = false;
+    c.view_animating = false;
     c.dt = dt;
     c.time = time;
     c.size = size;
@@ -48,6 +65,7 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     c.shortcut_taken = false;
     var passes: u32 = 0;
     while (true) : (passes += 1) {
+        if (c.tracks) |t| t.uses.clearRetainingCapacity();
         view.build(view.ptr, c);
         if (passes == 0) if (tab) |back| if (!c.shortcut_taken) {
             if (c.moveFocus(back)) c.shortcut_taken = true;
@@ -63,6 +81,34 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     if (c.copy_requested and !c.copy_done and c.selection.text.items.len > 0) c.clipboard.write(c.clipboard.ctx, c.selection.text.items);
 
     const t1 = now();
+    // Tracks of sizes are laid out (`motion_track.zig`).
+    if (c.tracks) |t| _ = t.fns.layout(c);
+    layoutTree(c, size);
+
+    const t2 = now();
+    // What the view asked for in a while, before tracks ask for theirs.
+    const view_in = c.frame_in;
+    if (c.tracks) |t| t.fns.apply(c);
+    paintTree(c, ts, instances);
+    const t3 = now();
+    c.stats = .{
+        .build_ms = (t1 - t0) * 1000,
+        .layout_ms = (t2 - t1) * 1000,
+        .paint_ms = (t3 - t2) * 1000,
+        .passes = passes + 1,
+        .nodes = c.nodes.items.len,
+        .instances = instances.items.len,
+    };
+    const hot_before = c.hot;
+    commit(c, instances);
+    c.finish();
+    cause_mod.end(c, cause, false, view_in);
+    if (c.tracks) |t| t.kept = true;
+    return .{ .hot_changed = c.hot != hot_before };
+}
+
+/// Lays the tree out in the window, and records where its boxes are.
+pub fn layoutTree(c: *Context, size: types.Size) void {
     c.scroll_moved.clearRetainingCapacity();
     c.scroll_limit.clearRetainingCapacity();
     c.layout_seq +%= 1;
@@ -74,8 +120,10 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     c.layout_pass = 0;
     // Boxes inside one out of view have no place (`layout_cull.zig`).
     if (c.island.fns) |f| f.rects(c) else rects(c);
+}
 
-    const t2 = now();
+/// Paints the tree into `instances`, and notes where text can be selected.
+pub fn paintTree(c: *Context, ts: *text.TextSystem, instances: *std.ArrayList(gpu.Instance)) void {
     ts.images.reset_during_frame = false;
     selection.beginPaint(c);
     paint.paint(c, instances);
@@ -86,22 +134,14 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
         paint.paint(c, instances);
     }
     selection.afterPaint(c);
-    const t3 = now();
-    c.stats = .{
-        .build_ms = (t1 - t0) * 1000,
-        .layout_ms = (t2 - t1) * 1000,
-        .paint_ms = (t3 - t2) * 1000,
-        .passes = passes + 1,
-        .nodes = c.nodes.items.len,
-        .instances = instances.items.len,
-    };
-    const hot_before = c.hot;
+}
+
+/// What the frame painted takes the pointer, and places web views.
+pub fn commit(c: *Context, instances: *std.ArrayList(gpu.Instance)) void {
     c.commitHits();
     if (c.snap_update) |update| update(c);
     // Web views go where the frame shows them (`webview.zig`).
     if (c.web) |l| l.place(c, instances.items);
-    c.finish();
-    return .{ .hot_changed = c.hot != hot_before };
 }
 
 /// Each laid out box's place in `Context.rects`, in a tree with no

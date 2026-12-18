@@ -52,16 +52,7 @@ const scroll_check = @import("scroll_check.zig");
 
 pub const Cursor = enum { arrow, hand, text, resize_left_right, resize_up_down };
 
-/// What the last frame cost, for profiling and the hill-climb benchmarks.
-pub const FrameStats = struct {
-    build_ms: f64 = 0,
-    layout_ms: f64 = 0,
-    paint_ms: f64 = 0,
-    /// Builds of the view: more than one when interactions changed state.
-    passes: u32 = 0,
-    nodes: usize = 0,
-    instances: usize = 0,
-};
+pub const FrameStats = @import("frame_stats.zig").FrameStats;
 const Anim = struct { value: f32, frame: u64 };
 
 pub const Context = struct {
@@ -194,6 +185,13 @@ pub const Context = struct {
     changed: bool = false,
     /// Set while an animated value has not reached its target.
     animating: bool = false,
+    /// Set when what asked for the next frame is read by the view, not
+    /// only by tracks (`motion_track.zig`): the next frame runs the view.
+    view_animating: bool = false,
+    /// What the last frame left, to tell why the next one runs.
+    seen: @import("frame_cause.zig").Seen = .{},
+    /// Box properties animated below the view, made by the first track.
+    tracks: ?*@import("motion_track.zig").Table = null,
     stats: FrameStats = .{},
     /// Set when the pointer is over something clickable.
     cursor_hand: bool = false,
@@ -216,6 +214,7 @@ pub const Context = struct {
 
     pub fn deinit(c: *Context) void {
         if (c.island.fns) |f| f.deinit(c);
+        if (c.tracks) |t| t.fns.deinit(c);
         c.arena.deinit();
         c.nodes.deinit(c.gpa);
         c.stack.deinit(c.gpa);
@@ -520,6 +519,12 @@ pub const Context = struct {
     /// views that animate from `time` every frame.
     pub fn animationFrame(c: *Context) void {
         c.animating = true;
+        c.view_animating = true;
+    }
+
+    /// The next frame runs the view: state it reads changed outside it.
+    pub fn wantView(c: *Context) void {
+        c.seen.wanted = true;
     }
 
     /// Whether the pointer is over text that selects (as last painted):
@@ -563,7 +568,7 @@ pub const Context = struct {
         a.frame = c.frame;
         const k = 1 - @exp(-speed * @min(c.dt, 0.1));
         a.value += (target - a.value) * k;
-        if (@abs(target - a.value) < 0.002) a.value = target else c.animating = true;
+        if (@abs(target - a.value) < 0.002) a.value = target else c.animationFrame();
         return a.value;
     }
 

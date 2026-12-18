@@ -158,6 +158,7 @@ pub const Surface = struct {
     }
 
     pub fn requestFrame(self: *Surface) void {
+        self.ctx.wantView();
         if (self.frame_posted) return;
         const h = self.hwnd() orelse return;
         self.frame_posted = true;

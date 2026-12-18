@@ -301,6 +301,13 @@ pub fn fadeIn(c: *Context, id: u64, opened: bool) f32 {
     return c.animate(id, salt, 1, 30);
 }
 
+/// Fades box `index` in from its first frame (`opened`), below the view:
+/// an opacity track (`motion_track.zig`).
+pub fn fadeInTrack(c: *Context, index: u32, opened: bool) void {
+    const tr = @import("motion_track.zig");
+    if (opened) tr.trackFrom(c, index, .opacity, 0, 1, .approach(30)) else tr.track(c, index, .opacity, 1, .approach(30));
+}
+
 /// Starts `id`'s animated value (`Context.animate`) anew from `from`,
 /// whatever it was the last time the box showed.
 pub fn restart(c: *Context, id: u64, salt: u32, from: f32) void {

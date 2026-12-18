@@ -16,6 +16,8 @@ const WM_MOVE = 0x0003;
 pub const Pace = struct {
     driver: pacing.Driver = .{},
     clock: vblank.Clock,
+    /// The refresh the next frame is for, taken by it.
+    refresh: ?f64 = null,
 
     pub fn init(gpa: std.mem.Allocator) Pace {
         return .{ .clock = .{ .gpa = gpa } };
@@ -49,11 +51,12 @@ pub const Pace = struct {
         p.apply(h, p.driver.stop());
     }
 
-    /// The time a frame is built at: the last refresh while refreshes
-    /// drive frames (for input's frames too, so steps stay whole
-    /// periods), else null (now).
-    pub fn time(p: *const Pace) ?f64 {
-        return if (p.driver.source == .vblank) p.clock.latest() else null;
+    /// The time a frame is built at: the refresh it is for, so steps are
+    /// whole periods; null (now) for others, input's included, so a drag
+    /// keeps its speed.
+    pub fn time(p: *Pace) ?f64 {
+        defer p.refresh = null;
+        return p.refresh;
     }
 
     /// A `WM_VBLANK`: whether it asks for a frame. A failed clock hands
@@ -64,7 +67,9 @@ pub const Pace = struct {
             return false;
         }
         p.clock.taken();
-        return p.driver.source == .vblank;
+        if (p.driver.source != .vblank) return false;
+        p.refresh = p.clock.latest();
+        return true;
     }
 
     /// Messages saying the window's monitor or the display changed.

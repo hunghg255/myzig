@@ -49,7 +49,7 @@ Cả hai được tìm bằng `GetProcAddress` lần đầu có thứ animate. A
 - Compositor clock có thể tick nhanh hơn màn hình của cửa sổ. Chỉ tick gần nhịp refresh của chính màn hình đó mới thành frame.
 - Trên Windows 11, compositor clock được tăng tốc khi có thứ animate (`DCompositionBoostCompositorClock`), cho màn hình có tần số refresh thay đổi.
 - Thời điểm của frame là thời điểm refresh, không phải lúc main thread xử lý đến. Các refresh cách nhau đúng số chu kỳ nguyên, nên bước animation đều.
-- Frame do input trong lúc animation đọc cùng thời điểm đó. Chúng không đẩy animation đi giữa hai lần refresh.
+- Frame do input vẫn đọc đồng hồ như trước, nên thao tác kéo giữ được tốc độ.
 
 **Quay về timer**
 

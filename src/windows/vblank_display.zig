@@ -111,7 +111,7 @@ pub const Display = struct {
         if (d.wait_clock != null) {
             // A display whose refresh rate varies runs at its highest
             // while something animates.
-            if (d.boost_clock) |b| d.boosted = b(1) >= 0;
+            d.unpark();
             return true;
         }
         d.output = outputOf(monitor);
@@ -137,12 +137,23 @@ pub const Display = struct {
         return d.wait_clock != null or d.output != null;
     }
 
-    /// Lets go of the output and the clock's boost (parked, or rebinding).
-    pub fn release(d: *Display) void {
+    /// Nothing animates: the clock's boost goes.
+    pub fn park(d: *Display) void {
         if (d.boosted) if (d.boost_clock) |b| {
             _ = b(0);
         };
         d.boosted = false;
+    }
+
+    /// Animating again, on the monitor bound.
+    pub fn unpark(d: *Display) void {
+        if (d.wait_clock == null or d.boosted) return;
+        if (d.boost_clock) |b| d.boosted = b(1) >= 0;
+    }
+
+    /// Lets go of the output and the clock's boost (rebinding, or going).
+    pub fn release(d: *Display) void {
+        d.park();
         api.release(d.output);
         d.output = null;
     }

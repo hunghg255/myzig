@@ -57,8 +57,8 @@ An app that never animates loads neither.
   refresh rate varies.
 - A frame's time is the refresh's time, not when the main thread got to
   it. Refreshes are whole periods apart, so animation steps are even.
-- Frames for input during an animation read the same time. They do not
-  move the animation between refreshes.
+- Frames for input read the clock, as before, so a drag keeps its
+  speed.
 
 **Falling back to the timer**
 

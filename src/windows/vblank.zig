@@ -4,7 +4,8 @@
 //! main thread builds a frame on it, never waiting itself.
 //!
 //! - The thread is made on the first animation and parks when it ends:
-//!   blocked on an event, holding no output, no wakes while idle.
+//!   blocked on an event, no wakes while idle. It keeps its monitor's
+//!   output, so a hover's one frame after another binds nothing.
 //! - One message at a time: a refresh while the last one's message waits
 //!   posts none, only moves the time the frame reads (`latest`).
 //! - It follows the window's monitor (`follow`) and display changes
@@ -81,9 +82,10 @@ const Shared = struct {
         var epoch: u32 = 0;
         while (true) {
             if (WaitForSingleObject(s.go, 0) != 0) {
-                d.release();
-                monitor = 0;
+                d.park();
+                ticks.reset();
                 _ = WaitForSingleObject(s.go, infinite);
+                d.unpark();
             }
             if (s.quit.load(.acquire)) return;
             const m = s.monitor.load(.acquire);

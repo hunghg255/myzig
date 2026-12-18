@@ -129,7 +129,7 @@ On every platform, the text being composed shows in the field, underlined.
 - The candidate window sits under the caret.
 - The result replaces the composed text; it is not typed twice.
 - While composing, Backspace, Enter and the arrows go to the input method.
-- On Linux, a composition is dropped when its field loses the focus.
+- On Linux and Windows, a composition is cancelled when its field loses the focus.
 
 ## Search fields
 

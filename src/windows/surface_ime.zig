@@ -6,7 +6,9 @@
 //! `WM_IME_COMPOSITION` here, not passing it to `DefWindowProc`, keeps the
 //! result from also arriving as `WM_CHAR`. imm32.dll is loaded when a
 //! composition first starts. Without a focused field, messages go to the
-//! default (the system's own composition window).
+//! default (the system's own composition window). A composition whose
+//! field loses the focus (a click elsewhere) is cancelled in the IME, so
+//! that it does not go on in the next field.
 const std = @import("std");
 const w = @import("win32.zig");
 const ctx_mod = @import("../ui/context.zig");
@@ -22,6 +24,8 @@ const GCS_RESULTSTR = 0x0800;
 const ISC_SHOWUICOMPOSITIONWINDOW: usize = 0x80000000;
 const CFS_POINT = 0x0002;
 const CFS_EXCLUDE = 0x0080;
+const NI_COMPOSITIONSTR = 0x0015;
+const CPS_CANCEL = 0x0004;
 
 const COMPOSITIONFORM = extern struct { style: u32, pos: w.POINT, area: w.RECT };
 const CANDIDATEFORM = extern struct { index: u32, style: u32, pos: w.POINT, area: w.RECT };
@@ -32,7 +36,12 @@ const Imm = struct {
     ImmGetCompositionStringW: *const fn (imc: *anyopaque, index: u32, buf: ?*anyopaque, len: u32) callconv(.winapi) i32,
     ImmSetCompositionWindow: *const fn (imc: *anyopaque, form: *const COMPOSITIONFORM) callconv(.winapi) w.BOOL,
     ImmSetCandidateWindow: *const fn (imc: *anyopaque, form: *const CANDIDATEFORM) callconv(.winapi) w.BOOL,
+    ImmNotifyIME: *const fn (imc: *anyopaque, action: u32, index: u32, value: u32) callconv(.winapi) w.BOOL,
 };
+
+/// The field being composed in, and its surface: one at a time, as the
+/// keyboard's focus is.
+var composing: ?struct { s: *Surface, field: u64 } = null;
 
 extern "kernel32" fn LoadLibraryW(name: [*:0]const u16) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
@@ -46,7 +55,7 @@ fn load() ?*const Imm {
     const lib = LoadLibraryW(std.unicode.utf8ToUtf16LeStringLiteral("imm32.dll")) orelse return null;
     var out: Imm = undefined;
     inline for (@typeInfo(Imm).@"struct".field_names) |name| {
-        @field(out, name) = @ptrCast(GetProcAddress(lib, name) orelse return null);
+        @field(out, name) = @ptrCast(@alignCast(GetProcAddress(lib, name) orelse return null));
     }
     imm = out;
     return &imm.?;
@@ -77,17 +86,35 @@ pub fn handle(s: *Surface, h: w.HWND, msg: u32, wp: w.WPARAM, lp: w.LPARAM) ?w.L
                 defer s.gpa.free(t);
                 const cursor = i.ImmGetCompositionStringW(imc, GCS_CURSORPOS, null, 0);
                 run(s, .{ .set_marked = .{ .text = t, .sel_start = byteOf(t, cursor), .sel_len = 0 } });
-            } else if (flags & GCS_RESULTSTR == 0) cancel(s);
+                composing = if (t.len > 0) if (s.ctx.focused_text) |f| .{ .s = s, .field = f.id } else null else null;
+            } else {
+                composing = null;
+                if (flags & GCS_RESULTSTR == 0) cancel(s);
+            }
             place(s, h);
             return 0;
         },
         WM_IME_ENDCOMPOSITION => {
+            composing = null;
             if (s.ctx.focused_text == null) return null;
             cancel(s);
             return 0;
         },
         else => return null,
     }
+}
+
+/// After a frame: a composition whose field lost the focus is cancelled.
+pub fn afterFrame(s: *Surface) void {
+    const c = composing orelse return;
+    if (c.s != s) return;
+    if (s.ctx.focused_text) |f| if (f.id == c.field) return;
+    composing = null;
+    const h = s.window.hwnd orelse return;
+    const i = load() orelse return;
+    const imc = i.ImmGetContext(h) orelse return;
+    defer _ = i.ImmReleaseContext(h, imc);
+    _ = i.ImmNotifyIME(imc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
 }
 
 /// A composition ended without a result: its text goes.

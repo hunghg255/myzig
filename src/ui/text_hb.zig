@@ -14,6 +14,7 @@ const bidi = @import("bidi.zig");
 const classes = @import("bidi_class.zig");
 const ftr = @import("text_ft.zig");
 const utf8 = @import("utf8.zig");
+const lang = @import("text_lang.zig");
 
 const Piece = engine.Piece;
 
@@ -179,11 +180,12 @@ pub const Engine = struct {
     /// Text in language `tag` (BCP 47 or POSIX; null: fontconfig's own
     /// guess): characters a style's face lacks are looked for again.
     pub fn setLanguage(e: *Engine, tag: ?[]const u8) void {
-        e.lang = @import("text_lang.zig").fcLang(tag, &e.lang_buf);
+        e.lang = lang.fcLang(tag, &e.lang_buf);
         e.fallbacks.clearRetainingCapacity();
     }
 
-    /// A face that has `cp`, for text its style's face lacks.
+    /// A face that has `cp`, for text its style's face lacks: in the
+    /// text's language, or the one its script is written in (kana, hangul).
     fn fallback(e: *Engine, cp: u21, weight: u16, italic: bool, emoji: bool) ?usize {
         const key: FallbackKey = .{ .cp = cp, .weight = weight, .italic = italic, .emoji = emoji };
         if (e.fallbacks.get(key)) |h| return h;
@@ -191,7 +193,7 @@ pub const Engine = struct {
         if (emoji) if (fcm.match(e.gpa, e.config, .{ .family = "emoji", .weight = 400, .italic = false, .char = cp, .color = true })) |m| {
             h = e.open(m, 400, false);
         };
-        if (h == null) if (fcm.match(e.gpa, e.config, .{ .family = "sans-serif", .weight = weight, .italic = italic, .char = cp, .lang = e.lang })) |m| {
+        if (h == null) if (fcm.match(e.gpa, e.config, .{ .family = "sans-serif", .weight = weight, .italic = italic, .char = cp, .lang = lang.fcName(lang.scriptLang(cp)) orelse e.lang })) |m| {
             h = e.open(m, weight, italic);
         };
         if (h) |x| if (!e.faces.items[x].has(cp)) {

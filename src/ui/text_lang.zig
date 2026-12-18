@@ -31,6 +31,29 @@ pub fn cjkOf(tag: []const u8) Cjk {
     return script orelse if (hant) .zh_hant else .zh_hans;
 }
 
+/// The language a character's own script belongs to, whatever the text's:
+/// kana Japanese, hangul Korean, bopomofo Chinese (traditional); none for
+/// Han and the rest.
+pub fn scriptLang(cp: u21) Cjk {
+    return switch (cp) {
+        0x3040...0x30ff, 0x31f0...0x31ff, 0xff66...0xff9f, 0x1b000...0x1b16f => .ja,
+        0x1100...0x11ff, 0x3130...0x318f, 0xa960...0xa97f, 0xac00...0xd7ff, 0xffa0...0xffdc => .ko,
+        0x3100...0x312f, 0x31a0...0x31bf => .zh_hant,
+        else => .none,
+    };
+}
+
+/// fontconfig's name of a CJK language.
+pub fn fcName(c: Cjk) ?[:0]const u8 {
+    return switch (c) {
+        .none => null,
+        .ja => "ja",
+        .ko => "ko",
+        .zh_hans => "zh-cn",
+        .zh_hant => "zh-tw",
+    };
+}
+
 extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
 
 /// The user's locale's language as POSIX names it ("ja_JP.UTF-8"), on
@@ -66,6 +89,13 @@ pub fn fcLang(tag: ?[]const u8, buf: *[16]u8) ?[:0]const u8 {
     for (name, 0..) |ch, i| buf[i] = std.ascii.toLower(ch);
     buf[name.len] = 0;
     return buf[0..name.len :0];
+}
+
+test scriptLang {
+    try std.testing.expectEqual(Cjk.ja, scriptLang(0x3072));
+    try std.testing.expectEqual(Cjk.ko, scriptLang(0xd55c));
+    try std.testing.expectEqual(Cjk.none, scriptLang(0x65e5));
+    try std.testing.expectEqualStrings("zh-tw", fcName(.zh_hant).?);
 }
 
 test cjkOf {

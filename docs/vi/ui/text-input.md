@@ -123,7 +123,7 @@ Trên mọi nền tảng, chữ đang soạn hiện ngay trong field, có gạch
 - Cửa sổ chọn chữ nằm ngay dưới con trỏ soạn thảo.
 - Chữ kết quả thay cho chữ đang soạn, không bị gõ hai lần.
 - Khi đang soạn, Backspace, Enter và các phím mũi tên đi tới bộ gõ.
-- Trên Linux, chữ đang soạn bị bỏ khi field mất focus.
+- Trên Linux và Windows, chữ đang soạn bị hủy khi field mất focus.
 
 <a id="search-fields"></a>
 

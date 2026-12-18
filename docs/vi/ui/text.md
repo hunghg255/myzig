@@ -152,6 +152,7 @@ Tiếng Trung, Nhật và Hàn dùng chung nhiều ký tự nhưng mỗi nơi v�
 
 - Đó là một tag BCP 47: `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`.
 - Mặc định null thì lấy theo locale của người dùng.
+- Kana luôn dùng font tiếng Nhật, hangul luôn dùng font tiếng Hàn, bất kể ngôn ngữ.
 
 | Nền tảng | Cách dùng ngôn ngữ |
 |---|---|

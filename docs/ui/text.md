@@ -166,6 +166,7 @@ for them.
 
 - It is a BCP 47 tag: `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`.
 - Null, the default, takes the user's locale.
+- Kana always take a Japanese font, hangul a Korean one, whatever the language.
 
 | Platform | How the language is used |
 |---|---|

@@ -28,6 +28,8 @@ const fallbacks = [_][]const u8{ "Noto Sans", "DejaVu Sans", "Segoe UI Symbol", 
 /// TrueType outlines are read; CFF ones, such as most of Noto Sans CJK and
 /// Source Han Sans, are skipped where they fail to load). The text's
 /// language's come first (`text_lang.zig`).
+const groups = [_]lang.Cjk{ .ja, .zh_hans, .zh_hant, .ko };
+const CjkFace = struct { face: u32, group: lang.Cjk };
 const cjk_families = [_][]const []const u8{
     &.{ "Noto Sans JP", "Noto Sans CJK JP", "Source Han Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "MS Gothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "IPAexGothic", "IPAGothic", "IPAPGothic", "TakaoGothic", "VL Gothic" },
     &.{ "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", "Microsoft YaHei UI", "PingFang SC", "SimHei", "SimSun", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Droid Sans Fallback" },
@@ -55,7 +57,7 @@ pub const Db = struct {
     /// last CJK character was found in.
     cjk: lang.Cjk = .none,
     /// The installed CJK families' faces, in the order they are tried.
-    cjk_faces: std.ArrayList(u32) = .empty,
+    cjk_faces: std.ArrayList(CjkFace) = .empty,
     cjk_ready: bool = false,
     cjk_weight: u16 = 0,
 
@@ -233,15 +235,25 @@ pub const Db = struct {
     /// cannot be read dropped).
     fn findCjk(db: *Db, cp: u21, weight: u16) ?u32 {
         if (!db.cjk_ready or db.cjk_weight != weight) db.orderCjk(weight);
-        var i: usize = 0;
-        while (i < db.cjk_faces.items.len) {
-            const face = db.cjk_faces.items[i];
-            const f = db.load(face) orelse {
-                _ = db.cjk_faces.orderedRemove(i);
-                continue;
-            };
-            if (f.glyphIndex(cp) != 0) return face;
-            i += 1;
+        // Kana are Japanese, hangul Korean, bopomofo Chinese (traditional),
+        // whatever the language: their fonts first.
+        const own = lang.scriptLang(cp);
+        for (0..2) |pass| {
+            if (pass == 0 and own == .none) continue;
+            var i: usize = 0;
+            while (i < db.cjk_faces.items.len) {
+                const e = db.cjk_faces.items[i];
+                if (pass == 0 and e.group != own) {
+                    i += 1;
+                    continue;
+                }
+                const f = db.load(e.face) orelse {
+                    _ = db.cjk_faces.orderedRemove(i);
+                    continue;
+                };
+                if (f.glyphIndex(cp) != 0) return e.face;
+                i += 1;
+            }
         }
         return null;
     }
@@ -257,9 +269,11 @@ pub const Db = struct {
             .ko => 3,
         };
         for (0..cjk_families.len) |k| {
-            const list = cjk_families[if (k == 0) first else if (k <= first) k - 1 else k];
-            for (list) |n| if (db.family(n, weight, false)) |face| {
-                if (std.mem.indexOfScalar(u32, db.cjk_faces.items, face) == null) db.cjk_faces.append(db.gpa, face) catch return;
+            const g = if (k == 0) first else if (k <= first) k - 1 else k;
+            for (cjk_families[g]) |n| if (db.family(n, weight, false)) |face| {
+                for (db.cjk_faces.items) |e| {
+                    if (e.face == face) break;
+                } else db.cjk_faces.append(db.gpa, .{ .face = face, .group = groups[g] }) catch return;
             };
         }
     }

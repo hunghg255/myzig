@@ -274,11 +274,16 @@ test "an accordion's pill opens into its card and shuts again" {
     try tester(&t, &s);
     defer t.deinit();
     try testing.expect(!t.hasText("Five prayers a day."));
+    const shut = t.findText("Hajj").?.y - t.findText("Salah").?.y;
     const p = try at(&t, "Salah");
     t.click(p[0], p[1]);
     t.settle(2);
     try testing.expectEqual(@as(?usize, 0), s.open);
     try testing.expect(t.hasText("Five prayers a day."));
+    // The card grows by the whole of its text: the next pill makes room.
+    const words = t.findText("Five prayers a day.").?;
+    try testing.expect(words.h > 10);
+    try testing.expect(t.findText("Hajj").?.y - t.findText("Salah").?.y >= shut + words.h);
     const q = try at(&t, "Salah");
     t.click(q[0], q[1]);
     t.settle(2);

@@ -23,18 +23,10 @@ pub inline fn before(s: []const u8, i: usize) bool {
 noinline fn beforeWide(s: []const u8, i: usize) bool {
     var j = i - 1;
     while (j > 0 and (s[j] & 0xc0) == 0x80) j -= 1;
-    return between(decodeAt(s, j), decodeAt(s, i));
-}
-
-/// The character at byte `i`, unchecked: a malformed sequence gives some
-/// code point, which only moves a break.
-fn decodeAt(s: []const u8, i: usize) u21 {
-    const b = s[i];
-    if (b < 0x80) return b;
-    const n: u3 = if (b >= 0xf0) 4 else if (b >= 0xe0) 3 else 2;
-    var cp: u21 = b & (@as(u8, 0x7f) >> n);
-    for (i + 1..@min(i + n, s.len)) |k| cp = cp << 6 | (s[k] & 0x3f);
-    return cp;
+    const prev = utf8.decode(s[j..i]) catch return false;
+    const n = @min(utf8.seqLen(s[i]), s.len - i);
+    const cur = utf8.decode(s[i..][0..n]) catch return false;
+    return between(prev, cur);
 }
 
 /// Whether a line may break between `prev` and `cur` (neither a space).
@@ -215,13 +207,4 @@ test "the sets hold what their range tables list" {
         try std.testing.expectEqual(in_close, closes(@intCast(cp)));
         try std.testing.expectEqual(in_open, opens(@intCast(cp)));
     }
-}
-
-test decodeAt {
-    const s = "aé東𠀋";
-    try std.testing.expectEqual(@as(u21, 'a'), decodeAt(s, 0));
-    try std.testing.expectEqual(@as(u21, 0xe9), decodeAt(s, 1));
-    try std.testing.expectEqual(@as(u21, 0x6771), decodeAt(s, 3));
-    try std.testing.expectEqual(@as(u21, 0x2000b), decodeAt(s, 6));
-    _ = decodeAt(s[0..7], 6); // cut short: some code point, no panic
 }

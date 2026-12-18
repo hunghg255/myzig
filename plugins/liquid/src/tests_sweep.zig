@@ -37,7 +37,7 @@ const Page = struct {
 };
 
 fn opts() liquid.SweepOptions {
-    return .{ .old_bg = .hex(0xfbfbfc), .new_bg = .hex(0x08090a) };
+    return .{ .old_bg = .hex(0xfbfbfc), .new_bg = .hex(0x08090a), .wave = null };
 }
 
 const Image = struct {

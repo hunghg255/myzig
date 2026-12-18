@@ -143,3 +143,16 @@ ported from glimm (glimm.dev, MIT, Copyright Noman Ijaz): its band, its
 page lean and its theme demo's timing. glimm's own license text was not
 reachable when this was written; it is credited here and in the
 files' headers as the kit credits it.
+
+The wave a page turns behind by default (`liquid.wave`: `wave_model.zig`,
+`wave_dots.zig`, `wave_lens.zsl`, `wave_paint.zsl` and their CPU twins
+`wave_cpu.zig`, `wave_cpu_paint.zig`) ports
+[Distortion Waves](https://libraries.dev/waves) 0.1.0 by Jakub Antalik
+(github.com/Jakubantalik/Libraries.dev, `packages/distortion-waves`),
+MIT License, Copyright (c) 2026 Jakub Antalik, as the kit carries it
+(`glass-wave-model.ts`, `glass-wave-renderer.ts`, `turnBehindWave` in
+`glass-sweep.ts`, kit commit `2ac798e`). Its model is ported line for
+line, its renderer's fragment shader in two halves. The license is kept
+verbatim in
+[`third_party/licenses/distortion-waves-MIT.txt`](third_party/licenses/distortion-waves-MIT.txt)
+and in the headers of `wave_model.zig` and `wave_dots.zig`.

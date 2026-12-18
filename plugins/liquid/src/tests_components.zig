@@ -23,6 +23,7 @@ const Demo = struct {
     text: ui.TextBuffer = .{},
     bad: ?f64 = null,
     month: usize = 3,
+    reel: liquid.ReelState = .{},
 
     fn view(s: *Demo, c: *ui.Context) void {
         _ = c.open(.{ .width = .fill, .height = .fill, .background = .hex(0xececee), .padding = .all(20), .gap = 24, .direction = .row }, "page");
@@ -33,7 +34,7 @@ const Demo = struct {
         _ = liquid.checkbox(c, &s.checked, "Remember", .{});
         s.tab = liquid.tabs(c, &.{ "Day", "Week", "Month" }, s.tab, .{});
         _ = liquid.actionButton(c, &s.action, "Deploy", .{});
-        _ = liquid.slideToConfirm(c, &s.slide, "Slide to stop", .{});
+        _ = liquid.slideToConfirm(c, &s.slide, "Slide to stop", .{ .shimmer = false });
         if (liquid.buttonGroup(c, &.{ .{ .label = "Archive", .icon = ui.lucide.svg("archive") }, .{ .label = "Report", .icon = ui.lucide.svg("flag") } }, .{})) |k| s.group_hit = k;
         c.end();
         _ = c.open(.{ .gap = 24, .width = .{ .px = 420 } }, "right");
@@ -44,8 +45,8 @@ const Demo = struct {
         if (liquid.button(c, "Notify", .{}).clicked) s.toast.since = c.time;
         c.end();
         _ = liquid.field(c, &s.text, .{ .placeholder = "Search", .icon = ui.lucide.svg("search"), .invalid_at = s.bad, .message = "Enter a word." });
-        s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{});
-        _ = liquid.reel(c, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{});
+        s.open = liquid.accordion(c, &.{ .{ .title = "Salah", .text = "Five prayers a day." }, .{ .title = "Hajj", .text = "The pilgrimage." } }, s.open, .{ .width = 420 });
+        _ = liquid.reel(c, &s.reel, &.{.{ .values = &.{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul" }, .index = &s.month }}, .{ .intro = false });
         c.end();
         if (liquid.dialog(c, &s.dialog, .{})) |_| {
             ui.text(c, "Rename Board", .{ .size = 18, .weight = .bold });
@@ -201,8 +202,15 @@ test "slide to confirm confirms past nine tenths and springs back short of it" {
     try tester(&t, &s);
     defer t.deinit();
     const w = try at(&t, "Slide to stop");
-    // The track is 288 wide, centred on its words.
-    const x0 = w[0] - 144 + 30;
+    // As the kit's, the words are centred in the track right of the
+    // thumb's place: the track is 288 wide and 64 high, so they stand
+    // 176 from its left.
+    const track = for (t.ctx.nodes.items) |n| {
+        const r = n.rect;
+        if (r.w == 288 and r.h == 64 and w[0] > r.x and w[0] < r.x + r.w and w[1] > r.y and w[1] < r.y + r.h) break r;
+    } else return error.NoTrack;
+    try testing.expectApproxEqAbs(track.x + 176, w[0], 1);
+    const x0 = track.x + 32;
     t.drag(x0, w[1], x0 + 120, w[1]);
     try testing.expect(!s.slide.done);
     t.settle(3);
@@ -273,21 +281,32 @@ test "an accordion's pill opens into its card and shuts again" {
     var t: ui.Tester = undefined;
     try tester(&t, &s);
     defer t.deinit();
-    try testing.expect(!t.hasText("Five prayers a day."));
+    const words = "Salah. Five prayers a day.";
+    try testing.expect(!t.hasText(words));
     const shut = t.findText("Hajj").?.y - t.findText("Salah").?.y;
+    const column = t.findText("Salah").?.x;
     const p = try at(&t, "Salah");
     t.click(p[0], p[1]);
     t.settle(2);
     try testing.expectEqual(@as(?usize, 0), s.open);
-    try testing.expect(t.hasText("Five prayers a day."));
-    // The card grows by the whole of its text: the next pill makes room.
-    const words = t.findText("Five prayers a day.").?;
-    try testing.expect(words.h > 10);
-    try testing.expect(t.findText("Hajj").?.y - t.findText("Salah").?.y >= shut + words.h);
-    const q = try at(&t, "Salah");
-    t.click(q[0], q[1]);
+    // The card says its title in its words, bold, and no longer as a label.
+    try testing.expect(t.hasText(words));
+    try testing.expect(!t.hasText("Salah"));
+    // The card grows by the whole of its text: the next pill makes room,
+    // and the column stays where it was across.
+    const card = t.findText(words).?;
+    try testing.expect(card.h > 10);
+    try testing.expect(t.findText("Hajj").?.y - card.y >= shut);
+    try testing.expectApproxEqAbs(column, t.findText("Hajj").?.x, 0.5);
+    // A press on the card does nothing; Escape hands it back to its pill.
+    t.click(card.x + 10, card.y + 4);
+    t.settle(1);
+    try testing.expectEqual(@as(?usize, 0), s.open);
+    t.key(.escape);
     t.settle(2);
-    try testing.expect(!t.hasText("Five prayers a day."));
+    try testing.expectEqual(@as(?usize, null), s.open);
+    try testing.expect(!t.hasText(words));
+    try testing.expect(t.hasText("Salah"));
 }
 
 test "a toast stands five seconds, then goes" {
@@ -304,19 +323,39 @@ test "a toast stands five seconds, then goes" {
     try testing.expect(s.toast.since == null);
 }
 
-test "a reel turns to a row clicked under the band, and a notch of the wheel" {
+test "a reel turns to a row tapped under the band, a notch of the wheel, a flick, and a value set" {
     var s: Demo = .{};
     var t: ui.Tester = undefined;
     try tester(&t, &s);
     defer t.deinit();
-    const m = try at(&t, "Apr");
-    t.click(m[0], m[1] + 34);
-    try testing.expectEqual(@as(usize, 4), s.month);
+    // A row below the band is one row of the drum's arc down: tapped, it
+    // turns in on the spring, and is chosen once it lands.
+    const m = try at(&t, "May");
+    t.click(m[0], m[1]);
+    try testing.expectEqual(@as(usize, 3), s.month);
     t.settle(2);
+    try testing.expectEqual(@as(usize, 4), s.month);
+    // 60 points of the wheel turn it one entry.
     const n = try at(&t, "May");
     t.moveTo(n[0], n[1]);
-    t.wheel(n[0], n[1], -40);
+    t.wheel(n[0], n[1], -60);
+    t.settle(2);
     try testing.expectEqual(@as(usize, 5), s.month);
+    // A flick up glides on past several entries, and goes round.
+    t.drag(n[0], n[1] + 60, n[0], n[1] - 100);
+    try testing.expect(s.reel.wheels[0].motion == .glide);
+    t.settle(4);
+    try testing.expect(s.reel.wheels[0].motion == .rest);
+    const turned = (s.month + 7 - 5) % 7;
+    try testing.expect(turned >= 3);
+    try testing.expectEqual(@round(s.reel.wheels[0].pos), s.reel.wheels[0].pos);
+    // A value set from outside turns the reel to it.
+    s.month = 1;
+    t.frame();
+    try testing.expect(s.reel.wheels[0].motion == .spring);
+    t.settle(3);
+    try testing.expectEqual(@as(f32, 1), s.reel.wheels[0].pos);
+    try testing.expectEqual(@as(usize, 1), s.month);
 }
 
 test "under reduced motion the switch's knob is where it goes at once" {

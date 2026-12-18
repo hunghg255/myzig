@@ -1,7 +1,8 @@
 // Liquid glass: what is under a rounded box, bent inward near its rim (the
 // edge of a thick lens), split a little into colours there, tinted, and lit:
 // a thin rim line facing `light`, a shade just inside it, a sheen across
-// the top, a warm caustic along the bottom. `glow` lifts the glass (hover);
+// the top, a warm caustic along the bottom. `glow` lifts the glass (hover;
+// studio glass takes it as a sideways shift of what shows through);
 // `press` flashes light where it was pressed (`press_at`); with a `press_reach`,
 // it is the kit's GLOW alone: the lightness lifted, fading as exp(-d²).
 //
@@ -28,14 +29,15 @@ uniform press_at: vec2;
 uniform press_reach: f32;
 // The kit's canvas controls (switch, slider, checkbox) light their glass
 // their own way: with `studio.x`, the kit's design unit in points, the
-// rim is theirs (`studioRim`), the top darkens as their top reflection
-// does instead of the sheen, and the rim bends only near the edge;
-// `studio.y` leans the light toward `light` (the pointer). `drop` is the
-// glass's own black shadow (alpha, Gaussian sigma, offset down): under
-// clear glass it is taken out of what shows through, as an outer CSS
-// shadow never paints inside its box.
+// rim is theirs (`studioRim`, with its faint fresnel), the top darkens as
+// their top reflection does instead of the sheen, the rim bends only near
+// the edge, the frost is white at the middle and `frost_edge` toward the
+// rim, and the shade is their three bands (`studioShade`); `studio.y`
+// leans the light toward `light` (the pointer), and `press` is their
+// LIGHT, white at `press_at` reaching `press_reach`. Their shadow is drawn
+// apart, around the glass (`studio.zsl`).
 uniform studio: vec2;
-uniform drop: vec3;
+uniform frost_edge: vec3;
 
 fn sdbox(p: vec2, b: vec2, r: f32) f32 {
     const q = abs(p) - b + vec2(r);
@@ -69,47 +71,10 @@ fn bump(x: f32) f32 {
     return t * t;
 }
 
-fn erf(x: f32) f32 {
-    const s = side(x);
-    const a = abs(x);
-    var y = 1 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
-    y *= y;
-    return s - s / (y * y);
-}
-
-// The renderer's shadow of a box half `hb`, corners `r`, at `q` from its
-// middle (`raster_shadow.zig`): exact along x, four samples along y.
-fn shadowAt(q: vec2, hb: vec2, r: f32, sigma: f32) f32 {
-    const start = clamp(-3 * sigma, q.y - hb.y, q.y + hb.y);
-    const end = clamp(3 * sigma, q.y - hb.y, q.y + hb.y);
-    const dy = (end - start) / 4;
-    const k = sqrt(0.5) / sigma;
-    var y = start + dy * 0.5;
-    var a = 0.0;
-    for (0..4) |j| {
-        const delta = min(hb.y - r - abs(q.y - y), 0);
-        const curved = hb.x - r + sqrt(max(0, r * r - delta * delta));
-        const g = exp(-(y * y) / (2 * sigma * sigma)) / (2.5066282746 * sigma);
-        a += 0.5 * (erf((q.x + curved) * k) - erf((q.x - curved) * k)) * g * dy;
-        y += dy;
-    }
-    return a;
-}
-
-// What is under the glass at `at`, its own shadow taken out.
-fn under(at: vec2, half: vec2, r: f32) vec3 {
-    const c = backdrop(at).rgb;
-    if (drop.x <= 0) {
-        return c;
-    }
-    const a = drop.x * shadowAt(at - half - vec2(0, drop.z), half, r, max(drop.y, 0.25));
-    return c / max(1 - a, 0.05);
-}
-
 // The kit's control rim: a line just inside the edge, lit from the right
 // with a cool bounce on the left and a little below (none above), leaning
 // toward the pointer by `studio.y`.
-fn studioRim(p: vec2, half: vec2, d: f32, n: vec2) vec3 {
+fn studioRim(p: vec2, half: vec2, d: f32, n: vec2, bevel: f32) vec3 {
     const nx = p.x / half.x;
     const right = max(n.x, 0);
     const left = max(-n.x, 0);
@@ -125,7 +90,39 @@ fn studioRim(p: vec2, half: vec2, d: f32, n: vec2) vec3 {
     const yy = p.y / (30 * studio.x);
     const fixed = right * right * exp(-(yy * yy)) * 0.9 + down * down * 0.2 + left * left * 0.55;
     const toward = facing * facing * 0.9 + away * away * 0.55;
-    return rc * (line * mix(fixed, toward, lean) * rim.y);
+    // Its fresnel: a faint light where the bevel turns steep, on the lit side.
+    const fres = pow(clamp(1 - steep(d, n, bevel), 0, 1), 6) * mix(right, facing, lean) * 0.02;
+    return rc * (line * mix(fixed, toward, lean) * rim.y + fres);
+}
+
+// The kit's bevel: its height, 0 at the rim and 1 from `bevel` in.
+fn height(d: f32, bevel: f32) f32 {
+    const u = 1 - pow(clamp(-d / bevel, 0, 1), 0.71428571);
+    return sqrt(max(1 - u * u, 0));
+}
+
+// How much the bevel faces out of the page (its normal's z), from its
+// height a step of 1.25 design units across and down, as the kit's is.
+fn steep(d: f32, n: vec2, bevel: f32) f32 {
+    const h = height(d, bevel);
+    const across = 1.25 * studio.x;
+    const sx = height(d + across * n.x, bevel) - h;
+    const sy = height(d + across * n.y, bevel) - h;
+    return 1 / sqrt(1 + 1128.96 * (sx * sx + sy * sy));
+}
+
+// The kit's inner shading: a band just inside the rim (above all at the
+// top), a wide one on the left, and a soft one deeper in.
+fn studioShade(d: f32, n: vec2, bevel: f32) f32 {
+    const up = max(-n.y, 0);
+    const left = max(-n.x, 0);
+    const right = max(n.x, 0);
+    const down = max(n.y, 0);
+    const a = smoothstep(-0.19 * bevel, -0.024 * bevel, d) * (up + left * 0.6 + right * 0.3 + down * 0.15) * shade * 2.2;
+    const b = smoothstep(-0.73 * bevel, -0.13 * bevel, d) * left * shade * 2;
+    const g = (d + 0.45 * bevel) / (0.26 * bevel);
+    const c = exp(-(g * g)) * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * shade * 1.5;
+    return pow(clamp(1 - a, 0, 1), 0.45454545) * pow(clamp(1 - b, 0, 1), 0.45454545) * pow(clamp(1 - c, 0, 1), 0.45454545);
 }
 
 fn luma(c: vec3) f32 {
@@ -151,6 +148,11 @@ pub fn fragment(pos: vec2) vec4 {
     }
     const studied = studio.x > 0;
     var col = vec3(0);
+    // Studio glass takes what shows through `glow` points to the side.
+    var seen = pos;
+    if (studied) {
+        seen = pos + vec2(glow, 0);
+    }
     if (edge > 0) {
         const reach = min(bend.x * short * 2, bend.y);
         var off = -n * (reach * edge * sqrt(edge));
@@ -161,15 +163,15 @@ pub fn fragment(pos: vec2) vec4 {
             off = -n * (reach * pow(e, 1.6));
             split = dispersion * 0.35;
         }
-        const at = pos + off;
-        col = under(at, half, r);
+        const at = seen + off;
+        col = backdrop(at).rgb;
         // The colours apart, where they are apart by a visible amount.
         if (split * length(off) > 0.1) {
-            col.r = under(at + off * split, half, r).r;
-            col.b = under(at - off * split, half, r).b;
+            col.r = backdrop(at + off * split).r;
+            col.b = backdrop(at - off * split).b;
         }
     } else {
-        col = under(pos, half, r);
+        col = backdrop(seen).rgb;
     }
     col = mix(vec3(luma(col)), col, saturation);
     if (studied) {
@@ -180,23 +182,31 @@ pub fn fragment(pos: vec2) vec4 {
         col.g *= pow(clamp(1 - k, 0, 1), 0.45454545);
         col.b *= pow(clamp(1 - 0.72 * k, 0, 1), 0.45454545);
     }
-    col = mix(col, tint.rgb, tint.a);
-    if (near) {
+    if (studied) {
+        // The kit's frost: `tint` in the middle, `frost_edge` toward the rim.
+        const depth = 1 - height(d, w);
+        col = mix(col, mix(tint.rgb, frost_edge, pow(depth, 1.6)), tint.a);
+    } else {
+        col = mix(col, tint.rgb, tint.a);
+    }
+    if (studied and near) {
+        col *= studioShade(d, n, w);
+        col += studioRim(p, half, d, n, w);
+        // The kit's caustic, deep in the bevel's bottom.
+        const depth = 1 - height(d, w);
+        col += vec3(1, 0.92, 0.86) * (smoothstep(0.72, 0.98, depth) * max(n.y, 0) * shade * 0.8);
+    } else if (near) {
         // Shade: a ring just inside the rim, deeper away from the light.
         const facing = dot(n, light);
         const ring = (d + 0.45 * w) / (0.3 * w);
         col *= 1 - shade * bump(ring) * (0.55 + 0.45 * max(-facing, 0));
-        if (studied) {
-            col += studioRim(p, half, d, n);
-        } else {
-            // The rim line, brightest facing the light, a softer echo opposite.
-            const lw = max(rim.x, 0.5);
-            const from = abs(d + lw * 1.4);
-            if (from < lw * 1.6) {
-                const line = 1 - smoothstep(0, lw * 1.6, from);
-                const lit = 0.9 * max(facing, 0) * max(facing, 0) + 0.45 * max(-facing, 0) * max(-facing, 0) + 0.12;
-                col += (vec3(1) - col) * min(rim.y * line * lit, 1);
-            }
+        // The rim line, brightest facing the light, a softer echo opposite.
+        const lw = max(rim.x, 0.5);
+        const from = abs(d + lw * 1.4);
+        if (from < lw * 1.6) {
+            const line = 1 - smoothstep(0, lw * 1.6, from);
+            const lit = 0.9 * max(facing, 0) * max(facing, 0) + 0.45 * max(-facing, 0) * max(-facing, 0) + 0.12;
+            col += (vec3(1) - col) * min(rim.y * line * lit, 1);
         }
         // A warm caustic inside the bottom edge.
         col += vec3(1, 0.92, 0.86) * (0.1 * rim.y * edge * edge * max(n.y, 0));
@@ -206,7 +216,13 @@ pub fn fragment(pos: vec2) vec4 {
         const top = 1 - smoothstep(-half.y, half.y * 0.15, p.y);
         col += (vec3(1) - col) * (sheen * top * top);
     }
-    if (press > 0 and press_reach > 0) {
+    if (studied) {
+        // The kit's LIGHT: white laid over where it was pressed, fading
+        // evenly to nothing at its reach.
+        if (press > 0) {
+            col = mix(col, vec3(1), press * max(1 - length(pos - press_at) / max(press_reach, 0.001), 0));
+        }
+    } else if (press > 0 and press_reach > 0) {
         // GLOW: light let in at one point, fading smoothly with distance.
         const gd = (p + half - press_at) / press_reach;
         const gl = press * exp(-dot(gd, gd));

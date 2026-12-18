@@ -108,7 +108,7 @@ pub fn Shell(comptime State: type) type {
             ui.text(c, "Code", .{ .size = 13, .color = k.muted_fg });
             c.end();
             c.end();
-            const stage = c.open(.{ .width = .fill, .height = .{ .px = 420 }, .background = k.stage, .align_items = .center, .justify = .center, .clip = true }, "stage");
+            const stage = c.open(.{ .width = .fill, .height = .{ .px = p.stage }, .background = k.stage, .align_items = .center, .justify = .center, .clip = true }, "stage");
             if (p.grid) grid(c, k, stage);
             s.demo(c, look);
             c.end();

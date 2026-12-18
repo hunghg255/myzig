@@ -19,6 +19,7 @@ const controls = @import("controls.zig");
 const pieces = @import("pieces.zig");
 const menus = @import("menus.zig");
 const panels = @import("panels.zig");
+const accordion_mod = @import("accordion.zig");
 const input = @import("input.zig");
 const search_mod = @import("search.zig");
 const reel_mod = @import("reel.zig");
@@ -28,6 +29,8 @@ const gather_mod = @import("gather.zig");
 
 /// One body of several shapes: droplets and necks (`melt.zig`).
 pub const melt = @import("melt.zig");
+/// The kit's controls' shadow and press light.
+pub const studio = @import("studio.zig");
 
 pub const Material = material.Material;
 pub const State = material.State;
@@ -105,8 +108,9 @@ pub const SelectOptions = select_mod.SelectOptions;
 pub const select = select_mod.select;
 
 pub const Tone = panels.Tone;
-pub const AccordionItem = panels.AccordionItem;
-pub const accordion = panels.accordion;
+pub const AccordionItem = accordion_mod.AccordionItem;
+pub const AccordionOptions = accordion_mod.AccordionOptions;
+pub const accordion = accordion_mod.accordion;
 pub const DialogOptions = panels.DialogOptions;
 pub const dialog = panels.dialog;
 pub const ToastState = panels.ToastState;
@@ -124,6 +128,7 @@ pub const search = search_mod.search;
 
 pub const ReelOptions = reel_mod.ReelOptions;
 pub const Wheel = reel_mod.Wheel;
+pub const ReelState = reel_mod.ReelState;
 pub const reel = reel_mod.reel;
 
 pub const Sweep = sweep_mod.Sweep;
@@ -160,4 +165,6 @@ test {
     _ = @import("morph.zig");
     _ = @import("grow.zig");
     _ = @import("glow.zig");
+    _ = @import("studio.zig");
+    _ = @import("reel_motion.zig");
 }

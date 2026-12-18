@@ -122,12 +122,48 @@ pub const SlideState = struct {
 
 pub const SlideOptions = struct {
     width: f32 = 288,
+    /// The kit's sizes: sm 40, md 48, lg 56, xl 96.
     height: f32 = 64,
     tokens: Tokens = .light,
     dark: bool = false,
     icon: []const u8 = "square",
+    /// The kit's shimmer: a band of light crossing the words every 2 s.
+    shimmer: bool = true,
     key: []const u8 = "liquid.slide",
 };
+
+/// The kit's shimmer (motion-primitives' Text Shimmer): over the dim
+/// words, the same words lit (`lit`), seen through a band 4 points a
+/// letter wide whose light falls off linearly from its middle, crossing
+/// from 75% of their width before them to 75% past, every 2 s. The band
+/// is cut in slices, each the lit words clipped and faded to the band's
+/// light there.
+fn shimmer(c: *ui.Context, label: []const u8, style: ui.TextStyle, x0: f32, room: f32, lit: ui.Color, fade: f32) void {
+    const tw = c.text.width(label, style);
+    const left = x0 + (room - tw) / 2;
+    const letters: f32 = @floatFromInt(std.unicode.utf8CountCodepoints(label) catch label.len);
+    const bw = 4 * letters;
+    const t: f32 = @floatCast(@mod(c.time, 2) / 2);
+    const mid = left + tw / 2 + (-0.75 + 1.5 * t) * tw;
+    const slices = 12;
+    const sw = bw / slices;
+    var lit_style = style;
+    lit_style.color = lit.alpha(fade);
+    for (0..slices) |k| {
+        const x = mid - bw / 2 + @as(f32, @floatFromInt(k)) * sw;
+        const u = (x + sw / 2 - mid) / (bw / 2);
+        const a = 1 - @abs(u);
+        // Only where the words are.
+        if (x + sw < left or x > left + tw or a <= 0) continue;
+        c.keyed(k);
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = x }, .width = .{ .px = sw }, .height = .fill, .clip = true, .opacity = a }, "shine");
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = left - x }, .height = .fill, .justify = .center }, "words");
+        ui.text(c, label, lit_style);
+        c.end();
+        c.end();
+    }
+    c.animationFrame();
+}
 
 /// A slide to confirm: a track with its words, and a white thumb that
 /// turns to glass as it is dragged; let go past nine tenths and it
@@ -136,7 +172,6 @@ pub fn slideToConfirm(c: *ui.Context, s: *SlideState, label: []const u8, opts: S
     const h = opts.height;
     const pad: f32 = 4;
     const kd = h - 2 * pad;
-    const t = opts.tokens;
     const track = c.open(.{ .width = .{ .px = opts.width }, .height = .{ .px = h }, .radius = h / 2, .background = if (opts.dark) .{ .r = 1, .g = 1, .b = 1, .a = 0.1 } else .{ .a = 0.07 }, .align_items = .center, .justify = .center, .control = true }, opts.key);
     defer c.end();
     const it = c.interact(track, .{ .focusable = true, .keys = true });
@@ -162,7 +197,15 @@ pub fn slideToConfirm(c: *ui.Context, s: *SlideState, label: []const u8, opts: S
     // Held, it follows the pointer closely; let go, it springs back.
     const pos = ui.motion.animateTo(c, it.id, "liquid.pos", goal, if (s.held != null) material.spring(60, 1) else material.spring(18, 0.7));
     const press = ui.motion.animateTo(c, it.id, "liquid.press", if (s.held != null) 1 else 0, press_spring);
-    ui.text(c, label, .{ .size = opts.height * 0.22, .weight = .bold, .color = t.muted.alpha(1 - 0.8 * std.math.clamp(pos * 1.4, 0, 1)) });
+    // The words, centred right of the thumb's place, the kit's grey
+    // (neutral-400; 500 on a dark page), in a medium weight.
+    _ = c.open(.{ .absolute = true, .offset = .{ .x = h }, .width = .{ .px = opts.width - h }, .height = .fill, .align_items = .center, .justify = .center }, "words");
+    const ink: ui.Color = if (opts.dark) .hex(0x737373) else .hex(0xa3a3a3);
+    const fade = 1 - 0.8 * std.math.clamp(pos * 1.4, 0, 1);
+    const style: ui.TextStyle = .{ .size = h * 0.208, .weight = .medium, .color = ink.alpha(fade) };
+    ui.text(c, label, style);
+    c.end();
+    if (opts.shimmer and !ui.motion.reduced(c)) shimmer(c, label, style, h, opts.width - h, if (opts.dark) .white else .black, fade);
     const sc = 1 + 0.12 * std.math.clamp(press, 0, 1.2);
     const kb = c.open(.{
         .absolute = true,
@@ -173,7 +216,11 @@ pub fn slideToConfirm(c: *ui.Context, s: *SlideState, label: []const u8, opts: S
         .align_items = .center,
         .justify = .center,
     }, "thumb");
-    material.apply(c, kb, controls.knob(press, kd * sc), .{});
+    // At rest the kit's thumb is a white disc on a close, soft shadow.
+    var m = controls.knob(press, kd * sc);
+    const pc = std.math.clamp(press, 0, 1);
+    m.shadow = .{ .color = .{ .a = 0.16 + 0.04 * pc }, .blur = 8 + 16 * pc, .y = 3 + 5 * pc };
+    material.apply(c, kb, m, .{});
     _ = c.leaf(.{ .width = .{ .px = kd * 0.36 }, .height = .{ .px = kd * 0.36 }, .radius = 4, .background = .hex(0x0b0b0c) }, .none, "mark");
     c.end();
     return confirmed;

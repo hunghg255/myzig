@@ -117,7 +117,7 @@ pub const More = struct {
             }
         } else if (eq(slug, "dialog")) {
             if (m.board.len == 0) m.board.set("Spring launch");
-            const b = liquid.button(c, m.board.text(), .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(22, 12), .icon = ui.lucide.svg("pencil"), .key = "board" });
+            const b = liquid.button(c, m.board.text(), .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(24, 14.5), .icon = ui.lucide.svg("pencil"), .key = "board" });
             if (b.clicked) {
                 m.dialog = true;
                 m.name.set(m.board.text());
@@ -141,7 +141,8 @@ pub const More = struct {
                 c.end();
             }
         } else if (eq(slug, "accordion")) {
-            m.open = liquid.accordion(c, &pillars, m.open, tone);
+            // As wide as the kit's preview less its padding (48 a side).
+            m.open = liquid.accordion(c, &pillars, m.open, .{ .look = tone, .width = 556, .height = 544 });
         } else if (eq(slug, "toast")) {
             const b = liquid.button(c, "Notify", .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(22, 12), .icon = ui.lucide.svg("bell") });
             if (b.clicked) {

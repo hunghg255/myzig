@@ -6,6 +6,9 @@ pub const Page = struct {
     description: []const u8,
     /// The demo stands on a grid, which its glass bends.
     grid: bool = false,
+    /// The stage's height (the kit's demo, with its 48 points above and
+    /// below).
+    stage: f32 = 420,
 };
 
 pub const all = [_]Page{
@@ -24,9 +27,9 @@ pub const all = [_]Page{
     .{ .slug = "menu", .title = "Menu", .description = "A menu its button grows into: the button's own glass is thrown towards where the menu lies, swells into it and settles, and shrinks back into the button to close.", .grid = true },
     .{ .slug = "popover", .title = "Popover", .description = "A small surface its button unfolds into, right where the button is: its glass grows over it into the popover and settles, and closing folds it back.", .grid = true },
     .{ .slug = "dialog", .title = "Dialog", .description = "A pane of glass that rises over the whole page: the page dims and waits, the pane comes up in the middle of the screen, a little past its size, then settled.", .grid = true },
-    .{ .slug = "accordion", .title = "Accordion", .description = "A list of glass pills that each open into a card: the pill grows into a card with its content while the others make room.", .grid = true },
+    .{ .slug = "accordion", .title = "Accordion", .description = "A list of glass pills that each open into a card: the pill grows into a card with its content while the others make room.", .grid = true, .stage = 640 },
     .{ .slug = "toast", .title = "Toast", .description = "News that arrives on the page: the page leans in towards the place where a toast is about to stand, the toast comes up out of it, and a ripple runs out as the page lets go.", .grid = true },
-    .{ .slug = "date-reel", .title = "Date Reel", .description = "A date and time picker of wheels that turn like a drum.", .grid = true },
+    .{ .slug = "date-reel", .title = "Date Reel", .description = "A date and time picker of wheels that turn like a drum." },
     .{ .slug = "search", .title = "Search", .description = "A search field that looks in several layers at once. Left empty, it lets its layers bud off its end as droplets; typed in, they melt back.", .grid = true },
     .{ .slug = "input", .title = "Input", .description = "A text field of frosted glass. Type in it and its clear button pinches off its end as a droplet; a value that fails its check shakes the field, and its message rises in under it.", .grid = true },
     .{ .slug = "carousel", .title = "Carousel", .description = "A row of slides you browse by stepping through. The current slide sits in the middle and its neighbours wait at the sides, smaller and dimmer." },

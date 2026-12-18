@@ -197,7 +197,7 @@ Một effect cũng có thể tô màu vùng của nó bằng shader: một hàm 
 | `cpu_frame` | để nguyên: renderer CPU vẽ frame có effect của shader này thành một job cho mọi core; app không có shader thì không mang mã đó |
 | `cpu_levels` | tùy chọn, `ui.effect.levels`: renderer CPU tạo các bản thô hơn của backdrop, mỗi texel là trung bình của bốn texel ở bản trước, và `cpu_lanes` đọc chúng bằng `in.backdrop.level(l)`; dùng cho blur rộng chỉ với hai lần đọc |
 | `over`, `reads` | do `ui.shader.compileWith(..., .{ .over = true })` đặt: nó tự vẽ hình của nó lên frame; `reads` là false khi nó không bao giờ gọi `backdrop()`, và khi đó renderer CPU không đọc gì dưới box của nó |
-| `cpu_coarse` | tùy chọn, `ui.effect.coarse`, cho over shader có `cpu_lanes`: renderer CPU chạy bản song sinh ở cách một pixel theo cả hai chiều, và điền phần giữa khi các giá trị đó khớp nhau trong một hai mức; bản song sinh đánh dấu chỗ nó sắc hơn thế (`Lanes.sharp`) |
+| `cpu_coarse` | tùy chọn, `ui.effect.coarse`, cho over shader có `cpu_lanes`: renderer CPU chạy bản song sinh ở mỗi pixel thứ tư theo cả hai chiều, và điền phần giữa khi các giá trị quanh một pixel khớp nhau trong 3 mức; bản song sinh đánh dấu chỗ nó sắc hơn thế (`Lanes.sharp`). `ui.effect.coarseWithin(n)` cộng thêm `n` mức cho bản song sinh dither chừng ấy |
 
 Bản song sinh nhận một `ui.effect.Input`:
 

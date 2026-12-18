@@ -431,19 +431,23 @@ Trang nghiêng vào đón toast và khi nút hành động lật trang, một tr
 - Các frame tệ nhất của lần lật là lúc trang nghiêng vào: khi đó vòng của nó
   phủ gần hết cửa sổ. Khi dải màu chạy, một frame mất chưa tới 2 ms.
 
-Nút đổi theme và con sóng, trang của ví dụ ở 1280×800, 1x, mỗi frame được renderer CPU vẽ lại toàn bộ trên bốn core, ms một frame:
+Nút đổi theme và con sóng, trang của ví dụ ở 1280×800, 1x, mỗi frame được renderer CPU vẽ lại toàn bộ trên bốn core, ms một frame, tất cả đo cùng lúc:
 
-| | lúc gom lại | lúc rời đi | chỉ còn các cạnh | tệ nhất |
-|---|---|---|---|---|
-| nút đổi theme, dải màu | 2 đến 13 | 2 đến 12 | dưới 4.5 | 11.6 đến 13.2 |
-| con sóng từ nút đổi theme, sáng sang tối | 14 đến 30 | 20 đến 40 | dưới 6 | 34 đến 40 |
-| con sóng từ nút đổi theme, tối sang sáng | 14 đến 33 | 20 đến 36 | dưới 7 | 35 đến 36 |
-| vòng của nút hành động | 11 đến 15 | 12 đến 23 | 1.4 đến 4.4 | 20 đến 23 |
+| | trung bình | tệ nhất |
+|---|---|---|
+| nút đổi theme, dải màu | 4.8 | 10.9 |
+| con sóng từ nút đổi theme, sáng sang tối | 11.1 | 30 |
+| con sóng từ nút đổi theme, tối sang sáng | 10.7 | 25 |
+| vòng của nút hành động, sáng | 7.5 | 19 |
+| vòng của nút hành động, tối | 7.3 | 17 |
 
+- Các frame tệ nhất là lúc con sóng rời đi. Khi chỉ còn các cạnh, một frame mất dưới 4 ms; với vòng, dưới 8 rồi dưới 3.
 - Con sóng chưa đạt 8 ms một frame. Lúc nó rời đi, thấu kính và lớp màu mỗi thứ phủ gần hết cửa sổ: trang bị bẻ cong, tách màu và làm mờ ở từng pixel.
 - Thấu kính chỉ giữ phần nó dịch đi hoặc làm mờ, và 60 point nơi hai trang hòa vào nhau. Nó vẽ trên cả cửa sổ khi gom lại; ngoài ra chỉ gần mặt sóng, rộng bằng phần nó đọc.
 - Lớp màu được vẽ theo ô 32 point ở nơi nó có thể hiện. Nó không đọc gì bên dưới (over shader không có `backdrop()`).
-- Cả hai bản tương ứng trên CPU đều viết tay và vẽ thô (`cpu_coarse`): cách một pixel theo cả hai chiều, và điền phần giữa khi các giá trị đó khớp nhau. Thấu kính đánh dấu phần trang bị bẻ cong mà gần như không mờ là sắc, lớp màu đánh dấu đường viền mảnh của nó; ở đó chúng được vẽ ở từng pixel.
+- Cả hai bản tương ứng trên CPU đều viết tay và vẽ thô (`cpu_coarse`). Bản tương ứng chạy ở mỗi pixel thứ tư theo cả hai chiều. Một pixel ở giữa là trung bình của các pixel quanh nó khi chúng khớp nhau, nếu không thì do bản tương ứng vẽ. Chúng khớp khi cách nhau trong 3 mức cộng phần dither của bản tương ứng (`ui.effect.coarseWithin`).
+- Thấu kính đánh dấu phần trang bị bẻ cong mà gần như không mờ là sắc, lớp màu đánh dấu đường viền mảnh của nó; ở đó chúng được vẽ ở từng pixel.
+- Chỗ trang bị làm mờ rộng, bốn lần đọc tách màu của thấu kính đọc các bản thô hơn của backdrop, chọn một lần cho cả bốn.
 
 <a id="tests"></a>
 

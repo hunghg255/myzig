@@ -470,15 +470,19 @@ The page leaning in for a toast and for an action's sweep, a test page at
   most of the window then. Once the band runs, a frame takes under 2 ms.
 
 The theme switch and the wave, the showcase's page at 1280×800, 1x,
-every frame drawn whole by the CPU renderer on four cores, ms a frame:
+every frame drawn whole by the CPU renderer on four cores, ms a frame,
+all measured together:
 
-| | while it gathers | as it leaves | its edges alone | worst |
-|---|---|---|---|---|
-| the theme's switch, the band | 2 to 13 | 2 to 12 | under 4.5 | 11.6 to 13.2 |
-| the wave from the theme's switch, light to dark | 14 to 30 | 20 to 40 | under 6 | 34 to 40 |
-| the wave from the theme's switch, dark to light | 14 to 33 | 20 to 36 | under 7 | 35 to 36 |
-| the action button's ring | 11 to 15 | 12 to 23 | 1.4 to 4.4 | 20 to 23 |
+| | average | worst |
+|---|---|---|
+| the theme's switch, the band | 4.8 | 10.9 |
+| the wave from the theme's switch, light to dark | 11.1 | 30 |
+| the wave from the theme's switch, dark to light | 10.7 | 25 |
+| the action button's ring, light | 7.5 | 19 |
+| the action button's ring, dark | 7.3 | 17 |
 
+- The worst frames are as the wave leaves. Once only its edges are left,
+  a frame takes under 4 ms; the ring's, under 8 and then under 3.
 - The wave misses the 8 ms a frame. As it leaves, the lens and the colour
   each cover most of the window: the page bent, split into colours and
   blurred at every pixel.
@@ -487,10 +491,15 @@ every frame drawn whole by the CPU renderer on four cores, ms a frame:
   gathers; otherwise near the front, as far round it as it reads.
 - The colour is drawn in tiles of 32 points where it can show. It reads
   nothing under it (an over shader without `backdrop()`).
-- Both CPU twins are written by hand and coarse (`cpu_coarse`): drawn at
-  every other pixel across and down, and in between where those agree.
-  The lens marks the page bent but barely blurred as sharp, the colour
+- Both CPU twins are written by hand and coarse (`cpu_coarse`). The
+  twin runs at every fourth pixel across and down. A pixel between is
+  the mean of those round it where they agree, else the twin's own.
+  They agree within 3 levels and the twin's dither
+  (`ui.effect.coarseWithin`).
+- The lens marks the page bent but barely blurred as sharp, the colour
   its hairline; there they are drawn at every pixel.
+- Where the page is blurred widely, the lens's four readings split into
+  colours read the backdrop's coarser copies, chosen once for the four.
 
 ## Tests
 

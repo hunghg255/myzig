@@ -23,10 +23,18 @@ pub inline fn before(s: []const u8, i: usize) bool {
 noinline fn beforeWide(s: []const u8, i: usize) bool {
     var j = i - 1;
     while (j > 0 and (s[j] & 0xc0) == 0x80) j -= 1;
-    const prev = utf8.decode(s[j..i]) catch return false;
-    const n = @min(utf8.seqLen(s[i]), s.len - i);
-    const cur = utf8.decode(s[i..][0..n]) catch return false;
-    return between(prev, cur);
+    return between(decodeAt(s, j), decodeAt(s, i));
+}
+
+/// The character at byte `i`, unchecked: a malformed sequence gives some
+/// code point, which only moves a break.
+fn decodeAt(s: []const u8, i: usize) u21 {
+    const b = s[i];
+    if (b < 0x80) return b;
+    const n: u3 = if (b >= 0xf0) 4 else if (b >= 0xe0) 3 else 2;
+    var cp: u21 = b & (@as(u8, 0x7f) >> n);
+    for (i + 1..@min(i + n, s.len)) |k| cp = cp << 6 | (s[k] & 0x3f);
+    return cp;
 }
 
 /// Whether a line may break between `prev` and `cur` (neither a space).
@@ -60,26 +68,53 @@ pub fn cjk(cp: u21) bool {
 /// ，．！？：；), small kana (っゃァ), marks of iteration and prolonged
 /// sound (々ゝー), the middle dot (・), and Latin closers.
 pub fn closes(cp: u21) bool {
-    return within(cp, &close_ranges);
+    return within(cp, &close_set);
 }
 
 /// Characters a line never ends with: opening brackets and quotes (「『（【
 /// 〈《), and signs that go before a number ($ ¥ £).
 pub fn opens(cp: u21) bool {
-    return within(cp, &open_ranges);
+    return within(cp, &open_set);
 }
 
-/// Sorted ranges, inclusive: a table costs less than a switch's code.
-fn within(cp: u21, ranges: []const [2]u16) bool {
-    if (cp > 0xffff) return false;
-    var lo: usize = 0;
-    var hi: usize = ranges.len;
-    while (lo < hi) {
-        const mid = (lo + hi) / 2;
-        if (cp > ranges[mid][1]) lo = mid + 1 else if (cp < ranges[mid][0]) hi = mid else return true;
-    }
+/// A set of characters: a bitmap for each of the blocks most of them are
+/// in (U+30xx, U+FExx, U+FFxx), and the few others as ranges. Built from
+/// the range tables at compile time; only the set is in the binary.
+const Set = struct { bits: [3][32]u8, rest: []const [2]u16 };
+
+fn block(cp: u21) ?usize {
+    return switch (cp >> 8) {
+        0x30 => 0,
+        0xfe => 1,
+        0xff => 2,
+        else => null,
+    };
+}
+
+fn within(cp: u21, set: *const Set) bool {
+    if (block(cp)) |b| return set.bits[b][(cp & 0xff) >> 3] >> @intCast(cp & 7) & 1 != 0;
+    for (set.rest) |r| if (cp >= r[0] and cp <= r[1]) return true;
     return false;
 }
+
+fn build(comptime ranges: []const [2]u16) Set {
+    comptime {
+        @setEvalBranchQuota(100_000);
+        var bits: [3][32]u8 = @splat(@splat(0));
+        var rest: []const [2]u16 = &.{};
+        for (ranges) |r| if (block(r[0])) |b| {
+            std.debug.assert(block(r[1]) == b);
+            for (r[0]..r[1] + 1) |cp| bits[b][(cp & 0xff) >> 3] |= 1 << (cp & 7);
+        } else {
+            rest = rest ++ .{r};
+        };
+        const kept = rest[0..rest.len].*;
+        return .{ .bits = bits, .rest = &kept };
+    }
+}
+
+const close_set = build(&close_ranges);
+const open_set = build(&open_ranges);
 
 const close_ranges = [_][2]u16{
     .{ 0x0021, 0x0021 }, .{ 0x0025, 0x0025 }, .{ 0x0029, 0x0029 }, .{ 0x002c, 0x002c },
@@ -169,4 +204,24 @@ test "breaks between ideographs and kana, by kinsoku" {
     // 「東|京」|へ|行っ|た。
     try t.expectEqualSlices(usize, &.{ 6, 12, 15, 21 }, got[0..4]);
     try t.expectEqual(@as(usize, 0), got[4]);
+}
+
+test "the sets hold what their range tables list" {
+    for (0..0x10000) |cp| {
+        var in_close = false;
+        var in_open = false;
+        for (close_ranges) |r| in_close = in_close or (cp >= r[0] and cp <= r[1]);
+        for (open_ranges) |r| in_open = in_open or (cp >= r[0] and cp <= r[1]);
+        try std.testing.expectEqual(in_close, closes(@intCast(cp)));
+        try std.testing.expectEqual(in_open, opens(@intCast(cp)));
+    }
+}
+
+test decodeAt {
+    const s = "aé東𠀋";
+    try std.testing.expectEqual(@as(u21, 'a'), decodeAt(s, 0));
+    try std.testing.expectEqual(@as(u21, 0xe9), decodeAt(s, 1));
+    try std.testing.expectEqual(@as(u21, 0x6771), decodeAt(s, 3));
+    try std.testing.expectEqual(@as(u21, 0x2000b), decodeAt(s, 6));
+    _ = decodeAt(s[0..7], 6); // cut short: some code point, no panic
 }

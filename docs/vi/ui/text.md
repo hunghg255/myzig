@@ -144,15 +144,15 @@ Ngoài macOS, các thư mục font của hệ thống được đọc một lầ
 ### Ngôn ngữ
 
 ```zig
-var t = ui.Theme.light;
-t.language = "ja";
+c.setLanguage("ja");
 ```
 
-Tiếng Trung, Nhật và Hàn dùng chung nhiều ký tự nhưng mỗi nơi vẽ một kiểu, như 直 và 骨. `language` của theme chọn font dự phòng cho các ký tự này.
+Tiếng Trung, Nhật và Hàn dùng chung nhiều ký tự nhưng mỗi nơi vẽ một kiểu, như 直 và 骨. `setLanguage` chọn font dự phòng cho các ký tự này.
 
 - Đó là một tag BCP 47: `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`.
-- Mặc định null thì lấy theo locale của người dùng.
-- Kana luôn dùng font tiếng Nhật, hangul luôn dùng font tiếng Hàn, bất kể ngôn ngữ.
+- `c.setLanguage(null)` lấy theo locale của người dùng.
+- Không gọi thì font được chọn như mọi văn bản khác, theo quy tắc của hệ thống. Chỉ app nào gọi hàm này mới link phần code áp dụng nó.
+- Khi đã gọi, kana luôn dùng font tiếng Nhật, hangul luôn dùng font tiếng Hàn.
 
 | Nền tảng | Cách dùng ngôn ngữ |
 |---|---|

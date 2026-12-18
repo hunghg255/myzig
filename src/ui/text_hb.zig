@@ -61,6 +61,9 @@ pub const Engine = struct {
     scratch: std.ArrayList(u8) = .empty,
     /// The text's language for fontconfig (`setLanguage`): its CJK forms.
     lang: ?[:0]const u8 = null,
+    /// A character's language for fontconfig, once one is set (until then
+    /// fontconfig's own, and an app that never sets one links none of it).
+    lang_of: ?*const fn (*const Engine, u21) ?[:0]const u8 = null,
 
     const Seg = struct { start: u32, end: u32, level: u8, face: usize, size: f32 };
 
@@ -180,7 +183,14 @@ pub const Engine = struct {
     /// own guess): characters a style's face lacks are looked for again.
     pub fn setLanguage(e: *Engine, _: ?[]const u8, c: lang.Cjk) void {
         e.lang = lang.fcName(c);
+        e.lang_of = langOf;
         e.fallbacks.clearRetainingCapacity();
+    }
+
+    /// The language of the script `cp` is written in (kana, hangul), else
+    /// the text's.
+    fn langOf(e: *const Engine, cp: u21) ?[:0]const u8 {
+        return lang.fcName(lang.scriptLang(cp)) orelse e.lang;
     }
 
     /// A face that has `cp`, for text its style's face lacks: in the
@@ -192,7 +202,7 @@ pub const Engine = struct {
         if (emoji) if (fcm.match(e.gpa, e.config, .{ .family = "emoji", .weight = 400, .italic = false, .char = cp, .color = true })) |m| {
             h = e.open(m, 400, false);
         };
-        if (h == null) if (fcm.match(e.gpa, e.config, .{ .family = "sans-serif", .weight = weight, .italic = italic, .char = cp, .lang = lang.fcName(lang.scriptLang(cp)) orelse e.lang })) |m| {
+        if (h == null) if (fcm.match(e.gpa, e.config, .{ .family = "sans-serif", .weight = weight, .italic = italic, .char = cp, .lang = if (e.lang_of) |f| f(e, cp) else null })) |m| {
             h = e.open(m, weight, italic);
         };
         if (h) |x| if (!e.faces.items[x].has(cp)) {

@@ -29,10 +29,6 @@ pub const Theme = struct {
     /// Pro and SF Mono). A family that is not installed falls back.
     font: ?[]const u8 = null,
     mono_font: ?[]const u8 = null,
-    /// The language of the text (a BCP 47 tag: "ja", "zh-Hans", "zh-Hant",
-    /// "ko"; null: the user's locale's), for the fonts of CJK characters:
-    /// Han characters are drawn in the language's forms.
-    language: ?[]const u8 = null,
     /// How long, in seconds, the pointer rests on an element before its
     /// tooltip shows (`tooltip`, `tooltipBase`): 0 is 0.6 seconds, and a
     /// negative delay shows it at once. Within two thirds of it after

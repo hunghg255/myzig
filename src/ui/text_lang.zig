@@ -1,8 +1,9 @@
 //! The language text is in, as fonts are chosen for it: Chinese, Japanese
 //! and Korean share many code points whose glyphs differ (骨, 直, 誤 are
 //! drawn otherwise in Japan and in China), so the face that draws them
-//! is the language's. A theme names the language (`Theme.language`, a
-//! BCP 47 tag such as "ja", "zh-Hant", "ko-KR"); without one it is the
+//! is the language's. An app names the language (`Context.setLanguage`,
+//! a BCP 47 tag such as "ja", "zh-Hant", "ko-KR"), and only an app that
+//! does links what applies it; without one it is the
 //! user's locale's, as each system finds it (fontconfig's from `LC_ALL`,
 //! `LC_CTYPE`, `LANG`; the user's default locale on Windows; the preferred
 //! languages on macOS; myzig's own reader reads the same variables when it
@@ -16,21 +17,29 @@ pub const Cjk = enum { none, ja, zh_hans, zh_hant, ko };
 /// "zh-TW", "zh-Hant-HK", "zh_CN", "ko"): the script where the tag names
 /// one, else the region's.
 pub fn cjkOf(tag: []const u8) Cjk {
-    if (tag.len < 2 or (tag.len > 2 and std.ascii.isAlphabetic(tag[2]))) return .none;
-    const lang = [2]u8{ tag[0] | 0x20, tag[1] | 0x20 };
-    if (std.mem.eql(u8, &lang, "ja")) return .ja;
-    if (std.mem.eql(u8, &lang, "ko")) return .ko;
-    if (!std.mem.eql(u8, &lang, "zh")) return .none;
+    if (tag.len < 2 or (tag.len > 2 and (tag[2] | 0x20) -% 'a' < 26)) return .none;
+    switch (pair(tag, 0)) {
+        pair("ja", 0) => return .ja,
+        pair("ko", 0) => return .ko,
+        pair("zh", 0) => {},
+        else => return .none,
+    }
     var hant = false;
     for (tag[2..], 2..) |ch, i| {
-        if (ch != '-' and ch != '_') continue;
-        const sub = tag[i + 1 ..];
-        const starts = std.ascii.startsWithIgnoreCase;
-        if (starts(sub, "hant")) return .zh_hant;
-        if (starts(sub, "hans")) return .zh_hans;
-        if (starts(sub, "tw") or starts(sub, "hk") or starts(sub, "mo")) hant = true;
+        if ((ch != '-' and ch != '_') or i + 2 >= tag.len) continue;
+        switch (pair(tag, i + 1)) {
+            pair("ha", 0) => if (i + 4 < tag.len and (tag[i + 3] | 0x20) == 'n')
+                return if ((tag[i + 4] | 0x20) == 't') .zh_hant else .zh_hans,
+            pair("tw", 0), pair("hk", 0), pair("mo", 0) => hant = true,
+            else => {},
+        }
     }
     return if (hant) .zh_hant else .zh_hans;
+}
+
+/// Two letters at `i`, lowercased, as one number.
+fn pair(s: []const u8, i: usize) u16 {
+    return @as(u16, s[i] | 0x20) << 8 | (s[i + 1] | 0x20);
 }
 
 /// The language a character's own script belongs to, whatever the text's:

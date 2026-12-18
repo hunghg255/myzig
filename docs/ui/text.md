@@ -156,17 +156,17 @@ kerning. Fallback fonts give the characters a font lacks.
 ### Language
 
 ```zig
-var t = ui.Theme.light;
-t.language = "ja";
+c.setLanguage("ja");
 ```
 
 Chinese, Japanese and Korean share characters that each draws its own
-way, such as 直 and 骨. The theme's `language` picks the fallback fonts
-for them.
+way, such as 直 and 骨. `setLanguage` picks the fallback fonts for them.
 
 - It is a BCP 47 tag: `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`.
-- Null, the default, takes the user's locale.
-- Kana always take a Japanese font, hangul a Korean one, whatever the language.
+- `c.setLanguage(null)` takes the user's locale.
+- Without a call, fonts are chosen as for any text, by the system's own
+  rules. Only an app that calls it links the code that applies it.
+- Once it is called, kana always take a Japanese font, hangul a Korean one.
 
 | Platform | How the language is used |
 |---|---|

@@ -253,6 +253,13 @@ pub const Context = struct {
         c.text.setZoom(std.math.clamp(z, 0.5, 3));
     }
 
+    /// The window's text is in language `tag` (BCP 47: "ja", "zh-Hans",
+    /// "zh-Hant", "ko"; null: the user's locale's): CJK characters take its
+    /// fonts. A change drops every cached font, shaping and wrap.
+    pub fn setLanguage(c: *Context, tag: ?[]const u8) void {
+        c.text.setLanguage(tag);
+    }
+
     pub fn alloc(c: *Context) std.mem.Allocator {
         return c.arena.allocator();
     }

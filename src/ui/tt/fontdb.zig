@@ -52,9 +52,11 @@ pub const Db = struct {
     scanned: bool = false,
     /// Characters' fallback faces, found once (null: none has it).
     found: std.AutoHashMapUnmanaged(u21, ?u32) = .empty,
-    /// The language whose CJK fonts are tried first; null: the locale's,
-    /// read when a CJK character is first looked for.
-    cjk: ?lang.Cjk = null,
+    /// The language whose CJK fonts are tried first, and how they are
+    /// (`setLanguage`): until a language is set, CJK characters are looked
+    /// for as any other, and an app that never sets one links none of it.
+    cjk: lang.Cjk = .none,
+    find_cjk: ?*const fn (*Db, u21, u16) ?u32 = null,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io) Db {
         return .{ .gpa = gpa, .io = io };
@@ -187,7 +189,8 @@ pub const Db = struct {
     /// Tries the CJK fonts of `c` first (null: the locale's); characters
     /// are looked for again.
     pub fn setLanguage(db: *Db, c: ?lang.Cjk) void {
-        db.cjk = c;
+        db.cjk = c orelse lang.cjkOf(env("LC_ALL") orelse env("LC_CTYPE") orelse env("LANG") orelse "");
+        db.find_cjk = findCjk;
         db.found.clearRetainingCapacity();
     }
 
@@ -200,7 +203,7 @@ pub const Db = struct {
     }
 
     fn findFallback(db: *Db, cp: u21, weight: u16) ?u32 {
-        if (isCjk(cp)) if (db.findCjk(cp, weight)) |face| return face;
+        if (db.find_cjk) |find| if (isCjk(cp)) if (find(db, cp, weight)) |face| return face;
         for (fallbacks) |n| if (db.family(n, weight, false)) |face| {
             if (db.load(face)) |f| if (f.glyphIndex(cp) != 0) return face;
         };
@@ -226,13 +229,8 @@ pub const Db = struct {
     /// A CJK font that has `cp`: of its script's language (kana Japanese,
     /// hangul Korean) or the text's first, then the others'.
     fn findCjk(db: *Db, cp: u21, weight: u16) ?u32 {
-        const text_lang = db.cjk orelse blk: {
-            const c = lang.cjkOf(env("LC_ALL") orelse env("LC_CTYPE") orelse env("LANG") orelse "");
-            db.cjk = c;
-            break :blk c;
-        };
         const own = lang.scriptLang(cp);
-        const first = @backingInt(if (own != .none) own else text_lang) -| 1;
+        const first = @backingInt(if (own != .none) own else db.cjk) -| 1;
         for (0..cjk_families.len) |k| {
             var names = std.mem.splitScalar(u8, cjk_families[if (k == 0) first else if (k <= first) k - 1 else k], '\n');
             while (names.next()) |n| if (db.family(n, weight, false)) |face| {
@@ -256,7 +254,8 @@ test "CJK families: the language's first" {
     defer db.deinit();
     db.scanned = true;
     db.setLanguage(.ko);
-    try std.testing.expectEqual(lang.Cjk.ko, db.cjk.?);
+    try std.testing.expectEqual(lang.Cjk.ko, db.cjk);
+    try std.testing.expect(db.find_cjk != null);
     // No fonts: none found, and nothing breaks.
     try std.testing.expect(db.fallback(0x65e5, 400) == null);
     try std.testing.expect(isCjk(0x65e5) and isCjk(0xac00) and !isCjk('a'));

@@ -10,7 +10,8 @@ const text = @import("text.zig");
 const types = @import("types.zig");
 const linebreak = @import("linebreak.zig");
 const tl = @import("textlayout.zig");
-const rows_mod = @import("text_rows.zig");
+// Its own tests take myzig's layout.
+const rows_mod = if (text.portable) @import("text_rows.zig") else struct {};
 const utf8 = @import("utf8.zig");
 const testing = std.testing;
 
@@ -28,6 +29,12 @@ fn lastCp(s: []const u8) u21 {
     return utf8.decode(s[j..]) catch 0;
 }
 
+/// myzig's own layout (CoreText wraps on a Mac, by its own rules).
+fn system() !text.TextSystem {
+    if (!text.portable) return error.SkipZigTest;
+    return text.TextSystem.init(testing.allocator);
+}
+
 /// Lines of a paragraph: every byte in one, none wider than `max`, none
 /// starting with a closer or ending with an opener.
 fn expectKinsoku(s: []const u8, cuts: []const [2]usize) !void {
@@ -43,7 +50,7 @@ fn expectKinsoku(s: []const u8, cuts: []const [2]usize) !void {
 }
 
 test "a Japanese paragraph wraps between characters, by kinsoku" {
-    var ts = text.TextSystem.init(testing.allocator);
+    var ts = try system();
     defer ts.deinit();
     const style: types.TextStyle = .{ .size = 14 };
     const whole = ts.width(japanese, style);
@@ -60,7 +67,7 @@ test "a Japanese paragraph wraps between characters, by kinsoku" {
 }
 
 test "a mixed paragraph breaks at spaces in Latin and hangul, between ideographs" {
-    var ts = text.TextSystem.init(testing.allocator);
+    var ts = try system();
     defer ts.deinit();
     const style: types.TextStyle = .{ .size = 14 };
     const s = "myzig는 데스크톱 앱 프레임워크입니다 和中文混排 and English words";
@@ -79,7 +86,7 @@ test "a mixed paragraph breaks at spaces in Latin and hangul, between ideographs
 }
 
 test "a Latin paragraph keeps its breaks" {
-    var ts = text.TextSystem.init(testing.allocator);
+    var ts = try system();
     defer ts.deinit();
     const style: types.TextStyle = .{ .size = 14 };
     const s = "The quick brown fox jumps over the lazy dog";
@@ -89,7 +96,8 @@ test "a Latin paragraph keeps its breaks" {
 }
 
 test "text area rows wrap Japanese the same way, glyph walk and logical widths" {
-    var ts = text.TextSystem.init(testing.allocator);
+    if (!text.portable) return error.SkipZigTest;
+    var ts = try system();
     defer ts.deinit();
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

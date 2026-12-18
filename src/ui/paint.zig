@@ -57,6 +57,7 @@ pub var skipped: usize = 0;
 
 pub fn paint(c: *Context, out: *std.ArrayList(metal.Instance)) void {
     out.clearRetainingCapacity();
+    c.glyphs.begin();
     var p: Painter = .{ .c = c, .out = out };
     if (cull) p.ink = ink_mod.begin(c);
     if (c.motion.boxes.count() > 0) p.going = @import("motion_transition.zig").going(c);
@@ -244,7 +245,7 @@ fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.
         const lh = lineHeight(f, t.style);
         for (t.lines, 0..) |l, i| {
             const y = inner.y + lh * @as(f32, @floatFromInt(i));
-            textRun(c, out, t, l.start, l.end, inner.x, y, f, lh, clip4, opacity, sel);
+            textRun(c, out, t, l.start, l.end, inner.x, y, f, lh, clip4, opacity, sel, kg.slotOf(n.id, i));
         }
     } else {
         // A retained island's line, as it was: what it painted then
@@ -261,29 +262,32 @@ fn paintText(p: *Painter, index: u32, n: *const ctx_mod.Node, t: *const ctx_mod.
                 fn run(q: *const anyopaque) void {
                     const d: *const @This() = @ptrCast(@alignCast(q));
                     const f = d.c.text.font(d.t.style);
-                    textRun(d.c, d.out, d.t, 0, d.t.str.len, d.x, d.y, f, lineHeight(f, d.t.style), d.clip4, d.opacity, null);
+                    textRun(d.c, d.out, d.t, 0, d.t.str.len, d.x, d.y, f, lineHeight(f, d.t.style), d.clip4, d.opacity, null, null);
                 }
             };
             const d: D = .{ .c = c, .out = out, .t = t, .x = inner.x, .y = inner.y, .clip4 = clip4, .opacity = opacity };
             return fns.paint(c, isl.events.gpa, &isl.texts, index, t, inner.x, inner.y, clip4, opacity, out, .{ .ctx = &d, .run = D.run });
         };
         const f = c.text.font(t.style);
-        textRun(c, out, t, 0, t.str.len, inner.x, inner.y, f, lineHeight(f, t.style), clip4, opacity, sel);
+        textRun(c, out, t, 0, t.str.len, inner.x, inner.y, f, lineHeight(f, t.style), clip4, opacity, sel, kg.slotOf(n.id, 0));
     }
 }
 
 const keep_mod = @import("paint_keep.zig");
+const kg = @import("paint_glyphs.zig");
 
 fn lineHeight(f: text_mod.Font, style: types.TextStyle) f32 {
     return if (style.leading == 1) f.lineHeight() else @ceil(f.lineHeight() * style.leading);
 }
 
-/// Draws bytes [start, end) of `t`, each glyph in its span's color.
 /// A selectable text: its id, its place in the tree, and the box's
 /// horizontal extent.
 const Sel = struct { id: u64, index: u32, x0: f32, x1: f32 };
 
-fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.Content.Text, start: usize, end: usize, x: f32, y: f32, f: text_mod.Font, lh: f32, clip4: [4]f32, opacity: f32, sel: ?Sel) void {
+/// Draws bytes [start, end) of `t`, each glyph in its span's color; a
+/// line of plain text with a `slot` is kept for the next frame, and drawn
+/// from what the last one kept when it can (`paint_glyphs.zig`).
+fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.Content.Text, start: usize, end: usize, x: f32, y: f32, f: text_mod.Font, lh: f32, clip4: [4]f32, opacity: f32, sel: ?Sel, slot: ?u64) void {
     const style = t.style;
     // Cull lines wholly above or below the clip before shaping them; a
     // selectable one still counts for where the pointer is.
@@ -295,7 +299,8 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
         return;
     }
     const styled = t.spans.len > 0 and rich.styled(t.spans);
-    const lay = if (styled) rich.layout(c.text, t.str[start..end], style, t.spans, start) else c.text.layout(t.str[start..end], style);
+    const key = if (styled) 0 else @TypeOf(c.text.*).key(t.str[start..end], style, 1);
+    const lay = if (styled) rich.layout(c.text, t.str[start..end], style, t.spans, start) else c.text.layoutKeyed(key, t.str[start..end], style);
     if (lay.glyphs.len == 0 or x + lay.width < clip4[0]) return;
     const scale = c.scale;
     // The line's extra height (its leading) goes half above, half below.
@@ -306,6 +311,12 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
     const base = metal.color4(t.color.alpha(opacity));
     if (sel) |s| @import("selection.zig").line(c, out, s.id, s.index, t.str, start, end, lay, x, y, lh, s.x0, s.x1, clip4);
     if (t.spans.len > 0) decorations(c, out, t, lay, start, end, x, baseline, f, clip4, opacity);
+    const keep: ?u64 = if (t.spans.len == 0 and kept == null) slot else null;
+    const cache = &c.glyphs;
+    var line: kg.Line = .{ .key = key, .x = x, .color = base, .right = -std.math.inf(f32), .scale = scale, .atlas = @as(u64, c.text.atlas.size) << 32 | c.text.atlas.resets, .drops = c.text.drops, .at = 0, .n = 0 };
+    if (keep) |s| if (cache.find(s, line, clip4[2])) |l| return cache.replay(c.gpa, l, baseline, clip4, out);
+    const kept_at = cache.start();
+    var n: usize = 0;
     var span_i: usize = 0;
     for (lay.glyphs) |g| {
         const pen = (x + g.x) * scale;
@@ -313,6 +324,7 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
             if (kept) |r| r.cut();
             break;
         }
+        line.right = @max(line.right, g.x);
         const px = @floor(pen);
         const bin: u8 = @intFromFloat(@min(text_mod.subpixel_bins - 1, @floor((pen - px) * text_mod.subpixel_bins)));
         const sp = c.text.glyph(g, bin) orelse continue;
@@ -330,14 +342,19 @@ fn textRun(c: *Context, out: *std.ArrayList(metal.Instance), t: *const ctx_mod.C
             };
         }
         if (kept) |r| r.glyph(g, sp, bin);
+        const gx = px / scale + sp.x;
         push(c, out, .{
-            .rect = .{ px / scale + sp.x, baseline - g.y + sp.y, sp.w, sp.h },
+            .rect = .{ gx, baseline - g.y + sp.y, sp.w, sp.h },
             .color = color,
             .uv = sp.uv,
             .kind = metal.Kind.text,
             .clip = clip4,
         });
-    }
+        if (keep != null) {
+            cache.glyph(c.gpa, .{ .x = gx, .w = sp.w, .h = sp.h, .gy = g.y, .sy = sp.y, .uv = sp.uv });
+            n += 1;
+        }
+    } else if (keep) |s| cache.end(c.gpa, s, line, kept_at, n);
 }
 
 /// The x of the first glyph at or after byte `at` of the line, else its end.

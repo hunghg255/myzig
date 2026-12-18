@@ -12,6 +12,7 @@ boxes are made once. Immediate is cheap for two reasons:
 |---|---|
 | **Layout** | each text box's text, width and last two wraps, by its id (`layout_cache.zig`, after mygo's layout cache) |
 | **Text layouts** | cached by string and style; glyphs rasterized once into the glyph atlas |
+| **Glyph instances** | each line of plain text's, by its box's id and row, while it is drawn as it was or only moved up or down (`paint_glyphs.zig`) |
 | **Pictures** | decoded once and packed into the image atlas |
 | **Rows out of view** | measured once, then only placed until they come into view |
 | **The frame's memory** | an arena reset each frame; strings in 16 KB blocks |
@@ -44,6 +45,20 @@ boxes are made once. Immediate is cheap for two reasons:
   frame lets them all go and starts over, rasterizing its glyphs again.
   That happens with sizes that change every frame, as a zoom slider
   gives.
+
+**Glyph instances**
+
+- A line drawn as in the last frame, or only moved up or down, is
+  painted from that frame's glyph instances. Paint looks up no sprite
+  and works out no subpixel bin for it.
+- It is replayed only when its text, style, x, color, the scale, the
+  fonts and the glyph atlas are as they were.
+- Lines with spans, and lines their clip cuts, are painted anew.
+- Replayed instances are bit for bit those paint makes
+  (`tests_paint_glyphs.zig`).
+- Emitting every glyph again was most of paint: 60 to 80% of it on the
+  hill climb's text scenes, as [Rune](https://github.com/anomalyco/rune)
+  measured. Replaying halves paint on scroll, layout, caret and list.
 
 **Pictures**
 

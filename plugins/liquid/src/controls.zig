@@ -193,6 +193,33 @@ pub const CheckboxOptions = struct {
     key: ?[]const u8 = null,
 };
 
+/// The kit's check: a round stroke 0.13 of the box wide that draws
+/// itself in, from its short arm, as the fill arrives.
+const Check = struct {
+    drawn: f32,
+
+    fn draw(k: Check, p: *ui.Painter) void {
+        const b = p.size.w;
+        const pts = [3][2]f32{ .{ -0.27, 0.02 }, .{ -0.08, 0.2 }, .{ 0.29, -0.2 } };
+        var at: [3][2]f32 = undefined;
+        for (pts, 0..) |q, i| at[i] = .{ b / 2 + q[0] * b, b / 2 + q[1] * b };
+        const l1 = std.math.hypot(at[1][0] - at[0][0], at[1][1] - at[0][1]);
+        const l2 = std.math.hypot(at[2][0] - at[1][0], at[2][1] - at[1][1]);
+        const left = (l1 + l2) * std.math.clamp(k.drawn, 0, 1);
+        var line = p.path();
+        line.moveTo(at[0][0], at[0][1]);
+        if (left <= l1) {
+            const t = left / l1;
+            line.lineTo(at[0][0] + (at[1][0] - at[0][0]) * t, at[0][1] + (at[1][1] - at[0][1]) * t);
+        } else {
+            const t = (left - l1) / l2;
+            line.lineTo(at[1][0], at[1][1]);
+            line.lineTo(at[1][0] + (at[2][0] - at[1][0]) * t, at[1][1] + (at[2][1] - at[1][1]) * t);
+        }
+        p.stroke(&line, .color(.white), .{ .width = b * 0.13, .join = .round, .cap = .round });
+    }
+};
+
 /// A checkbox: a recessed box that fills with the accent as the check
 /// draws in, under a cap of glass a fifth wider than the box that swells
 /// while held. Returns true when it was flipped.
@@ -216,7 +243,7 @@ pub fn checkbox(c: *ui.Context, on: *bool, label: []const u8, opts: CheckboxOpti
     const f = std.math.clamp(fill, 0, 1);
     if (f > 0) {
         _ = c.open(.{ .absolute = true, .width = .fill, .height = .fill, .radius = r, .background = t.accent, .opacity = f, .align_items = .center, .justify = .center }, "fill");
-        if (f > 0.02) _ = ui.svg(c, ui.lucide.svg("check"), .{ .width = b * 0.72, .height = b * 0.72, .crisp = true, .color = .white });
+        if (f > 0.02) _ = ui.canvas(c, .{ .w = b, .h = b }, .{ .key = "mark" }, Check{ .drawn = f }, Check.draw);
         c.end();
     }
     const cap = b * 1.2 * (1 + (opts.swell - 1) * std.math.clamp(press, 0, 1.2));

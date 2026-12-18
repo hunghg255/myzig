@@ -110,17 +110,43 @@ test "a checkbox and the tabs take a click; the tabs' lens shows only while it t
     try tester(&t, &s);
     defer t.deinit();
     const r = try at(&t, "Remember");
+    const bare = pictures(&t);
     t.click(r[0], r[1]);
     try testing.expect(s.checked);
     t.settle(3);
+    // The mark is a drawing of its own, there while the box is checked.
+    try testing.expectEqual(bare + 1, pictures(&t));
     const resting = effects(&t);
     const m = try at(&t, "Month");
     t.click(m[0], m[1]);
     try testing.expectEqual(@as(usize, 2), s.tab);
     t.advance(0.1);
     try testing.expect(effects(&t) == resting + 1);
+    // As the kit's: the white pill is back while the slide's tail comes in.
+    t.advance(0.3);
+    try testing.expect(pill(&t) > 0.5);
     t.settle(3);
     try testing.expectEqual(resting, effects(&t));
+    t.click(r[0], r[1]);
+    t.settle(3);
+    try testing.expectEqual(bare, pictures(&t));
+}
+
+fn pictures(t: *ui.Tester) usize {
+    var n: usize = 0;
+    for (t.ctx.nodes.items) |nd| if (nd.content == .image) {
+        n += 1;
+    };
+    return n;
+}
+
+/// The tabs' white pill: how much of it shows (0 none).
+fn pill(t: *ui.Tester) f32 {
+    for (t.ctx.nodes.items) |nd| {
+        const bg = nd.style.background orelse continue;
+        if (nd.style.absolute and nd.style.radius == 20 and bg.r == 1 and bg.g == 1 and bg.a == 1) return nd.style.opacity;
+    }
+    return 0;
 }
 
 test "an action button runs, says so, and ends; start over by its state" {

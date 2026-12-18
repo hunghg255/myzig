@@ -63,7 +63,10 @@ pub fn tabs(c: *ui.Context, labels: []const []const u8, chosen: usize, opts: Tab
     };
     const x = ui.motion.animateTo(c, bar_id, "liquid.x", goal_x, slide_spring);
     const w = ui.motion.animateTo(c, bar_id, "liquid.w", goal_w, slide_spring);
-    const going = @abs(x - goal_x) > 1.5 or @abs(w - goal_w) > 1.5;
+    // The kit's rule: the lens stays clear while its middle is further
+    // than 6 % of the option's width from the option's middle, so it turns
+    // back into the pill as the spring's tail comes in, not after it.
+    const going = @abs(x + w / 2 - (goal_x + goal_w / 2)) > 0.06 * goal_w;
     const o = std.math.clamp(ui.motion.animateTo(c, bar_id, "liquid.open", if (going) 1 else 0, material.spring(16, 0.6)), 0, 1.3);
     // The white pill, under the labels; it gives way to the lens.
     if (goal_w > 0 and o < 0.98) {

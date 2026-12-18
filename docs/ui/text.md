@@ -173,7 +173,7 @@ for them.
 | macOS | CoreText's language attribute; null follows the preferred languages |
 | Windows | the locale of DirectWrite's text formats; null is the user's locale |
 | Linux | fontconfig's `lang` for fallback fonts; null reads `LC_ALL`, `LC_CTYPE`, `LANG` |
-| myzig's own reader | the language's CJK families first: Noto Sans JP or CJK JP, Yu Gothic, Meiryo, Microsoft YaHei, Malgun Gothic and more |
+| myzig's own reader | the language's CJK families first: Noto Sans JP, Yu Gothic, Meiryo, Microsoft YaHei, Malgun Gothic and more |
 
 Fonts with CFF outlines, such as most `.otf` files, are skipped by
 myzig's own reader.

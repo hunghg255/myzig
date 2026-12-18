@@ -20,6 +20,7 @@ const Context = ctx_mod.Context;
 const Window = @import("window.zig").Window;
 const surface_access = @import("surface_access.zig");
 const surface_ime = @import("surface_ime.zig");
+const ime_hooks = @import("../ui/ime.zig");
 const options = @import("build_options");
 
 /// `-Dvulkan=true`: frames are drawn with Vulkan where a driver exists
@@ -114,7 +115,7 @@ pub const Surface = struct {
             gtk.connect(area, "render", @ptrCast(&onRender), self);
             gtk.connect(area, "unrealize", @ptrCast(&onUnrealize), self);
         }
-        surface_ime.install(self);
+        gtk.connect(self.im, "commit", @ptrCast(&surface_ime.onCommit), self);
         g.gtk_container_add(window.gtkwindow.?, area);
         return self;
     }
@@ -156,7 +157,7 @@ pub const Surface = struct {
         self.last_frame_time = now;
         const r = frame_mod.run(c, self.view, &self.text, &self.instances, self.size, self.scale, self.theme(), dt, now - self.start_time);
         surface_access.afterFrame(self);
-        surface_ime.place(self);
+        if (ime_hooks.hooks) |h| h.after_frame(self);
         self.stale = true;
         gtk.api.gtk_widget_queue_draw(self.area);
         self.updateCursor();
@@ -519,7 +520,7 @@ fn onKeyPress(_: *gtk.Widget, e: *gtk.Event, data: ?*anyopaque) callconv(.c) c_i
     const in = &s.ctx.input;
     in.shift = state & gtk.shift_mask != 0;
     in.cmd = false;
-    if (surface_ime.composingKey(s, e)) return 1;
+    if (ime_hooks.hooks) |h| if (h.key(s, e)) return 1;
     const ctrl = state & gtk.control_mask != 0;
     in.ctrl = ctrl;
     const alt = state & gtk.alt_mask != 0;

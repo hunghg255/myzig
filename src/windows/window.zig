@@ -179,7 +179,7 @@ pub const Window = struct {
     /// caption buttons in the theme it drew with.
     pub fn afterFrame(self: *Window, s: *Surface) void {
         @import("surface_access.zig").afterFrame(s);
-        @import("surface_ime.zig").afterFrame(s);
+        if (@import("../ui/ime.zig").hooks) |k| k.after_frame(s);
         if (self.caption) |c| c.followTheme();
     }
 

@@ -24,17 +24,16 @@ const sans = [_][]const u8{ "Inter", "Geist", "Segoe UI", "Noto Sans", "Cantarel
 const monos = [_][]const u8{ "JetBrains Mono", "Geist Mono", "Cascadia Mono", "Consolas", "Noto Sans Mono", "DejaVu Sans Mono", "Ubuntu Mono", "Liberation Mono", "Menlo", "Courier New" };
 /// Where characters a font lacks are looked for first.
 const fallbacks = [_][]const u8{ "Noto Sans", "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols", "Noto Sans Symbols2", "Arial Unicode MS", "Symbola" };
-/// CJK families by the language whose glyph forms they draw, one a line (those with
-/// TrueType outlines are read; CFF ones, such as most of Noto Sans CJK and
-/// Source Han Sans, are skipped where they fail to load). The text's
-/// language's come first (`text_lang.zig`).
-const groups = [_]lang.Cjk{ .ja, .zh_hans, .zh_hant, .ko };
-const CjkFace = struct { face: u32, group: lang.Cjk };
+/// CJK families with TrueType outlines (Noto Sans CJK and Source Han Sans
+/// are CFF, which myzig does not read), one a line,
+/// by the language whose glyph forms they draw: the text's language's come
+/// first (`text_lang.zig`), in the order of `lang.Cjk`. Any other face
+/// that has a character follows.
 const cjk_families = [_][]const u8{
-    "Noto Sans JP\nNoto Sans CJK JP\nSource Han Sans JP\nYu Gothic\nYu Gothic UI\nMeiryo\nMS Gothic\nHiragino Sans\nHiragino Kaku Gothic ProN\nIPAexGothic\nIPAGothic\nIPAPGothic\nTakaoGothic\nVL Gothic",
-    "Noto Sans SC\nNoto Sans CJK SC\nSource Han Sans SC\nMicrosoft YaHei\nMicrosoft YaHei UI\nPingFang SC\nSimHei\nSimSun\nWenQuanYi Zen Hei\nWenQuanYi Micro Hei\nDroid Sans Fallback",
-    "Noto Sans TC\nNoto Sans CJK TC\nSource Han Sans TC\nMicrosoft JhengHei\nMicrosoft JhengHei UI\nPingFang TC\nMingLiU\nPMingLiU",
-    "Noto Sans KR\nNoto Sans CJK KR\nSource Han Sans KR\nMalgun Gothic\nApple SD Gothic Neo\nNanumGothic\nUnDotum\nGulim",
+    "Noto Sans JP\nYu Gothic\nMeiryo\nMS Gothic\nIPAGothic",
+    "Noto Sans SC\nMicrosoft YaHei\nSimHei\nWenQuanYi Zen Hei",
+    "Noto Sans TC\nMicrosoft JhengHei\nMingLiU",
+    "Noto Sans KR\nMalgun Gothic\nNanumGothic\nGulim",
 };
 
 extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
@@ -53,13 +52,9 @@ pub const Db = struct {
     scanned: bool = false,
     /// Characters' fallback faces, found once (null: none has it).
     found: std.AutoHashMapUnmanaged(u21, ?u32) = .empty,
-    /// The language whose CJK fonts are tried first, and the face the
-    /// last CJK character was found in.
-    cjk: lang.Cjk = .none,
-    /// The installed CJK families' faces, in the order they are tried.
-    cjk_faces: std.ArrayList(CjkFace) = .empty,
-    cjk_ready: bool = false,
-    cjk_weight: u16 = 0,
+    /// The language whose CJK fonts are tried first; null: the locale's,
+    /// read when a CJK character is first looked for.
+    cjk: ?lang.Cjk = null,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io) Db {
         return .{ .gpa = gpa, .io = io };
@@ -75,7 +70,6 @@ pub const Db = struct {
         }
         db.loaded.deinit(db.gpa);
         db.found.deinit(db.gpa);
-        db.cjk_faces.deinit(db.gpa);
     }
 
     /// Adds the faces of the fonts in the system's font folders.
@@ -190,11 +184,10 @@ pub const Db = struct {
         return &l.font;
     }
 
-    /// Tries the CJK fonts of `c` first; characters are looked for again.
-    pub fn setLanguage(db: *Db, c: lang.Cjk) void {
-        if (c == db.cjk) return;
+    /// Tries the CJK fonts of `c` first (null: the locale's); characters
+    /// are looked for again.
+    pub fn setLanguage(db: *Db, c: ?lang.Cjk) void {
         db.cjk = c;
-        db.cjk_ready = false;
         db.found.clearRetainingCapacity();
     }
 
@@ -230,53 +223,23 @@ pub const Db = struct {
         return null;
     }
 
-    /// A CJK font that has `cp`: the language's families first, then the
-    /// others' (their faces nearest `weight`, found once, and those that
-    /// cannot be read dropped).
+    /// A CJK font that has `cp`: of its script's language (kana Japanese,
+    /// hangul Korean) or the text's first, then the others'.
     fn findCjk(db: *Db, cp: u21, weight: u16) ?u32 {
-        if (!db.cjk_ready or db.cjk_weight != weight) db.orderCjk(weight);
-        // Kana are Japanese, hangul Korean, bopomofo Chinese (traditional),
-        // whatever the language: their fonts first.
-        const own = lang.scriptLang(cp);
-        for (0..2) |pass| {
-            if (pass == 0 and own == .none) continue;
-            var i: usize = 0;
-            while (i < db.cjk_faces.items.len) {
-                const e = db.cjk_faces.items[i];
-                if (pass == 0 and e.group != own) {
-                    i += 1;
-                    continue;
-                }
-                const f = db.load(e.face) orelse {
-                    _ = db.cjk_faces.orderedRemove(i);
-                    continue;
-                };
-                if (f.glyphIndex(cp) != 0) return e.face;
-                i += 1;
-            }
-        }
-        return null;
-    }
-
-    fn orderCjk(db: *Db, weight: u16) void {
-        db.cjk_ready = true;
-        db.cjk_weight = weight;
-        db.cjk_faces.clearRetainingCapacity();
-        const first: usize = switch (db.cjk) {
-            .none, .ja => 0,
-            .zh_hans => 1,
-            .zh_hant => 2,
-            .ko => 3,
+        const text_lang = db.cjk orelse blk: {
+            const c = lang.cjkOf(env("LC_ALL") orelse env("LC_CTYPE") orelse env("LANG") orelse "");
+            db.cjk = c;
+            break :blk c;
         };
+        const own = lang.scriptLang(cp);
+        const first = @backingInt(if (own != .none) own else text_lang) -| 1;
         for (0..cjk_families.len) |k| {
-            const g = if (k == 0) first else if (k <= first) k - 1 else k;
-            var names = std.mem.splitScalar(u8, cjk_families[g], '\n');
+            var names = std.mem.splitScalar(u8, cjk_families[if (k == 0) first else if (k <= first) k - 1 else k], '\n');
             while (names.next()) |n| if (db.family(n, weight, false)) |face| {
-                for (db.cjk_faces.items) |e| {
-                    if (e.face == face) break;
-                } else db.cjk_faces.append(db.gpa, .{ .face = face, .group = groups[g] }) catch return;
+                if (db.load(face)) |f| if (f.glyphIndex(cp) != 0) return face;
             };
         }
+        return null;
     }
 };
 
@@ -293,7 +256,7 @@ test "CJK families: the language's first" {
     defer db.deinit();
     db.scanned = true;
     db.setLanguage(.ko);
-    try std.testing.expectEqual(lang.Cjk.ko, db.cjk);
+    try std.testing.expectEqual(lang.Cjk.ko, db.cjk.?);
     // No fonts: none found, and nothing breaks.
     try std.testing.expect(db.fallback(0x65e5, 400) == null);
     try std.testing.expect(isCjk(0x65e5) and isCjk(0xac00) and !isCjk('a'));

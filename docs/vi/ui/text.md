@@ -159,7 +159,7 @@ Tiếng Trung, Nhật và Hàn dùng chung nhiều ký tự nhưng mỗi nơi v�
 | macOS | thuộc tính ngôn ngữ của CoreText; null thì theo các ngôn ngữ ưu tiên |
 | Windows | locale của text format DirectWrite; null là locale của người dùng |
 | Linux | `lang` của fontconfig cho font dự phòng; null thì đọc `LC_ALL`, `LC_CTYPE`, `LANG` |
-| Trình đọc font riêng của myzig | các họ CJK của ngôn ngữ đó được thử trước: Noto Sans JP hoặc CJK JP, Yu Gothic, Meiryo, Microsoft YaHei, Malgun Gothic và các họ khác |
+| Trình đọc font riêng của myzig | các họ CJK của ngôn ngữ đó được thử trước: Noto Sans JP, Yu Gothic, Meiryo, Microsoft YaHei, Malgun Gothic và các họ khác |
 
 Trình đọc font riêng của myzig bỏ qua font có đường viền CFF, như phần lớn file `.otf`.
 

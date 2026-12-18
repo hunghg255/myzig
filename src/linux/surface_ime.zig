@@ -5,10 +5,14 @@
 //! (Backspace, Enter and arrows edit the composition); and the candidate
 //! window is placed at the caret after each frame. A commit outside a key
 //! press (an input method that answers later) is a frame of its own.
+//! Linked only by apps with text fields, through `ui/ime.zig`'s hooks.
 const std = @import("std");
 const gtk = @import("gtk.zig");
 const ctx_mod = @import("../ui/context.zig");
 const Surface = @import("surface.zig").Surface;
+const Hooks = @import("../ui/ime.zig").Hooks;
+
+pub const hooks: Hooks = .{ .after_frame = afterFrame, .key = key, .commit = commit };
 
 pub const State = struct {
     /// Within a key press: commits wait for its frame (`Surface.committed`).
@@ -17,33 +21,50 @@ pub const State = struct {
     composing: bool = false,
     /// The field it composes in.
     field: u64 = 0,
+    /// The preedit signals are connected.
+    installed: bool = false,
     /// The caret's place last told to the input method.
     placed: gtk.Rectangle = .{ .x = -1, .y = -1, .width = 0, .height = 0 },
 };
 
-pub fn install(s: *Surface) void {
-    gtk.connect(s.im, "commit", @ptrCast(&onCommit), s);
-    gtk.connect(s.im, "preedit-changed", @ptrCast(&onPreedit), s);
-    gtk.connect(s.im, "preedit-end", @ptrCast(&onPreedit), s);
+fn afterFrame(p: *anyopaque) void {
+    const s: *Surface = @ptrCast(@alignCast(p));
+    if (!s.ime.installed) {
+        s.ime.installed = true;
+        gtk.connect(s.im, "preedit-changed", @ptrCast(&onPreedit), s);
+        gtk.connect(s.im, "preedit-end", @ptrCast(&onPreedit), s);
+    }
+    place(s);
 }
 
 fn of(data: ?*anyopaque) *Surface {
     return @ptrCast(@alignCast(data));
 }
 
-/// Gives a key press to the input method; nonzero if it took it.
+/// Gives a key press to the input method; nonzero if it took it. Every
+/// app's (with or without text fields): commits wait for the key's frame.
 pub fn filter(s: *Surface, e: *gtk.Event) c_int {
     s.ime.in_key = true;
     defer s.ime.in_key = false;
     return gtk.api.gtk_im_context_filter_keypress(s.im, e);
 }
 
+/// What the input method commits: within a key press, the key's text;
+/// outside one (an input method that answers later), a frame of its own
+/// where an app has text fields. Every app's.
+pub fn onCommit(_: *anyopaque, str: [*:0]const u8, data: ?*anyopaque) callconv(.c) void {
+    const s = of(data);
+    if (!s.ime.in_key) if (@import("../ui/ime.zig").hooks) |h| return h.commit(s, std.mem.span(str));
+    s.committed.appendSlice(s.gpa, std.mem.span(str)) catch {};
+}
+
 /// While composing, a key press goes to the input method before the view;
 /// true if it took it (its commit, if any, applied).
-pub fn composingKey(s: *Surface, e: *gtk.Event) bool {
+fn key(p: *anyopaque, ev: *anyopaque) bool {
+    const s: *Surface = @ptrCast(@alignCast(p));
     if (!s.ime.composing or s.ctx.focused_text == null) return false;
     s.committed.clearRetainingCapacity();
-    if (filter(s, e) == 0) return false;
+    if (filter(s, @ptrCast(@alignCast(ev))) == 0) return false;
     if (s.committed.items.len > 0) {
         s.ctx.input.chars = s.committed.items;
         s.frame();
@@ -58,12 +79,9 @@ fn run(s: *Surface, op: ctx_mod.TextOp) void {
     s.ctx.input.ops = &.{};
 }
 
-fn onCommit(_: *anyopaque, str: [*:0]const u8, data: ?*anyopaque) callconv(.c) void {
-    const s = of(data);
-    const t = std.mem.span(str);
-    if (s.ime.in_key) {
-        s.committed.appendSlice(s.gpa, t) catch {};
-    } else if (s.ctx.focused_text != null and t.len > 0) run(s, .{ .insert = t });
+fn commit(p: *anyopaque, t: []const u8) void {
+    const s: *Surface = @ptrCast(@alignCast(p));
+    if (s.ctx.focused_text != null and t.len > 0) run(s, .{ .insert = t });
 }
 
 fn onPreedit(_: *anyopaque, data: ?*anyopaque) callconv(.c) void {
@@ -90,7 +108,7 @@ fn byteOf(t: []const u8, chars: c_int) usize {
 /// Tells the input method where the caret is, when it moved, so that its
 /// candidate window sits by it; a composition is dropped when its field
 /// loses the focus.
-pub fn place(s: *Surface) void {
+fn place(s: *Surface) void {
     const id: u64 = if (s.ctx.focused_text) |f| f.id else 0;
     if (id != s.ime.field) {
         s.ime.field = id;

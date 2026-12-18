@@ -61,7 +61,7 @@ pub const Engine = struct {
 
     /// Text in language `tag` (BCP 47; null: the user's locale): the
     /// locale of text formats, which DirectWrite picks fallback fonts for.
-    pub fn setLanguage(e: *Engine, tag: ?[]const u8) void {
+    pub fn setLanguage(e: *Engine, tag: ?[]const u8, _: @import("text_lang.zig").Cjk) void {
         e.locale = api.userLocale(&e.locale_buf);
         if (tag) |t| {
             const name = t[0 .. std.mem.indexOfAny(u8, t, ".@") orelse t.len];

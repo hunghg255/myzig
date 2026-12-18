@@ -191,9 +191,9 @@ pub const TextSystem = struct {
     /// Text in language `tag` (BCP 47; null: the locale's), for its CJK fonts.
     pub fn setLanguage(self: *TextSystem, tag: ?[]const u8) void {
         if (!self.lang.update(tag)) return;
-        const eff = tag orelse lang_mod.fromEnv();
-        self.db.setLanguage(lang_mod.cjkOf(eff orelse ""));
-        if (has_engine) if (self.engine) |e| e.setLanguage(eff);
+        const c = lang_mod.cjkOf(tag orelse "");
+        self.db.setLanguage(if (tag != null) c else null);
+        if (has_engine) if (self.engine) |e| e.setLanguage(tag, c);
         self.dropCaches();
     }
 

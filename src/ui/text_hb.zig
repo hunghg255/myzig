@@ -59,8 +59,7 @@ pub const Engine = struct {
     order: std.ArrayList(u32) = .empty,
     text: std.ArrayList(u8) = .empty,
     scratch: std.ArrayList(u8) = .empty,
-    /// The text's language for fontconfig (`setLanguage`).
-    lang_buf: [16]u8 = undefined,
+    /// The text's language for fontconfig (`setLanguage`): its CJK forms.
     lang: ?[:0]const u8 = null,
 
     const Seg = struct { start: u32, end: u32, level: u8, face: usize, size: f32 };
@@ -177,10 +176,10 @@ pub const Engine = struct {
         return ok;
     }
 
-    /// Text in language `tag` (BCP 47 or POSIX; null: fontconfig's own
-    /// guess): characters a style's face lacks are looked for again.
-    pub fn setLanguage(e: *Engine, tag: ?[]const u8) void {
-        e.lang = lang.fcLang(tag, &e.lang_buf);
+    /// Text in language `tag` whose CJK forms are `c` (none: fontconfig's
+    /// own guess): characters a style's face lacks are looked for again.
+    pub fn setLanguage(e: *Engine, _: ?[]const u8, c: lang.Cjk) void {
+        e.lang = lang.fcName(c);
         e.fallbacks.clearRetainingCapacity();
     }
 

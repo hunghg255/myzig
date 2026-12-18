@@ -6,13 +6,20 @@
 //! `WM_IME_COMPOSITION` here, not passing it to `DefWindowProc`, keeps the
 //! result from also arriving as `WM_CHAR`. imm32.dll is loaded when a
 //! composition first starts. Without a focused field, messages go to the
-//! default (the system's own composition window). A composition whose
+//! default (the system's own composition window). Linked only by apps with
+//! text fields, through `ui/ime.zig`'s hooks. A composition whose
 //! field loses the focus (a click elsewhere) is cancelled in the IME, so
 //! that it does not go on in the next field.
 const std = @import("std");
 const w = @import("win32.zig");
 const ctx_mod = @import("../ui/context.zig");
 const Surface = @import("surface.zig").Surface;
+
+pub const hooks: @import("../ui/ime.zig").Hooks = .{ .after_frame = afterFrame, .message = message };
+
+fn message(p: *anyopaque, h: *anyopaque, msg: u32, wp: usize, lp: isize) ?isize {
+    return handle(@ptrCast(@alignCast(p)), @ptrCast(h), msg, wp, lp);
+}
 
 const WM_IME_STARTCOMPOSITION = 0x010D;
 const WM_IME_ENDCOMPOSITION = 0x010E;
@@ -62,7 +69,7 @@ fn load() ?*const Imm {
 }
 
 /// The window procedure's part for input methods; null for the default.
-pub fn handle(s: *Surface, h: w.HWND, msg: u32, wp: w.WPARAM, lp: w.LPARAM) ?w.LRESULT {
+fn handle(s: *Surface, h: w.HWND, msg: u32, wp: w.WPARAM, lp: w.LPARAM) ?w.LRESULT {
     switch (msg) {
         // myzig draws the composition: not the system's window for it.
         WM_IME_SETCONTEXT => return w.DefWindowProcW(h, msg, wp, @bitCast(@as(usize, @bitCast(lp)) & ~ISC_SHOWUICOMPOSITIONWINDOW)),
@@ -105,7 +112,8 @@ pub fn handle(s: *Surface, h: w.HWND, msg: u32, wp: w.WPARAM, lp: w.LPARAM) ?w.L
 }
 
 /// After a frame: a composition whose field lost the focus is cancelled.
-pub fn afterFrame(s: *Surface) void {
+fn afterFrame(p: *anyopaque) void {
+    const s: *Surface = @ptrCast(@alignCast(p));
     const c = composing orelse return;
     if (c.s != s) return;
     if (s.ctx.focused_text) |f| if (f.id == c.field) return;

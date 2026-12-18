@@ -12,11 +12,15 @@ const std = @import("std");
 const utf8 = @import("utf8.zig");
 
 /// Whether a line may break before byte `i` of `s` (a character's first
-/// byte), for its CJK characters; spaces are the caller's.
-pub fn before(s: []const u8, i: usize) bool {
+/// byte), for its CJK characters; spaces are the caller's. ASCII on both
+/// sides answers inline; the tables are looked at past it.
+pub inline fn before(s: []const u8, i: usize) bool {
     if (i == 0 or i >= s.len) return false;
-    // ASCII on both sides: never.
     if (s[i] < 0x80 and s[i - 1] < 0x80) return false;
+    return beforeWide(s, i);
+}
+
+noinline fn beforeWide(s: []const u8, i: usize) bool {
     var j = i - 1;
     while (j > 0 and (s[j] & 0xc0) == 0x80) j -= 1;
     const prev = utf8.decode(s[j..i]) catch return false;

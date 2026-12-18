@@ -11,9 +11,9 @@
 //! half-written syntax will most likely become (`heal.zig`) and lines that
 //! could still turn into something else wait for what follows them.
 const std = @import("std");
-const utf8 = @import("../utf8.zig");
 const blocks_mod = @import("blocks.zig");
 const inlines_mod = @import("inlines.zig");
+const restart = @import("restart.zig");
 
 pub const none: u32 = std.math.maxInt(u32);
 
@@ -168,12 +168,12 @@ pub const Document = struct {
     /// Normalized label → the first definition of it in `defs`.
     refs: std.StringHashMapUnmanaged(u32) = .empty,
     refs_rev: u32 = 0,
-    /// Where parsing restarts as text is appended: the offset of the first
-    /// line of the outermost block open after the last complete line (or
-    /// that line's end), and the index of the first block parsed from there.
-    restart: u32 = 0,
-    restart_at: u32 = 1,
+    /// Where parsing restarts as text is appended (`restart.zig`).
+    rs: restart.Restart = .{},
     streaming: bool = false,
+    /// The key `setStream` was last given: while it is the same, the
+    /// source only grew.
+    stream_key: ?u64 = null,
     /// The block holding the end (a paragraph, heading or table cell), or none.
     tail: u32 = none,
     /// Where the source shown ends: text held back while streaming is past it.
@@ -216,8 +216,7 @@ pub const Document = struct {
         if (d.defs.items.len > 0) d.refs_rev +%= 1;
         d.defs.clearRetainingCapacity();
         d.refs.clearRetainingCapacity();
-        d.restart = 0;
-        d.restart_at = 1;
+        d.rs = .{};
         d.tail = none;
     }
 
@@ -298,6 +297,28 @@ pub const Document = struct {
         d.parseTail();
     }
 
+    /// Makes `s` the source as `set` does, trusting `key`: while it is the
+    /// key last given, `s` is the last source with text appended, so the
+    /// source before is not compared again (only its first and last
+    /// bytes, against a mistake). Give a key that changes whenever the
+    /// text is replaced or edited, not only appended to: a message's id
+    /// and how many times it was edited, as a chat keeps them.
+    pub fn setStream(d: *Document, s: []const u8, key: u64) void {
+        const old = d.src.items;
+        if (d.stream_key == key and s.len >= old.len and sameEdges(old, s)) {
+            if (s.len > old.len) d.append(s[old.len..]);
+            return;
+        }
+        d.set(s);
+        d.stream_key = key;
+    }
+
+    /// Whether `s` starts and ends its first `old.len` bytes as `old` does.
+    fn sameEdges(old: []const u8, s: []const u8) bool {
+        const n = @min(old.len, 32);
+        return std.mem.eql(u8, old[0..n], s[0..n]) and std.mem.eql(u8, old[old.len - n ..], s[old.len - n .. old.len]);
+    }
+
     /// Reads other syntax: parses the source again.
     pub fn setExtensions(d: *Document, ext: Extensions) void {
         d.ext = ext;
@@ -326,35 +347,28 @@ pub const Document = struct {
     fn parseTail(d: *Document) void {
         // The caches of the blocks parsed again last time, not taken.
         d.freeOld();
-        d.truncate(d.restart_at, d.restart);
+        restart.truncate(d);
         var cut = d.displayCut();
-        blocks_mod.parse(d, d.restart, cut);
+        blocks_mod.parse(d, cut);
         if (d.streaming and d.ext.tables) {
             // A table's header waits for its delimiter row.
             const c = d.heldTableRow(cut);
             if (c < cut) {
-                d.truncate(d.restart_at, d.restart);
-                blocks_mod.parse(d, d.restart, c);
+                restart.truncate(d);
+                blocks_mod.parse(d, c);
                 cut = c;
             }
         }
         d.cut = cut;
     }
 
-    /// Drops blocks from index `at` (whose first line starts at `off`),
-    /// keeping their caches to hand back, and the definitions from there.
-    fn truncate(d: *Document, at: u32, off: u32) void {
-        if (at < d.blocks.items.len) {
-            const b = d.blocks.items[at];
-            d.segs.shrinkRetainingCapacity(b.p.seg_mark);
-            d.strings.shrinkRetainingCapacity(b.p.str_mark);
-            d.aligns.shrinkRetainingCapacity(b.p.align_mark);
-            for (d.blocks.items[at..]) |*x| if (x.cache) |cache| {
-                d.old.append(d.gpa, cache) catch cache.destroy(d.gpa);
-                x.cache = null;
-            };
-            d.blocks.shrinkRetainingCapacity(at);
-        }
+    /// Keeps the cache of a block parsed again, to hand back.
+    pub fn keepOld(d: *Document, cache: *Cache) void {
+        d.old.append(d.gpa, cache) catch cache.destroy(d.gpa);
+    }
+
+    /// Drops the definitions from offset `off` on.
+    pub fn dropDefsFrom(d: *Document, off: u32) void {
         var removed = false;
         while (d.defs.items.len > 0 and d.defs.items[d.defs.items.len - 1].at >= off) {
             const df = d.defs.pop().?;
@@ -366,18 +380,6 @@ pub const Document = struct {
             removed = true;
         }
         if (removed) d.refs_rev +%= 1;
-        // The root is open again, after the last top-level block kept.
-        const root = &d.blocks.items[0];
-        root.p.open = true;
-        root.p.last_child = none;
-        // The block before the cut is in the last top-level block kept.
-        if (d.blocks.items.len > 1) {
-            var i: u32 = @intCast(d.blocks.items.len - 1);
-            while (d.blocks.items[i].parent != 0) i = d.blocks.items[i].parent;
-            root.p.last_child = i;
-        }
-        root.next = @intCast(d.blocks.items.len);
-        d.tail = none;
     }
 
     fn dropBlocks(d: *Document, at: usize) void {
@@ -531,59 +533,9 @@ pub const Document = struct {
         if (!gop.found_existing) gop.value_ptr.* = @intCast(d.defs.items.len - 1);
         d.refs_rev +%= 1;
     }
-
 };
 
-/// A label as definitions match it: case folded (ASCII, Latin, Greek and
-/// Cyrillic), runs of whitespace one space, trimmed. Null if it is too
-/// long for `buf`.
-pub fn normalizeLabel(label: []const u8, buf: []u8) ?[]const u8 {
-    var n: usize = 0;
-    var space = false;
-    const t = std.mem.trim(u8, label, &std.ascii.whitespace);
-    var i: usize = 0;
-    while (i < t.len) {
-        const c = t[i];
-        if (std.ascii.isWhitespace(c)) {
-            space = true;
-            i += 1;
-            continue;
-        }
-        if (n + 8 >= buf.len) return null;
-        if (space) {
-            buf[n] = ' ';
-            n += 1;
-            space = false;
-        }
-        if (c < 0x80) {
-            buf[n] = std.ascii.toLower(c);
-            n += 1;
-            i += 1;
-            continue;
-        }
-        const len = @min(t.len - i, std.unicode.utf8ByteSequenceLength(c) catch 1);
-        const cp = utf8.decode(t[i .. i + len]) catch {
-            buf[n] = c;
-            n += 1;
-            i += 1;
-            continue;
-        };
-        i += len;
-        if (cp == 0xdf or cp == 0x1e9e) {
-            @memcpy(buf[n .. n + 2], "ss");
-            n += 2;
-            continue;
-        }
-        const f: u21 = switch (cp) {
-            0xc0...0xd6, 0xd8...0xde, 0x391...0x3a1, 0x3a3...0x3a9, 0x410...0x42f => cp + 0x20,
-            0x400...0x40f => cp + 0x50,
-            0x100...0x17f => if (cp % 2 == 0) cp + 1 else cp,
-            else => cp,
-        };
-        n += std.unicode.utf8Encode(f, buf[n .. n + 4]) catch 0;
-    }
-    return buf[0..n];
-}
+pub const normalizeLabel = @import("labels.zig").normalizeLabel;
 
 pub fn lineStart(s: []const u8, off: usize) usize {
     var i = off;

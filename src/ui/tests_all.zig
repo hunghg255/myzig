@@ -196,6 +196,7 @@ test {
     _ = @import("markdown/tests_spec_b.zig");
     _ = @import("markdown/tests_spec_gfm.zig");
     _ = @import("markdown/tests_parser.zig");
+    _ = @import("markdown/tests_restart.zig");
     _ = @import("markdown/tests_view.zig");
     _ = @import("markdown/tests_stream.zig");
     // CoreText's fast path, on macOS.

@@ -185,13 +185,28 @@ pub fn label(c: *ui.Context, trigger: Trigger, t: Tokens, look: Label) void {
             var view = std.unicode.Utf8View.initUnchecked(trigger.label);
             var chars = view.iterator();
             var n: usize = 0;
+            // Letters whose blurs are within a step of each other share
+            // one blurred box: a blur is drawn once for the box (the CPU
+            // renderer blurs each box apart), and so near a blur shows no
+            // step. A letter not yet to be seen takes none.
+            var group: ?f32 = null;
             while (chars.nextCodepointSlice()) |ch| : (n += 1) {
-                c.keyed(n);
                 const k = letter(spell, n);
-                _ = c.open(.{ .blur = blur + k[2] }, null);
-                ui.text(c, ch, .{ .size = trigger.size, .weight = trigger.weight, .color = shade(text_color, k[1]).alpha(alpha * k[0]) });
-                c.end();
+                const a = if (alpha * k[0] < 0.03) 0 else alpha * k[0];
+                const b = blur + k[2];
+                const q: ?f32 = if (a == 0 or b * c.scale < 1) null else @max(@round(b / blur_step), 1) * blur_step;
+                if (group != q) {
+                    if (group != null) c.end();
+                    if (q) |v| {
+                        c.keyed(n);
+                        _ = c.open(.{ .direction = .row, .blur = v }, null);
+                    }
+                    group = q;
+                }
+                c.keyed(n);
+                ui.text(c, ch, .{ .size = trigger.size, .weight = trigger.weight, .color = shade(text_color, k[1]).alpha(a) });
             }
+            if (group != null) c.end();
             c.end();
         } else {
             if (blur > 0) _ = c.open(.{ .blur = blur }, "liquid.label");
@@ -202,8 +217,12 @@ pub fn label(c: *ui.Context, trigger: Trigger, t: Tokens, look: Label) void {
     if (trigger.chevron) icon(c, ui.lucide.svg("chevron-down"), shade(t.text, letter(spell, 0)[1]).alpha(0.6 * look.icons * letter(spell, 0)[0]), blur + letter(spell, 0)[2]);
 }
 
+/// How far apart (points) blurs of letters spelled together are drawn.
+const blur_step = 1;
+
 /// A 16 point icon in `color`, softened by `blur`.
-fn icon(c: *ui.Context, svg: []const u8, color: ui.Color, blur: f32) void {
+fn icon(c: *ui.Context, svg: []const u8, color: ui.Color, blur_in: f32) void {
+    const blur = if (color.a < 0.03 or blur_in * c.scale < 0.5) 0 else blur_in;
     if (blur > 0) _ = c.open(.{ .blur = blur }, null);
     _ = ui.svg(c, svg, .{ .width = 16, .height = 16, .crisp = true, .color = color });
     if (blur > 0) c.end();

@@ -146,14 +146,23 @@ test "a dropdown's label comes back letter by letter after a pick, but at once a
     const r = try at(&t, "Rename");
     t.click(r[0], r[1]);
     try testing.expectEqual(@as(?usize, 0), s.chose);
-    // While it spells itself back, the label is drawn a letter at a time.
+    // While it spells itself back, the label is drawn a letter at a time,
+    // and letters blurred alike share a box: each blurred box is a layer
+    // the CPU blurs on its own, so one per letter would cost a frame.
     var spelled = false;
+    var most: usize = 0;
     var n: usize = 0;
     while (n < 60) : (n += 1) {
         t.advance(0.016);
         if (s.options.spelled != null and t.hasText("O")) spelled = true;
+        var blurred: usize = 0;
+        for (t.ctx.nodes.items) |node| {
+            if (node.style.blur > 0) blurred += 1;
+        }
+        most = @max(most, blurred);
     }
     try testing.expect(spelled);
+    try testing.expect(most <= 5);
     t.settle(2);
     try testing.expect(t.hasText("Options"));
     // Escape: the panel goes at once and the label is there whole.

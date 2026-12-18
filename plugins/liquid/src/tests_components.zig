@@ -201,8 +201,15 @@ test "slide to confirm confirms past nine tenths and springs back short of it" {
     try tester(&t, &s);
     defer t.deinit();
     const w = try at(&t, "Slide to stop");
-    // The track is 288 wide, centred on its words.
-    const x0 = w[0] - 144 + 30;
+    // As the kit's, the words are centred in the track right of the
+    // thumb's place: the track is 288 wide and 64 high, so they stand
+    // 176 from its left.
+    const track = for (t.ctx.nodes.items) |n| {
+        const r = n.rect;
+        if (r.w == 288 and r.h == 64 and w[0] > r.x and w[0] < r.x + r.w and w[1] > r.y and w[1] < r.y + r.h) break r;
+    } else return error.NoTrack;
+    try testing.expectApproxEqAbs(track.x + 176, w[0], 1);
+    const x0 = track.x + 32;
     t.drag(x0, w[1], x0 + 120, w[1]);
     try testing.expect(!s.slide.done);
     t.settle(3);

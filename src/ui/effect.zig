@@ -117,9 +117,25 @@ pub const Coarse = struct {
     floats: *const fn (aw: usize) usize,
     /// Rows a chunk of the effect goes over at least.
     rows: usize,
+    /// How far apart the grid's pixels round a pixel may be, in any of
+    /// their premultiplied channels, for it to be drawn from them: 3
+    /// levels, and the twin's own dither on top (`coarseWithin`).
+    tolerance: f32 = 3.0 / 255.0,
 };
 /// `Shader.cpu_coarse` for a twin drawn at every other pixel.
 pub const coarse: *const Coarse = &@import("raster_coarse.zig").coarse;
+
+/// `coarse` for a twin that dithers its color by up to `dither` levels
+/// from one pixel to the next: the grid's pixels round a pixel may be
+/// that much further apart, as the mean between them drops the dither.
+pub fn coarseWithin(comptime dither: f32) *const Coarse {
+    return comptime blk: {
+        var c = @import("raster_coarse.zig").coarse;
+        c.tolerance += dither / 255.0;
+        const out = c;
+        break :blk &out;
+    };
+}
 
 /// How the CPU renderer makes a backdrop's coarser copies: the floats
 /// they take, and their rows from rows of the backdrop's texels.

@@ -137,6 +137,12 @@ flat; over it is a white pill that turns to clear glass while held
   it buds off again on the kit's slow spring, ω 5, ζ 0.72.
 - Each new label comes in letter by letter, 0.25 s each, 0.01 s apart.
 - `ActionOptions.color` is the glass's tint, `#0a6cff` by default.
+- `ActionOptions.sweep` turns the page when the action succeeds, as the
+  kit's `sweep` does. The button is drawn over the page then, so the
+  lean and the band pass under it.
+- On success it sets `ActionState.turn`. The caller clears it and turns a
+  `Sweep` with `liquid.action_sweep`, from `liquid.sweepFrom(c, rect, .top)`.
+  `ActionState.rect` is the button's last place.
 - A `GroupItem`'s `icon` is an SVG document, such as `ui.lucide.svg("archive")`.
 - `liquid.pill(dark)` is the glass these use: white on a light page, smoky on a dark one.
 
@@ -163,11 +169,25 @@ neck that stretches and snaps, as the kit's.
 
 - A `Trigger` has `label`, `icon`, `chevron`, `round`, `width`, `height` and `weight`.
 - `PopupOptions` places the panel: `width`, `above`, `center`, `gap`.
-- A press outside the panel shuts it.
+- A press outside the panel, or Escape, shuts it.
+- `PopupOptions.over` opens the panel over its trigger, centred on it, as
+  the kit's dropdown menu with `over="center"` and its popover do (MORPH):
+  - The press throws the trigger down. Its label goes at once.
+  - 0.1 s later the card grows out of the trigger's box. The side with
+    further to go runs on ω 30, ζ 1; the other on ω 16, ζ 0.58.
+  - It is carried 60 points above its place and comes down on ω 9.
+  - It is a pill on the way, and takes its corners as it settles (ω 12).
+    The content comes in with it, as large as the glass is far along.
+  - Shut, the content goes in 0.12 s and the card slides back on ω 14, ζ 1.
 - It grows on ω 15, ζ 0.72, and shuts on ω 20, ζ 1.
-- A select opens on ω 11, ζ 1 and shuts on ω 26, ζ 0.7. Its neck lets go
-  at a tenth of the way, with a recoil.
+- A select opens on ω 11, ζ 1. Its neck lets go at a tenth of the way,
+  with a recoil.
 - Its options rise in one by one, 0.06 s apart.
+- It shuts as its opening played backwards, at 26/11 of the pace, as the
+  kit's does. The settled end of the opening is skipped.
+- Opened, it highlights the chosen option, or the first. A pick lights
+  the list where it is pressed.
+- `SelectOptions.disabled` lists options shown at 40% and not picked.
 - `SelectOptions` has `tokens`, `dark`, `width` (256), `height` (48) and
   `gap` (12).
 
@@ -177,14 +197,22 @@ neck that stretches and snaps, as the kit's.
 |---|---|
 | `dialog(c, *bool, opts)` | a pane over the dimmed window; fill it, then `c.end()` twice |
 | `accordion(c, items, open, tone)` | pills that open into cards; returns the open one |
-| `toast(c, *ToastState, news, tone)` | stands at the foot of the window for 4 s |
+| `toast(c, *ToastState, news, opts)` | stands at the window's top right for 5 s |
 | `field(c, *ui.TextBuffer, opts)` | a frosted text field; its clear button is a droplet of it |
 | `search(c, *SearchState, *ui.TextBuffer, layers, opts)` | the result picked; its layers bud off as droplets |
 | `reel(c, wheels, opts)` | wheels of values that turn like a drum |
 
 - `liquid.Tone` is `tokens` and `dark` together.
 - A press on the dimmed window shuts a dialog. It rises on ω 14, ζ 0.55.
-- Set `ToastState.since` to `c.time` to show a toast.
+- Set `ToastState.since` to `c.time` to show a toast. Its action shuts it.
+- The page meets it as the kit's does (`gatherPage`):
+  - 48 ms after it is shown, the page leans in towards its place for 0.36 s.
+  - Halfway in, the toast comes up from 0.8 of its size (stiffness 256, damping 19.2).
+  - The page lets go over 0.22 s, and a ripple runs out from the place in 1.1 s.
+- `ToastOptions` has `look`, `gather` (true) and `stays` (5 s).
+  `gather = false`, or reduced motion, leaves the page still.
+- `liquid.Gather` is the lean and the ripple alone: `start(c, point, tune)`,
+  then `draw(c, keep)` each frame. `GatherTune` holds the kit's numbers.
 - A field's clear button pinches off its end while there is text.
   `clearable = false` leaves it out.
 - Set `FieldOptions.invalid_at` to `c.time` when the value fails. The
@@ -335,6 +363,17 @@ turn, ms a frame:
   (`cpu_levels`) twice, not sixteen times on a spiral.
 - lavapipe runs Vulkan on the CPU, so its numbers are no GPU's.
 - The hillclimb scene `turn` measures it.
+
+The page leaning in for a toast and for an action's sweep, a test page at
+1280×800, 1x, every frame drawn whole by the CPU renderer, ms a frame:
+
+| | worst |
+|---|---|
+| a toast coming in, its ripple running out | 4.5 to 5.6 |
+| an action's sweep from the top | 9.4 to 12.4 |
+
+- The sweep's worst frames are while the page leans in: its ring covers
+  most of the window then. Once the band runs, a frame takes under 2 ms.
 
 ## Tests
 

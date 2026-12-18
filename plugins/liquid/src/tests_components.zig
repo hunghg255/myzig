@@ -259,7 +259,7 @@ test "an accordion's pill opens into its card and shuts again" {
     try testing.expect(!t.hasText("Five prayers a day."));
 }
 
-test "a toast stands four seconds, then goes" {
+test "a toast stands five seconds, then goes" {
     var s: Demo = .{};
     var t: ui.Tester = undefined;
     try tester(&t, &s);

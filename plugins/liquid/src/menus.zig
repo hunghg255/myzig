@@ -6,6 +6,7 @@ const ui = @import("myzig").ui;
 const material = @import("material.zig");
 const controls = @import("controls.zig");
 const pieces = @import("pieces.zig");
+const morph = @import("morph.zig");
 const Tokens = controls.Tokens;
 
 /// The grow, after the kit's: ω15 ζ.72 open, a little stiffer closing.
@@ -16,6 +17,8 @@ pub const PopupState = struct {
     open: bool = false,
     /// The panel's content box, whose size the glass grows to.
     inner: u64 = 0,
+    /// The springs of a popup that opens `over` its trigger.
+    morph: morph.Springs = .{},
 };
 
 pub const Trigger = struct {
@@ -42,6 +45,9 @@ pub const PopupOptions = struct {
     above: bool = false,
     center: bool = false,
     gap: f32 = 8,
+    /// The trigger itself becomes the panel, centred on it (the kit's
+    /// `over="center"`, MORPH): see `morph.zig`.
+    over: bool = false,
     key: []const u8 = "liquid.popup",
 };
 
@@ -61,6 +67,7 @@ pub const Panel = struct {
 /// while it is shut). Pressing the trigger opens and shuts it; a press
 /// outside shuts it.
 pub fn popup(c: *ui.Context, s: *PopupState, trigger: Trigger, opts: PopupOptions) ?Panel {
+    if (opts.over) return morph.popup(c, s, trigger, opts);
     const t = opts.tokens;
     const h = trigger.height;
     const b = c.open(.{
@@ -78,6 +85,10 @@ pub fn popup(c: *ui.Context, s: *PopupState, trigger: Trigger, opts: PopupOption
     if (it.hovered) c.cursor = .hand;
     if (it.clicked) {
         s.open = !s.open;
+        c.changed = true;
+    }
+    if (s.open and c.input.key == .escape) {
+        s.open = false;
         c.changed = true;
     }
     const o = ui.motion.animateTo(c, it.id, "liquid.open", if (s.open) 1 else 0, if (s.open) open_spring else close_spring);

@@ -64,7 +64,9 @@ pub const Demos = struct {
             c.end();
         } else if (eq(slug, "action-button")) {
             _ = c.open(.{ .gap = 24, .align_items = .center }, "action-demo");
-            _ = liquid.actionButton(c, &d.action, "Deploy to production", .{});
+            // With the kit's `sweep`: once it has deployed the page gathers
+            // towards the top of the window and turns behind a band.
+            _ = liquid.actionButton(c, &d.action, "Deploy to production", .{ .sweep = true });
             const again = c.open(.{ .direction = .row, .gap = 6, .align_items = .center, .control = true }, "again");
             const it = c.interact(again, .{ .focusable = true, .keys = true });
             if (it.hovered) c.cursor = .hand;

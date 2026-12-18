@@ -10,6 +10,7 @@ const std = @import("std");
 const ui = @import("myzig").ui;
 const material = @import("material.zig");
 const melt = @import("melt.zig");
+const sweep_time = @import("sweep_time.zig");
 
 const lerp = melt.lerp;
 const smooth = melt.smooth;
@@ -57,6 +58,12 @@ pub const ActionState = struct {
     nod_at: f64 = -10,
     nod_due: bool = false,
     apart_was: bool = true,
+    /// The button as last laid out, in the window's points: where a
+    /// sweep leaves from (`sweepFrom`).
+    rect: ?ui.Rect = null,
+    /// With `sweep`: set on the frame the success lands, when the page is
+    /// to turn. Its caller turns it and clears this.
+    turn: bool = false,
 };
 
 pub const ActionOptions = struct {
@@ -66,13 +73,31 @@ pub const ActionOptions = struct {
     success: []const u8 = "Deployed",
     /// How long the action takes, in seconds (the demo's wait).
     takes: f64 = 1.4,
+    /// The action turns the page (the kit's `sweep`): when it succeeds
+    /// the state's `turn` is set, and its caller turns a `Sweep` with
+    /// `sweep_tune` from `sweepFrom`. The button is then drawn over the
+    /// page, as an overlay where its place in the page is, so the page
+    /// leans in and the band crosses under it, and it is left as it is.
+    sweep: bool = false,
     key: []const u8 = "liquid.action",
 };
 
 /// An action button: returns true on the press that starts it.
 pub fn actionButton(c: *ui.Context, s: *ActionState, label: []const u8, opts: ActionOptions) bool {
     const h = height;
-    const host = c.open(.{ .direction = .row, .height = .{ .px = h }, .padding = .{ .left = pad_left, .right = merged_room }, .align_items = .center, .control = true }, opts.key);
+    const style: ui.Style = .{ .direction = .row, .height = .{ .px = h }, .padding = .{ .left = pad_left, .right = merged_room }, .align_items = .center, .control = true };
+    const host = if (opts.sweep) layer: {
+        // Its place in the page holds its size as last drawn; the button
+        // is drawn there over everything, a frame behind the layout.
+        const place = c.leaf(.{ .width = .{ .px = if (s.rect) |r| r.w else 0 }, .height = .{ .px = h } }, .none, opts.key);
+        const at = c.rects.get(c.node(place).id);
+        if (at == null) c.animationFrame();
+        var st = style;
+        st.absolute = true;
+        st.offset = if (at) |r| .{ .x = r.x, .y = r.y } else .{};
+        st.opacity = if (at == null) 0 else 1;
+        break :layer c.openOverlay(st, opts.key);
+    } else c.open(style, opts.key);
     defer c.end();
     const it = c.interact(host, .{ .focusable = true, .keys = true });
     const id = it.id;
@@ -85,6 +110,7 @@ pub fn actionButton(c: *ui.Context, s: *ActionState, label: []const u8, opts: Ac
     }
     const since: f64 = if (s.began) |b| c.time - b else -1;
     const state: u8 = if (s.began == null) 0 else if (since < opts.takes) 1 else 2;
+    if (opts.sweep and state == 2 and s.label_was == 1) s.turn = true;
     if (state == 1) c.animationFrame();
     const word = switch (state) {
         0 => label,
@@ -128,6 +154,7 @@ pub fn actionButton(c: *ui.Context, s: *ActionState, label: []const u8, opts: Ac
     const lit = melt.pressLight(c, id, it.pressed or landing, h);
     c.node(host).style.transform = .scaling(scale, scale);
 
+    s.rect = it.rect;
     // The glass: its shapes from the host's box as last laid out.
     if (it.rect) |r| {
         const w = r.w;
@@ -213,4 +240,47 @@ pub fn actionButton(c: *ui.Context, s: *ActionState, label: []const u8, opts: Ac
 
 fn mix(a: ui.Color, b: ui.Color, t: f32) ui.Color {
     return .{ .r = lerp(a.r, b.r, t), .g = lerp(a.g, b.g, t), .b = lerp(a.b, b.b, t), .a = 1 };
+}
+
+/// The kit's turn for an action (`SWEEP` of glass-sweep.ts): once the
+/// work is done the page gathers towards where the band leaves from for
+/// half a second (its wave's `anticipation` from an edge), the band
+/// coming up with it, then a wide band of the kit's palette crosses the
+/// screen from the top as the page lets go slowly and a ripple runs out
+/// of where it left from. (The kit draws Distortion Waves' wave there
+/// where WebGL2 is; this is its band, which it keeps for a page without.)
+pub const sweep_tune: sweep_time.Tune = .{
+    .gather = 0.5,
+    .hold = 1,
+    .strike = 1,
+    .snap = 0.7,
+    .release = 1.2,
+    .run = 1.7,
+    .ramp = 0.14,
+    .peek = 0.08,
+    .tight = 15,
+    .curve = 0.4,
+    .alpha = 1.1,
+    .brightness = 1.8,
+    .swell = 0.3,
+    .soft = 0,
+    .dusk = 0,
+    .ripple = 1,
+    .ripple_run = 0.9,
+    .palette = .kit,
+    .from = .top,
+};
+
+/// Where a sweep from side `from` leaves, for a control at `r` (the
+/// window's points): the place of that side in line with it (the kit's
+/// `sweepFrom`).
+pub fn sweepFrom(c: *const ui.Context, r: ui.Rect, from: sweep_time.Side) ui.Point {
+    const mx = r.x + r.w / 2;
+    const my = r.y + r.h / 2;
+    return switch (from) {
+        .top => .{ .x = mx, .y = 0 },
+        .bottom => .{ .x = mx, .y = c.size.h },
+        .left => .{ .x = 0, .y = my },
+        .right => .{ .x = c.size.w, .y = my },
+    };
 }

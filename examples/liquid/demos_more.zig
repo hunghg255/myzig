@@ -42,6 +42,7 @@ pub const More = struct {
     name: ui.TextBuffer = .{},
     open: ?usize = null,
     toast: liquid.ToastState = .{},
+    notified: usize = 0,
     query: ui.TextBuffer = .{},
     finder: liquid.SearchState = .{},
     opened: ?liquid.SearchPick = null,
@@ -59,11 +60,12 @@ pub const More = struct {
         if (eq(slug, "select")) {
             _ = c.open(.{ .gap = 8 }, "select-demo");
             ui.text(c, "Delivery", .{ .size = 13, .weight = .medium, .color = k.foreground });
-            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day" }, m.speed, "Choose a speed", .{ .tokens = tone.tokens, .dark = tone.dark });
+            m.speed = liquid.select(c, &m.select, &.{ "Standard", "Express", "Same day", "Pickup (closed today)" }, m.speed, "Choose a speed", .{ .tokens = tone.tokens, .dark = tone.dark, .disabled = &.{3} });
             c.end();
         } else if (eq(slug, "dropdown-menu")) {
             var o = opts;
-            o.center = true;
+            o.over = true;
+            o.width = 200;
             o.key = "options";
             _ = liquid.menu(c, &m.dropdown, .{ .label = "Options", .chevron = true, .height = 48 }, &.{
                 .{ .label = "Edit", .icon = ui.lucide.svg("pencil") },
@@ -84,7 +86,7 @@ pub const More = struct {
         } else if (eq(slug, "popover")) {
             var o = opts;
             o.width = 300;
-            o.center = true;
+            o.over = true;
             o.key = "remind";
             const label = if (m.reminder) |r| times[r] else "Remind me";
             if (liquid.popup(c, &m.popover, .{ .label = label, .icon = ui.lucide.svg("alarm-clock"), .height = 44 }, o)) |p| {
@@ -132,11 +134,13 @@ pub const More = struct {
         } else if (eq(slug, "toast")) {
             const b = liquid.button(c, "Notify", .{ .material = liquid.pill(tone.dark), .color = tone.tokens.text, .size = 15, .padding = .xy(22, 12), .icon = ui.lucide.svg("bell") });
             if (b.clicked) {
+                // As the kit's demo: the news in turn, from the first.
                 m.toast.since = c.time;
-                m.toast.shown = (m.toast.shown + 1) % news.len;
+                m.toast.shown = m.notified % news.len;
+                m.notified += 1;
                 c.changed = true;
             }
-            _ = liquid.toast(c, &m.toast, news[m.toast.shown], tone);
+            _ = liquid.toast(c, &m.toast, news[m.toast.shown], .{ .look = tone });
         } else if (eq(slug, "search")) {
             if (liquid.search(c, &m.finder, &m.query, &layers, .{ .look = tone, .limit = 3, .key = "search" })) |p| m.opened = p;
         } else if (eq(slug, "input")) {

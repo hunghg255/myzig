@@ -126,6 +126,11 @@ pub const SweepPalette = sweep_mod.Palette;
 pub const SweepSide = sweep_mod.Side;
 pub const sweep_lean = sweep_mod.lean_shader;
 
+/// Distortion Waves' timeline (Jakub Antalik, MIT): the wave a `Sweep`
+/// turns a page behind, and its particles.
+pub const wave_model = @import("wave_model.zig");
+pub const wave_dots = @import("wave_dots.zig");
+
 pub const Gather = gather_mod.Gather;
 pub const GatherTune = gather_mod.Tune;
 pub const GatherKeep = gather_mod.Keep;

@@ -27,7 +27,7 @@ pub const Palette = model.Palette;
 
 pub const lens_zsl = ui.shader.compileWith("liquid.wave.lens", @embedFile("wave_lens.zsl"), .{ .over = true });
 /// The lens: compiled for the GPUs, written out for the CPU (`wave_cpu.zig`).
-pub const lens = wave_cpu.with(&lens_zsl, wave_cpu.lens, true);
+pub const lens = wave_cpu.with(&lens_zsl, wave_cpu.lens, true, 1);
 
 /// The colour's shader for palette `p`: `pal(i)`, `pal_count`,
 /// `ahead_lab()`, `behind_lab()` and `rim_thickness(s, P)` written out
@@ -46,7 +46,7 @@ fn Paint(comptime p: Palette) type {
         };
         // Over the frame (`Shader.over`), reading nothing under it.
         const zsl = ui.shader.compileWith(name, src, .{ .over = true });
-        const shader = wave_cpu.with(&zsl, cpu_paint.Paint(p, &zsl).color, false);
+        const shader = wave_cpu.with(&zsl, cpu_paint.Paint(p, &zsl).color, false, 2);
     };
 }
 

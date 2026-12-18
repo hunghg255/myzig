@@ -209,7 +209,7 @@ anywhere, as a lens bends what shows through it.
 | `cpu_frame` | leave it: the CPU renderer draws a frame with this shader's effects as one job for all its cores; apps without a shader don't carry that code |
 | `cpu_levels` | optional, `ui.effect.levels`: the CPU renderer makes the backdrop's coarser copies, each texel the mean of four of the one before, and `cpu_lanes` reads them with `in.backdrop.level(l)`; for a wide blur in two readings |
 | `over`, `reads` | set by `ui.shader.compileWith(..., .{ .over = true })`: it draws a shape of its own over the frame; `reads` is false when it never calls `backdrop()`, and the CPU renderer then reads nothing under its box |
-| `cpu_coarse` | optional, `ui.effect.coarse`, for an over shader with `cpu_lanes`: the CPU renderer runs the twin at every other pixel across and down, and fills in between where those agree within a level or two; the twin marks where it is sharper than that (`Lanes.sharp`) |
+| `cpu_coarse` | optional, `ui.effect.coarse`, for an over shader with `cpu_lanes`: the CPU renderer runs the twin at every fourth pixel across and down, and fills in between where those round a pixel agree within 3 levels; the twin marks where it is sharper than that (`Lanes.sharp`). `ui.effect.coarseWithin(n)` adds `n` levels for a twin that dithers by that much |
 
 The twin gets a `ui.effect.Input`:
 

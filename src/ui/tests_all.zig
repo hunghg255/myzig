@@ -205,6 +205,7 @@ test {
     _ = @import("raster_shadow.zig");
     _ = @import("raster_test.zig");
     _ = @import("raster_sched_test.zig");
+    _ = @import("raster_coarse_test.zig");
     _ = @import("raster_fill.zig");
     _ = @import("raster_picture_test.zig");
     _ = @import("tests_raster.zig");

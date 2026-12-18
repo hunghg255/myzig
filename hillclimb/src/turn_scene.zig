@@ -7,7 +7,7 @@ const std = @import("std");
 const ui = @import("myzig").ui;
 const liquid = @import("liquid");
 
-const Look = enum { light, dark };
+pub const Look = enum { light, dark };
 
 /// A turn and a little rest.
 const period: f32 = 3.5;
@@ -23,15 +23,15 @@ pub fn view(t: f32, c: *ui.Context) void {
     sweep.was = if (to == .dark) .light else .dark;
     sweep.began = c.time - into;
     sweep.point = .{ .x = c.size.w - 60, .y = 30 };
-    sweep.opts = .{ .old_bg = background(sweep.was.?), .new_bg = background(to) };
+    sweep.opts = .{ .old_bg = background(sweep.was.?), .new_bg = background(to), .wave = null };
     sweep.draw(c, {}, page);
 }
 
-fn background(look: Look) ui.Color {
+pub fn background(look: Look) ui.Color {
     return if (look == .dark) .hex(0x08090a) else .hex(0xfbfbfc);
 }
 
-fn page(_: void, c: *ui.Context, look: Look) void {
+pub fn page(_: void, c: *ui.Context, look: Look) void {
     const fg: ui.Color = if (look == .dark) .hex(0xf4f4f5) else .hex(0x0b0b0c);
     const line: ui.Color = fg.alpha(0.08);
     _ = c.open(.{ .width = .fill, .height = .fill, .background = background(look), .padding = .all(24), .gap = 10 }, null);

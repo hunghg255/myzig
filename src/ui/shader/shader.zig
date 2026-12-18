@@ -103,6 +103,7 @@ pub fn compileWith(comptime name: []const u8, comptime src: []const u8, comptime
             .spirv = if (with_spirv) &B.Spirv.words else &.{},
             .wide = B.program.wide,
             .over = opts.over,
+            .reads = !opts.over or B.reads,
         },
         .uniforms = &B.uniforms,
     };
@@ -119,6 +120,14 @@ fn Built(comptime name: []const u8, comptime src: []const u8, comptime over: boo
             };
             p.over = over;
             break :blk p;
+        };
+        /// Whether it reads the backdrop (`backdrop(p)`).
+        const reads = blk: {
+            @setEvalBranchQuota(1_000_000);
+            for (program.nodes[1..program.n_nodes]) |n| {
+                if (n.tag == .builtin and @as(ir.Builtin, @fromBackingInt(@intCast(n.c))) == .backdrop) break :blk true;
+            }
+            break :blk false;
         };
         const hlsl = Text(.hlsl).out.array();
         const glsl = Text(.glsl).out.array();

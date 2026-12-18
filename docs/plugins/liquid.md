@@ -153,9 +153,12 @@ upper left as panes are.
 - `ActionOptions.color` is the glass's tint, `#0a6cff` by default.
 - `ActionOptions.sweep` turns the page when the action succeeds, as the
   kit's `sweep` does. The button is drawn over the page then, so the
-  lean and the band pass under it.
+  wave passes under it.
 - On success it sets `ActionState.turn`. The caller clears it and turns a
-  `Sweep` with `liquid.action_sweep`, from `liquid.sweepFrom(c, rect, .top)`.
+  `Sweep` with a ring from the button, as the kit's demo:
+  `.wave = .{ .paint = liquid.wave.paint(liquid.wave.blue) }, .ring = rect`.
+- `liquid.action_sweep` from `liquid.sweepFrom(c, rect, .top)`, with
+  `.wave = null`, turns with the band instead.
   `ActionState.rect` is the button's last place.
 - A `GroupItem`'s `icon` is an SVG document, such as `ui.lucide.svg("archive")`.
 - `liquid.pill(dark)` is the glass these use: white on a light page, smoky on a dark one.
@@ -298,13 +301,49 @@ const Look = enum { light, dark };
 sweep: liquid.Sweep(Look) = .{ .look = .light },
 
 // the theme's button, pressed at `center`:
-s.sweep.turn(c, .dark, center, .{ .tune = .{ .palette = .to_dark }, .old_bg = white, .new_bg = black });
+s.sweep.turn(c, .dark, center, .{ .old_bg = white, .new_bg = black });
 // the view:
 s.sweep.draw(c, s, page); // fn page(s: *State, c: *ui.Context, look: Look) void
 ```
 
-`Sweep` turns a page drawn in one look to another, as the kit's theme
-switch does:
+`Sweep` turns a page drawn in one look to another. By default the new
+page comes in behind a wave, the kit's sweep look: Jakub Antalik's
+Distortion Waves.
+
+1. For 0.5 s the wave gathers: the page is drawn in towards its edge.
+2. A front leaves that edge and crosses the window. It bends and blurs
+   the page, with colour on it and particles ahead of it.
+3. The new page is behind the front. The window's edges keep colour in
+   lumps and a fine line, which fade as the front leaves.
+
+A turn takes about 3.6 s from an edge, and 4.2 s as a ring.
+
+| `Wave` field | Default | |
+|---|---|---|
+| `type` | null | `.vertical`, `.horizontal` or `.center`; null: from the turn's side, a ring with `ring` |
+| `paint` | `paint(kit)` | the colour's shader, one for each palette |
+| `tune` | null | a function that changes the `Style` numbers |
+| `light` | null | a light surface; null: the old background's luminance over 0.3 |
+| `lens` | `wave.lens` | the lens's shader |
+
+| `Options` field | Default | |
+|---|---|---|
+| `wave` | `.{}` | the wave; null turns with the band below |
+| `ring` | null | a rect the wave opens from as a ring, such as a pressed button |
+
+| Palette | |
+|---|---|
+| `liquid.wave.kit` | the kit's own, its cosine palette |
+| `liquid.wave.blue` | the blue of the kit's action button demo |
+| `liquid.wave.ofBand(p)` | a band's cosine palette, such as `SweepPalette.to_dark` |
+| `liquid.wave.ofColors(.{ deep, vivid, light, pale })` | four colours of your own, hex |
+
+- `liquid.wave.paint(palette)` compiles the colour's shader for a palette, once.
+- The wave has a screen of its own: the window scaled to the area of a
+  393×852 phone, between 0.6 and 2.2 times. It looks alike in any window.
+- On a light surface the colour is softer, and the line and particles are near-black.
+
+With `.wave = null` the band turns the page, as the kit's theme switch does:
 
 1. For 620 ms the page leans in towards the point, blurred in a ring
    around it, and darkens a little away from it.
@@ -321,12 +360,30 @@ switch does:
 | `alpha`, `brightness`, `swell` | 1.1, 1.15, 0.15 | its strength, colour and highlights |
 | `soft`, `dusk` | 1.2, 0.09 | how far the pages run together; how much the page darkens |
 | `palette` | `.to_dark` | `.to_dark`, `.to_light` or `.kit`, a cosine palette |
-| `from` | `.top` | the side the band leaves: top, bottom, left or right |
+| `from` | `.top` | the side the band or wave leaves: top, bottom, left or right |
 
 - `draw` asks for a frame every frame while it turns, and none after.
 - The old page takes no press while it shows. The new page's widgets keep their state.
 - Under reduced motion, or with a turn on the screen, the look changes at once.
 - `Options.old_bg` and `new_bg` are the pages' background colours: each side fades towards the other's.
+
+<details>
+<summary>The wave, beside the kit's</summary>
+
+- Its model is ported line for line, f64 as JavaScript's numbers. Tests
+  hold it to the kit's values.
+- The kit lays a picture of the old page over the new one. myzig draws
+  both pages live: the old one whole, the new one in at most 24 strips
+  that follow the front's own shape within a few points.
+- Where the kit mixes its two pictures across the front, each page fades
+  towards the other's background, 60 points either side.
+- The kit blurs by stacking two blurred pictures. The lens blurs by
+  sixteen readings on a golden-angle spiral, as the lean does.
+- Corners are square: a window has none of a phone's.
+- The kit's own theme switch asks for the band, and so does the
+  showcase's (`.wave = null`). Its action button turns with the wave.
+
+</details>
 
 ## Frames
 
@@ -407,10 +464,33 @@ The page leaning in for a toast and for an action's sweep, a test page at
 | | worst |
 |---|---|
 | a toast coming in, its ripple running out | 4.5 to 5.6 |
-| an action's sweep from the top | 9.4 to 12.4 |
+| an action's sweep from the top, the band | 9.4 to 12.4 |
 
 - The sweep's worst frames are while the page leans in: its ring covers
   most of the window then. Once the band runs, a frame takes under 2 ms.
+
+The theme switch and the wave, the showcase's page at 1280×800, 1x,
+every frame drawn whole by the CPU renderer on four cores, ms a frame:
+
+| | while it gathers | as it leaves | its edges alone | worst |
+|---|---|---|---|---|
+| the theme's switch, the band | 2 to 13 | 2 to 12 | under 4.5 | 11.6 to 13.2 |
+| the wave from the theme's switch, light to dark | 14 to 30 | 20 to 40 | under 6 | 34 to 40 |
+| the wave from the theme's switch, dark to light | 14 to 33 | 20 to 36 | under 7 | 35 to 36 |
+| the action button's ring | 11 to 15 | 12 to 23 | 1.4 to 4.4 | 20 to 23 |
+
+- The wave misses the 8 ms a frame. As it leaves, the lens and the colour
+  each cover most of the window: the page bent, split into colours and
+  blurred at every pixel.
+- The lens owns only what it moves or blurs, and the 60 points where two
+  pages fade into one another. It is drawn over the window while it
+  gathers; otherwise near the front, as far round it as it reads.
+- The colour is drawn in tiles of 32 points where it can show. It reads
+  nothing under it (an over shader without `backdrop()`).
+- Both CPU twins are written by hand and coarse (`cpu_coarse`): drawn at
+  every other pixel across and down, and in between where those agree.
+  The lens marks the page bent but barely blurred as sharp, the colour
+  its hairline; there they are drawn at every pixel.
 
 ## Tests
 
@@ -424,3 +504,9 @@ the band's colours and the blocked old page, and compare Vulkan with the
 CPU renderer. The CPU's eight-pixel twin matches its one-pixel twin to
 the bit. The lean's hand-written twin is held within a level or two of
 its compiled one.
+
+The wave's tests hold its model to values the kit's TypeScript gives,
+and follow a turn and a ring through `ui.Tester`. The new page's strips
+must follow the front's shape. The hand-written twins are held to the
+compiled ones, and the tiles to the whole window. Vulkan is compared with
+the compiled twins.

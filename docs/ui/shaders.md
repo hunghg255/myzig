@@ -99,6 +99,8 @@ const drop = ui.shader.compileWith("drop", @embedFile("drop.zsl"), .{ .over = tr
 - Give its box no radius and room around the shape for the shadow.
 - `backdrop()` still reads the blurred backdrop, for the glass itself.
 - The liquid plugin's melted glass is drawn this way (`liquid.melt`).
+- One that never calls `backdrop()` reads nothing under its box on the
+  CPU, so a wide one costs only its own pixels.
 
 ## Uniforms
 

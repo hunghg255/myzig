@@ -70,7 +70,7 @@ const Round = struct {
         return .{ .r = r, .radius = radius, .hx = hx, .rad = @min(radius, hx, hy) };
     }
 
-    fn ay(q: Round, py: f32) f32 {
+    pub fn ay(q: Round, py: f32) f32 {
         const hy = q.r[3] / 2;
         return @abs(py - q.r[1] - hy) - hy + q.rad;
     }
@@ -226,7 +226,7 @@ pub const Plan = struct {
 
     /// How much of the pixels from `px` (their centers) the effect
     /// covers: its edge smoothed, times its clip's cover.
-    inline fn coverAt(p: *const Plan, px: V, ay: f32, py: f32) V {
+    pub inline fn coverAt(p: *const Plan, px: V, ay: f32, py: f32) V {
         const cov = @max(splat(0), @min(splat(0.5) - p.q.at(px, ay), splat(1)));
         if (p.i.clip_round <= 0) return cov * splat(1);
         return cov * clipCovers(p.i, px, py, 1 / p.scale);

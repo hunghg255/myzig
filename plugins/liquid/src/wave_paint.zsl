@@ -1,0 +1,241 @@
+// The wave's colour (Distortion Waves' waveBand): colour on the front, a
+// lead ahead of it and a tail behind, running through the palette; colour
+// left on the edges of the screen as the front passes them, in lumps that
+// drift and breathe, and a hairline at the very edge; on a dark surface a
+// near-white core just behind the front. Premultiplied, over the page and
+// the lens (`wave_lens.zsl`), as the kit lays it over its screens.
+//
+// Not ours: from Distortion Waves 0.1.0 by Jakub Antalik (MIT; see
+// wave_model.zig for the notice), renderer.ts's MAIN_FRAG as the
+// liquid-glass kit carries it (glass-wave-renderer.ts), its colour half,
+// with the circular corners CSS draws. The palette and the rim's lumps
+// come before this, written out for each palette (`wave.zig`): `pal(i)`,
+// `pal_count`, `ahead_lab()`, `behind_lab()` and `rim_thickness(s, P)`.
+
+// The wave's point at box point p, as wave_lens.zsl's; its screen's size.
+uniform map: vec4;
+uniform area: vec2;
+// The front, as wave_lens.zsl's.
+uniform o: vec2;
+uniform tilt: f32;
+uniform spine: f32;
+uniform radius: f32;
+uniform squash: f32;
+uniform clock: f32;
+uniform swell: f32;
+uniform ring: f32;
+uniform hold: f32;
+// How strong the colour on the front is, where the edges and their line
+// have cleared to (radii), and how strong the edges are.
+uniform glow: f32;
+uniform clear_radius: f32;
+uniform hair_clear: f32;
+uniform rim: f32;
+// The style's.
+uniform lead: f32;
+uniform tail: f32;
+uniform strength: f32;
+uniform rim_width: f32;
+uniform rim_softness: f32;
+uniform corner: f32;
+uniform pulse: f32;
+uniform hair_w: f32;
+uniform hair_o: f32;
+// 1 on a light surface: the line dark, no core behind the front.
+uniform light: f32;
+
+const pi = 3.14159265;
+
+fn edge_sdf(p: vec2, half: vec2, corner_r: f32) f32 {
+    const r = min(corner_r, min(half.x, half.y));
+    const q = abs(p) - (half - vec2(r));
+    return length(max(q, vec2(0))) + min(max(q.x, q.y), 0) - r;
+}
+
+// Where along the edge point p is (x) and the edge's length (y).
+fn perimeter_at(p: vec2, half: vec2, r: f32) vec2 {
+    const ex = max(half.x - r, 0);
+    const ey = max(half.y - r, 0);
+    const arc = 0.5 * pi * r;
+    const per = 4 * (ex + ey + arc);
+    const ax = abs(p.x);
+    const ay = abs(p.y);
+    if (ax > ex and ay > ey) {
+        const v = p - vec2(sign(p.x) * ex, sign(p.y) * ey);
+        var a = 0.0;
+        var base = 0.0;
+        if (p.x >= 0 and p.y < 0) {
+            a = atan2(v.x, -v.y);
+            base = ex;
+        } else if (p.x >= 0) {
+            a = atan2(v.y, v.x);
+            base = ex + arc + 2 * ey;
+        } else if (p.y >= 0) {
+            a = atan2(-v.x, v.y);
+            base = 3 * ex + 2 * arc + 2 * ey;
+        } else {
+            a = atan2(-v.y, -v.x);
+            base = 3 * ex + 3 * arc + 4 * ey;
+        }
+        return vec2(base + r * clamp(a, 0, 0.5 * pi), per);
+    }
+    var side_hit = (half.x - ax) < (half.y - ay);
+    if (ax > ex) {
+        side_hit = true;
+    } else if (ay > ey) {
+        side_hit = false;
+    }
+    if (side_hit) {
+        if (p.x >= 0) {
+            return vec2(ex + arc + (p.y + ey), per);
+        }
+        return vec2(3 * ex + 3 * arc + 2 * ey + (ey - p.y), per);
+    }
+    if (p.y < 0) {
+        if (p.x >= 0) {
+            return vec2(p.x, per);
+        }
+        return vec2(per + p.x, per);
+    }
+    return vec2(ex + 2 * arc + 2 * ey + (ex - p.x), per);
+}
+
+fn dither(p: vec2) f32 {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5;
+}
+
+fn palette_at(u: f32) vec3 {
+    const x = fract(u) * f32(pal_count);
+    const i = min(i32(x), pal_count - 1);
+    var j = i + 1;
+    if (j == pal_count) {
+        j = 0;
+    }
+    var m = fract(x);
+    m = m * m * (3 - 2 * m);
+    return mix(pal(i), pal(j), m);
+}
+
+fn oklab_to_srgb(c: vec3) vec3 {
+    var l = c.x + 0.3963377774 * c.y + 0.2158037573 * c.z;
+    var m = c.x - 0.1055613458 * c.y - 0.0638541728 * c.z;
+    var s = c.x - 0.0894841775 * c.y - 1.2914855480 * c.z;
+    l = l * l * l;
+    m = m * m * m;
+    s = s * s * s;
+    const lin = clamp(vec3(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s), vec3(0), vec3(1));
+    return mix(lin * 12.92, pow(lin, vec3(1.0 / 2.4)) * 1.055 - vec3(0.055), step(vec3(0.0031308), lin));
+}
+
+// exp(-((x - at) / w)²): the kit's exp(-pow(abs(...), 2.0)).
+fn bell(x: f32, at: f32, w: f32) f32 {
+    const t = (x - at) / w;
+    return exp(-t * t);
+}
+
+pub fn fragment(pos: vec2) vec4 {
+    const p = vec2(pos.x * map.x + map.y, pos.y * map.z + map.w);
+    // The field (fieldAt).
+    const raw = p - o;
+    const cs = cos(tilt);
+    const sn = sin(tilt);
+    const q = vec2(cs * raw.x + sn * raw.y, -sn * raw.x + cs * raw.y);
+    const mx = q.x * squash;
+    const v = vec2(max(abs(mx) - spine, 0), q.y);
+    const l = max(length(v), 0.001);
+    const grad = vec2(v.x * sign(q.x) * squash, v.y) / l;
+    const g = max(length(grad), 0.001);
+    const is_ring = ring > 0.5;
+    var bend = 0.0;
+    var turn = 0.0;
+    if (is_ring) {
+        turn = atan2(q.y, q.x);
+        bend = 0.62 * sin(2 * turn + clock * 1.1) + 0.38 * sin(3 * turn - clock * 1.5 + 1.7);
+    } else {
+        const sa = mx * 0.0058;
+        bend = 0.62 * sin(sa + clock * 1.1) + 0.38 * sin(sa * 2.1 - clock * 1.5 + 1.7);
+    }
+    const d = (l - radius) / g + swell * bend;
+    var held = 1.0;
+    if (hold > 0) {
+        held = smoothstep(hold * 0.9, hold * 1.8, length(raw));
+    }
+
+    const half = area * 0.5;
+    const c = p - half;
+    const inset = max(-edge_sdf(c, half, corner), 0);
+    const near_edge = rim > 0 and inset < max(rim_width * 2.2 * (1 + 1.9 * rim_uneven), hair_w * 0.5 + 0.75);
+    if (glow <= 0 and !near_edge) {
+        return vec4(0);
+    }
+    const along = q.x * 0.0068;
+    var lobes = 0.0;
+    if (is_ring) {
+        lobes = 0.5 + 0.5 * sin(2 * turn + clock * 1.4) * cos(turn - clock * 0.7 + 1.2);
+    } else {
+        lobes = 0.5 + 0.5 * sin(along * 1.3 + clock * 1.4) * cos(along * 0.6 - clock * 0.7 + 1.2);
+    }
+    var band_a = 0.0;
+    if (glow > 0 and d < lead) {
+        if (d >= 0) {
+            const k = 1 - d / lead;
+            band_a = k * k * k * (k * (k * 6 - 15) + 10);
+        } else {
+            band_a = pow(1 - clamp(-d / (tail * mix(0.6, 1.3, lobes)), 0, 1), 2.3);
+        }
+        band_a *= glow * strength * mix(0.6, 1.0, exp(-inset / 140)) * held;
+    }
+    var rim_a = 0.0;
+    var hair_a = 0.0;
+    var shimmer = 0.5;
+    if (near_edge) {
+        const edge = perimeter_at(c, half, corner);
+        var thickness = 1.0;
+        if (rim_uneven > 0) {
+            thickness = max(1 + (rim_thickness(edge.x, edge.y) - 1) * rim_uneven, 0.04);
+        }
+        const hk = inset / (rim_width * thickness);
+        const hug = exp(-hk * hk);
+        const reached = 1 - smoothstep(-lead * 0.7, lead * 0.5, d);
+        const kept = smoothstep(-rim_softness, rim_softness, d + (radius - clear_radius) / g);
+        shimmer = 0.5 + 0.5 * sin(clock * 3.4 - edge.x / edge.y * 4 * pi);
+        rim_a = hug * reached * kept * rim * mix(1.0, 0.7 + 0.3 * shimmer, pulse);
+        if (hair_w > 0) {
+            const line = 1 - smoothstep(hair_w * 0.5, hair_w * 0.5 + 0.75, inset);
+            const hair_kept = smoothstep(-rim_softness, rim_softness, d + (radius - hair_clear) / g);
+            hair_a = line * reached * hair_kept * rim * hair_o * mix(0.5, 1.0, smoothstep(0.1, 1.5, thickness)) * mix(1.0, 0.55 + 0.45 * shimmer, pulse);
+        }
+    }
+    const a = 1 - (1 - band_a) * (1 - rim_a);
+    const total = 1 - (1 - a) * (1 - hair_a);
+    if (total <= 0.0005) {
+        return vec4(0);
+    }
+    var flow = 0.62 + clock * 0.13 + d * 0.0015;
+    if (is_ring) {
+        flow += turn / (2 * pi);
+    } else {
+        flow += along * 0.2 + 0.05 * sin(q.y * 0.009 + clock);
+    }
+    var lab = palette_at(flow);
+    lab = mix(lab, ahead_lab(), 0.5 * bell(d, 30, 50));
+    lab = mix(lab, behind_lab(), 0.5 * bell(d, -84, 72));
+    lab.y *= 1.22;
+    lab.z *= 1.22;
+    // The near-white core just behind the front: a glow on a dark screen.
+    lab = mix(lab, vec3(0.99, 0, 0), 0.7 * (1 - light) * bell(d, -8, 26));
+    const around = atan2(c.y / area.y, c.x / area.x);
+    var rim_lab = palette_at(around / (2 * pi) + clock * (0.12 + 0.25 * pulse) + inset * 0.0012);
+    rim_lab.y *= 1.1;
+    rim_lab.z *= 1.1;
+    lab = mix(lab, rim_lab, rim_a / (rim_a + band_a + 0.0001));
+    var rgb = oklab_to_srgb(lab);
+    if (hair_a > 0) {
+        // The edge line leans to white on a dark surface, to near-black on a light one.
+        const hair = mix(oklab_to_srgb(rim_lab), mix(vec3(1), vec3(0.05), light), hair_white * (0.5 + 0.5 * shimmer));
+        rgb = (rgb * (a * (1 - hair_a)) + hair * hair_a) / total;
+    }
+    const noise = dither(pixel()) * 2 / 255;
+    const over = clamp(total + noise, 0, 1);
+    return vec4(clamp(rgb + vec3(noise), vec3(0), vec3(1)) * over, over);
+}

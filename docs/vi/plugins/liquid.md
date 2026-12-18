@@ -139,9 +139,12 @@ Kính đó là kính riêng của các control trong kit (`liquid.lens(press, he
 - Mỗi label mới hiện ra từng chữ, mỗi chữ 0.25 giây, cách nhau 0.01 giây.
 - `ActionOptions.color` là màu kính, mặc định `#0a6cff`.
 - `ActionOptions.sweep` lật trang khi hành động thành công, như `sweep` của kit.
-  Lúc đó nút được vẽ đè lên trang, nên phần nghiêng và dải màu chạy bên dưới nó.
+  Lúc đó nút được vẽ đè lên trang, nên con sóng chạy bên dưới nó.
 - Khi thành công, nó đặt `ActionState.turn`. Nơi gọi xoá cờ này và lật một
-  `Sweep` với `liquid.action_sweep`, từ `liquid.sweepFrom(c, rect, .top)`.
+  `Sweep` với một vòng từ nút, như demo của kit:
+  `.wave = .{ .paint = liquid.wave.paint(liquid.wave.blue) }, .ring = rect`.
+- `liquid.action_sweep` từ `liquid.sweepFrom(c, rect, .top)`, với
+  `.wave = null`, thì lật bằng dải màu.
   `ActionState.rect` là vị trí gần nhất của nút.
 - `icon` của một `GroupItem` là tài liệu SVG, như `ui.lucide.svg("archive")`.
 - `liquid.pill(dark)` là loại kính chúng dùng: trắng trên trang sáng, khói trên trang tối.
@@ -287,12 +290,44 @@ const Look = enum { light, dark };
 sweep: liquid.Sweep(Look) = .{ .look = .light },
 
 // the theme's button, pressed at `center`:
-s.sweep.turn(c, .dark, center, .{ .tune = .{ .palette = .to_dark }, .old_bg = white, .new_bg = black });
+s.sweep.turn(c, .dark, center, .{ .old_bg = white, .new_bg = black });
 // the view:
 s.sweep.draw(c, s, page); // fn page(s: *State, c: *ui.Context, look: Look) void
 ```
 
-`Sweep` lật một trang vẽ ở một kiểu sang kiểu khác, như nút đổi theme của bộ kit:
+`Sweep` lật một trang vẽ ở một kiểu sang kiểu khác. Mặc định trang mới hiện ra sau một con sóng, kiểu sweep của bộ kit: Distortion Waves của Jakub Antalik.
+
+1. Trong 0.5 giây con sóng gom lại: trang bị kéo về phía cạnh của nó.
+2. Một mặt sóng rời cạnh đó và đi qua cửa sổ. Nó uốn và làm mờ trang, mang màu trên mình và các hạt bay trước nó.
+3. Trang mới nằm sau mặt sóng. Các cạnh cửa sổ giữ lại màu thành từng khối và một đường mảnh, chúng nhạt dần khi mặt sóng đi qua.
+
+Một lần lật mất khoảng 3.6 giây khi đi từ một cạnh, và 4.2 giây khi là một vòng.
+
+| Trường của `Wave` | Mặc định | |
+|---|---|---|
+| `type` | null | `.vertical`, `.horizontal` hoặc `.center`; null: theo cạnh của lần lật, một vòng khi có `ring` |
+| `paint` | `paint(kit)` | shader màu, mỗi bảng màu một shader |
+| `tune` | null | một hàm đổi các số của `Style` |
+| `light` | null | nền sáng; null: độ sáng của nền cũ trên 0.3 |
+| `lens` | `wave.lens` | shader của thấu kính |
+
+| Trường của `Options` | Mặc định | |
+|---|---|---|
+| `wave` | `.{}` | con sóng; null thì lật bằng dải màu bên dưới |
+| `ring` | null | rect mà con sóng mở ra thành một vòng, như một nút vừa bấm |
+
+| Bảng màu | |
+|---|---|
+| `liquid.wave.kit` | bảng màu cosin của chính bộ kit |
+| `liquid.wave.blue` | màu xanh trong demo nút hành động của kit |
+| `liquid.wave.ofBand(p)` | bảng màu cosin của một dải, như `SweepPalette.to_dark` |
+| `liquid.wave.ofColors(.{ deep, vivid, light, pale })` | bốn màu của bạn, dạng hex |
+
+- `liquid.wave.paint(palette)` biên dịch shader màu cho một bảng màu, một lần.
+- Con sóng có màn hình riêng: cửa sổ được co về diện tích của một điện thoại 393×852, trong khoảng 0.6 đến 2.2 lần. Nó trông giống nhau ở mọi cửa sổ.
+- Trên nền sáng, màu dịu hơn, còn đường mảnh và các hạt gần như đen.
+
+Với `.wave = null`, dải màu lật trang, như nút đổi theme của bộ kit:
 
 1. Trong 620 ms trang nghiêng vào điểm được bấm, mờ đi thành một vòng quanh nó, và tối đi một chút ở xa nó.
 2. Một dải màu đi xuống cửa sổ trong 2.7 giây, hai đầu chậm hơn phần giữa. Trang mới nằm sau nó.
@@ -307,12 +342,24 @@ s.sweep.draw(c, s, page); // fn page(s: *State, c: *ui.Context, look: Look) void
 | `alpha`, `brightness`, `swell` | 1.1, 1.15, 0.15 | độ đậm, màu và điểm sáng của nó |
 | `soft`, `dusk` | 1.2, 0.09 | hai trang hòa vào nhau xa đến đâu; trang tối đi bao nhiêu |
 | `palette` | `.to_dark` | `.to_dark`, `.to_light` hoặc `.kit`, một bảng màu cosin |
-| `from` | `.top` | cạnh dải màu rời đi: trên, dưới, trái hoặc phải |
+| `from` | `.top` | cạnh dải màu hoặc con sóng rời đi: trên, dưới, trái hoặc phải |
 
 - `draw` xin frame ở mỗi frame khi đang lật, và không xin sau đó.
 - Trang cũ không nhận bấm khi nó còn hiện. Widget của trang mới giữ state của chúng.
 - Khi giảm chuyển động, hoặc khi đang có một lần lật trên màn hình, kiểu đổi ngay lập tức.
 - `Options.old_bg` và `new_bg` là màu nền của hai trang: mỗi bên nhạt dần về màu của bên kia.
+
+<details>
+<summary>Con sóng, so với của bộ kit</summary>
+
+- Mô hình của nó được port từng dòng, số f64 như số của JavaScript. Test giữ nó khớp với giá trị của kit.
+- Kit đặt một ảnh chụp trang cũ lên trang mới. myzig vẽ cả hai trang trực tiếp: trang cũ trọn vẹn, trang mới trong tối đa 24 dải bám theo hình của chính mặt sóng, lệch vài point.
+- Chỗ kit trộn hai ảnh qua mặt sóng, mỗi trang nhạt dần về màu nền của trang kia, 60 point mỗi bên.
+- Kit làm mờ bằng cách chồng hai ảnh đã mờ. Thấu kính làm mờ bằng mười sáu lần đọc trên một đường xoắn ốc góc vàng, như phần nghiêng.
+- Góc vuông: cửa sổ không có góc bo của điện thoại.
+- Nút đổi theme của chính bộ kit dùng dải màu, và nút của trang trưng bày cũng vậy (`.wave = null`). Nút hành động của nó lật bằng con sóng.
+
+</details>
 
 <a id="frames"></a>
 
@@ -379,10 +426,24 @@ Trang nghiêng vào đón toast và khi nút hành động lật trang, một tr
 | | tệ nhất |
 |---|---|
 | toast hiện vào, gợn sóng lan ra | 4.5 đến 5.6 |
-| nút hành động lật trang từ cạnh trên | 9.4 đến 12.4 |
+| nút hành động lật trang từ cạnh trên, bằng dải màu | 9.4 đến 12.4 |
 
 - Các frame tệ nhất của lần lật là lúc trang nghiêng vào: khi đó vòng của nó
   phủ gần hết cửa sổ. Khi dải màu chạy, một frame mất chưa tới 2 ms.
+
+Nút đổi theme và con sóng, trang của ví dụ ở 1280×800, 1x, mỗi frame được renderer CPU vẽ lại toàn bộ trên bốn core, ms một frame:
+
+| | lúc gom lại | lúc rời đi | chỉ còn các cạnh | tệ nhất |
+|---|---|---|---|---|
+| nút đổi theme, dải màu | 2 đến 13 | 2 đến 12 | dưới 4.5 | 11.6 đến 13.2 |
+| con sóng từ nút đổi theme, sáng sang tối | 14 đến 30 | 20 đến 40 | dưới 6 | 34 đến 40 |
+| con sóng từ nút đổi theme, tối sang sáng | 14 đến 33 | 20 đến 36 | dưới 7 | 35 đến 36 |
+| vòng của nút hành động | 11 đến 15 | 12 đến 23 | 1.4 đến 4.4 | 20 đến 23 |
+
+- Con sóng chưa đạt 8 ms một frame. Lúc nó rời đi, thấu kính và lớp màu mỗi thứ phủ gần hết cửa sổ: trang bị bẻ cong, tách màu và làm mờ ở từng pixel.
+- Thấu kính chỉ giữ phần nó dịch đi hoặc làm mờ, và 60 point nơi hai trang hòa vào nhau. Nó vẽ trên cả cửa sổ khi gom lại; ngoài ra chỉ gần mặt sóng, rộng bằng phần nó đọc.
+- Lớp màu được vẽ theo ô 32 point ở nơi nó có thể hiện. Nó không đọc gì bên dưới (over shader không có `backdrop()`).
+- Cả hai bản tương ứng trên CPU đều viết tay và vẽ thô (`cpu_coarse`): cách một pixel theo cả hai chiều, và điền phần giữa khi các giá trị đó khớp nhau. Thấu kính đánh dấu phần trang bị bẻ cong mà gần như không mờ là sắc, lớp màu đánh dấu đường viền mảnh của nó; ở đó chúng được vẽ ở từng pixel.
 
 <a id="tests"></a>
 
@@ -394,3 +455,5 @@ zig build test     # widgets through ui.Tester, frames, damage, the shaders on V
 ```
 
 Các test của lật trang theo dòng thời gian của nó qua `ui.Tester`, kiểm tra màu của dải, trang cũ bị chặn bấm, và so Vulkan với renderer CPU. Bản tám pixel của CPU khớp từng bit với bản một pixel. Bản viết tay của phần nghiêng lệch không quá một hai mức so với bản biên dịch.
+
+Các test của con sóng giữ mô hình khớp với giá trị mà TypeScript của kit cho ra, và theo một lần lật và một vòng qua `ui.Tester`. Các dải của trang mới phải bám theo hình của mặt sóng. Bản viết tay được giữ sát bản biên dịch, và các ô được giữ sát bản phủ cả cửa sổ. Vulkan được so với bản biên dịch.

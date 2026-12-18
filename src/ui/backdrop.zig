@@ -225,11 +225,25 @@ pub const Backdrop = struct {
         const ry = one - ty;
         if (n == 8) {
             // Each texel's channels across the lanes, then the arithmetic
-            // once for all eight.
-            const t00 = texels8(b.pix, @"i00");
-            const t01 = texels8(b.pix, @"i01");
-            const t10 = texels8(b.pix, @"i10");
-            const t11 = texels8(b.pix, @"i11");
+            // once for all eight. Lanes a texel apart in one row of
+            // texels, as a page moved by less than a texel over eight
+            // pixels has them, read two runs of nine texels.
+            const step = std.simd.iota(u32, 8) * four;
+            const down: U = @splat(@intCast(4 * b.w));
+            var t00: [3]F = undefined;
+            var t01: [3]F = undefined;
+            var t10: [3]F = undefined;
+            var t11: [3]F = undefined;
+            const run = (@"i00" == @as(U, @splat(@"i00"[0])) + step) & (@"i01" == @"i00" + four) & (@"i10" == @"i00" + down) & (@"i11" == @"i10" + four);
+            if (@reduce(.And, run)) {
+                runs9(b.pix, @"i00"[0], &t00, &t01);
+                runs9(b.pix, @"i10"[0], &t10, &t11);
+            } else {
+                t00 = texels8(b.pix, @"i00");
+                t01 = texels8(b.pix, @"i01");
+                t10 = texels8(b.pix, @"i10");
+                t11 = texels8(b.pix, @"i11");
+            }
             var c: [3]F = undefined;
             inline for (0..3) |i| {
                 const top = t00[i] * rx + t01[i] * tx;
@@ -275,6 +289,28 @@ inline fn texels8(pix: []const f32, at: @Vector(8, u32)) [3]@Vector(8, f32) {
     const g = @shuffle(f32, t0, t2, [8]i32{ 2, 3, -3, -4, 6, 7, -7, -8 });
     const b = @shuffle(f32, t1, t3, [8]i32{ 0, 1, -1, -2, 4, 5, -5, -6 });
     return .{ r, g, b };
+}
+
+/// The red, green and blue of nine RGBA texels side by side from float
+/// `at` of `pix`: the first eight a lane each into `a`, the last eight
+/// into `b`, as `texels8` reads them.
+inline fn runs9(pix: []const f32, at: u32, a: *[3]@Vector(8, f32), b: *[3]@Vector(8, f32)) void {
+    const E = @Vector(8, f32);
+    const v0: E = pix[at..][0..8].*;
+    const v1: E = pix[at + 8 ..][0..8].*;
+    const v2: E = pix[at + 16 ..][0..8].*;
+    const v3: E = pix[at + 24 ..][0..8].*;
+    const last: @Vector(4, f32) = pix[at + 32 ..][0..4].*;
+    const v4: E = @shuffle(f32, last, undefined, [8]i32{ 0, 1, 2, 3, 0, 1, 2, 3 });
+    // Red and green, then blue and alpha, of texels 0..3 and 4..7.
+    const rg0 = @shuffle(f32, v0, v1, [8]i32{ 0, 4, -1, -5, 1, 5, -2, -6 });
+    const rg1 = @shuffle(f32, v2, v3, [8]i32{ 0, 4, -1, -5, 1, 5, -2, -6 });
+    const ba0 = @shuffle(f32, v0, v1, [8]i32{ 2, 6, -3, -7, 3, 7, -4, -8 });
+    const ba1 = @shuffle(f32, v2, v3, [8]i32{ 2, 6, -3, -7, 3, 7, -4, -8 });
+    a[0] = @shuffle(f32, rg0, rg1, [8]i32{ 0, 1, 2, 3, -1, -2, -3, -4 });
+    a[1] = @shuffle(f32, rg0, rg1, [8]i32{ 4, 5, 6, 7, -5, -6, -7, -8 });
+    a[2] = @shuffle(f32, ba0, ba1, [8]i32{ 0, 1, 2, 3, -1, -2, -3, -4 });
+    inline for (0..3) |c| b[c] = @shuffle(f32, a[c], v4, [8]i32{ 1, 2, 3, 4, 5, 6, 7, -1 - @as(i32, c) });
 }
 
 /// `clampIndex` of each lane.

@@ -31,6 +31,10 @@ pub const Frame = time.Frame;
 
 const field = @import("sweep_field.zig");
 const gather = @import("gather.zig");
+const wave = @import("wave.zig");
+const sweep_wave = @import("sweep_wave.zig");
+
+pub const Wave = wave.Wave;
 
 /// The lean (`gather.zig`).
 pub const lean_shader = gather.lean_shader;
@@ -45,6 +49,15 @@ pub const Options = struct {
     /// What is left as it is, live, while the old page leans in around
     /// it (the button that turns the page).
     keep: ?gather.Keep = null,
+    /// What crosses the window: Distortion Waves' wave (`wave.zig`), the
+    /// kit's own look, or with null the band, which the kit keeps for a
+    /// page without WebGL2 and for glimm's theme switch (`tune` is the
+    /// band's; the wave has its own timeline and leans nothing in).
+    wave: ?Wave = .{},
+    /// With the wave: what was pressed (the window's points), for a ring
+    /// that opens from under it (the kit's `from: 'center'`); null, a
+    /// front from the side `tune.from`.
+    ring: ?ui.Rect = null,
 };
 
 /// A page drawn in looks of type `Look` (a theme), which turns from one to
@@ -62,6 +75,8 @@ pub fn Sweep(comptime Look: type) type {
         /// The point the page leans in towards, in the window's points.
         point: ui.Point = .{},
         opts: Options = .{},
+        /// The wave of this turn, when it is one.
+        run: ?wave.Run = null,
 
         /// Turns the page to `to`, leaning in towards `point` (the middle of
         /// what was pressed, in the window's points). Under reduced motion,
@@ -77,6 +92,7 @@ pub fn Sweep(comptime Look: type) type {
             s.began = c.time;
             s.point = point;
             s.opts = opts;
+            s.run = if (opts.wave) |wv| wave.Run.of(wv, opts.tune.from, opts.ring, c.size.w, c.size.h, opts.old_bg) else null;
         }
 
         /// Whether a turn is on the screen.
@@ -87,6 +103,10 @@ pub fn Sweep(comptime Look: type) type {
         /// Where the turn is now, if one is on the screen.
         pub fn frame(s: *const Self, c: *const ui.Context) ?Frame {
             if (s.was == null) return null;
+            if (s.run) |*r| {
+                const t: f32 = @floatCast(c.time - s.began);
+                return if (t >= r.duration()) null else .{ .phase = .run, .since = t, .progress = t / r.duration() };
+            }
             const f = time.at(s.opts.tune, @floatCast(c.time - s.began));
             return if (f.phase == .done) null else f;
         }
@@ -100,10 +120,12 @@ pub fn Sweep(comptime Look: type) type {
             _ = root;
             defer c.end();
             const f = f_ orelse {
+                s.run = null;
                 whole(c, ctx, page, s.look, null);
                 return;
             };
             c.animationFrame();
+            if (s.run) |*r| return s.drawWave(c, ctx, page, r, f.since);
             const k = s.opts.tune;
             const w = c.size.w;
             const h = c.size.h;
@@ -146,6 +168,35 @@ pub fn Sweep(comptime Look: type) type {
         }
 
         const Cut = struct { from: Side, cut: f32 };
+
+        /// The turn behind the wave, `t` seconds in (`sweep_wave.zig`).
+        fn drawWave(s: *Self, c: *ui.Context, ctx: anytype, comptime page: anytype, r: *const wave.Run, t: f32) void {
+            const f = r.front(t);
+            const old = s.was.?;
+            const two = !std.meta.eql(old, s.look);
+            if (!two or f.hasCleared) {
+                whole(c, ctx, page, s.look, null);
+            } else if (!f.launched) {
+                whole(c, ctx, page, old, null);
+            } else {
+                whole(c, ctx, page, old, null);
+                var boxes: [sweep_wave.most_strips]sweep_wave.Box = undefined;
+                const n = sweep_wave.strips(r, f, c.size.w, c.size.h, &boxes);
+                for (boxes[0..n], 0..) |b, i| {
+                    c.keyed(i);
+                    _ = c.open(.{ .absolute = true, .clip = true, .offset = .{ .x = b.x, .y = b.y }, .width = .{ .px = b.w }, .height = .{ .px = b.h } }, "strip");
+                    _ = c.open(.{ .absolute = true, .offset = .{ .x = -b.x, .y = -b.y }, .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h } }, null);
+                    page(ctx, c, s.look);
+                    c.end();
+                    c.end();
+                }
+                // Neither page takes a press while both are there.
+                const block = c.leaf(.{ .absolute = true, .width = .{ .px = c.size.w }, .height = .{ .px = c.size.h } }, .none, "liquid.sweep.block");
+                _ = c.interact(block, .{});
+            }
+            const wv = s.opts.wave.?;
+            sweep_wave.over(c, r, f, wv, two, s.opts.old_bg, s.opts.new_bg);
+        }
 
         /// How far from a point the lean reads the page, at most, in
         /// points: its pull and push, and its widest blur (the backdrop's
@@ -353,4 +404,5 @@ test {
     _ = @import("sweep_radial.zig");
     _ = field;
     _ = gather;
+    _ = wave;
 }

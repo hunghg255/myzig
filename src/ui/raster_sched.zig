@@ -27,6 +27,7 @@ const re = @import("raster_effect.zig");
 const raster_effects = @import("raster_effects.zig");
 const raster_shadow = @import("raster_shadow.zig");
 const raster_lanes = @import("raster_lanes.zig");
+const effect_mod = @import("effect.zig");
 
 /// Rows of a band of a part, with few instances and with many (each band
 /// goes over all of them).
@@ -173,6 +174,7 @@ const Run = struct {
             .shade => .shade,
             .band => unreachable,
         };
+        if (step == .shade) if (p.shader) |sh| if (sh.cpu_coarse) |c| return c.shade(p, r.out, a, b, mine);
         p.run(step, &r.bufs[st.plan], r.out, a, b, p.own(mine));
     }
 
@@ -388,7 +390,14 @@ fn effect(out: gpu.Pixels, fr: gpu.Frame, i: *const gpu.Instance, scale: f32, ma
     if (!markers.draws(i, @intCast(out.width), @intCast(out.height), scale)) return;
     const a = fx.area(out.width, out.height, i.rect, i.clip, scale) orelse return;
     var p = re.Plan.of(out, i, fr.rows, scale, a) orelse return;
-    const z = p.sizes();
+    var z = p.sizes();
+    // An over shader that reads nothing under it (`Shader.reads`) has no
+    // texels to read; a coarse one (`Shader.cpu_coarse`) a grid to draw.
+    const sh = p.shader;
+    const reads = if (sh) |x| x.reads else true;
+    const coarse = if (sh) |x| x.cpu_coarse else null;
+    if (!reads) z.pix = 0;
+    if (coarse) |k| z.own = @max(z.own, k.floats(a[2] - a[0]));
     const pix_at = c.pix;
     const cols_at = c.cols;
     c.pix += z.pix + z.tmp + 16;
@@ -398,7 +407,7 @@ fn effect(out: gpu.Pixels, fr: gpu.Frame, i: *const gpu.Instance, scale: f32, ma
     c.plans += 1;
     const bb = b orelse {
         for (std.enums.values(re.Step)) |step| {
-            const rr = p.rowsOf(step);
+            const rr = rowsOf(&p, step, reads, coarse);
             if (rr.r1 <= rr.r0) continue;
             c.stages += 1;
             c.tasks += (rr.r1 - rr.r0 + rr.per - 1) / rr.per;
@@ -416,7 +425,7 @@ fn effect(out: gpu.Pixels, fr: gpu.Frame, i: *const gpu.Instance, scale: f32, ma
     };
     const pp = &bb.plans[pk];
     for (std.enums.values(re.Step)) |step| {
-        const rr = pp.rowsOf(step);
+        const rr = rowsOf(pp, step, reads, coarse);
         if (rr.r1 <= rr.r0) continue;
         const kind: Kind = switch (step) {
             .read => .read,
@@ -441,6 +450,18 @@ fn effect(out: gpu.Pixels, fr: gpu.Frame, i: *const gpu.Instance, scale: f32, ma
         c.stages += 1;
         c.tasks += bb.stages[c.stages - 1].n;
     }
+}
+
+/// `Plan.rowsOf`, without the steps that read the backdrop where its
+/// shader reads none of it, and in chunks of at least `Coarse.rows` rows
+/// for a coarse shader.
+fn rowsOf(p: *const re.Plan, step: re.Step, reads: bool, coarse: ?*const effect_mod.Coarse) @TypeOf(p.rowsOf(step)) {
+    var rr = p.rowsOf(step);
+    if (!reads and (step == .read or step == .columns)) rr.r1 = rr.r0;
+    if (step == .shade) if (coarse) |k| {
+        rr.per = @max(rr.per, k.rows);
+    };
+    return rr;
 }
 
 /// The pixels an effect's `read` step reads.

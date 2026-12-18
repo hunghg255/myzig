@@ -128,10 +128,20 @@ pub const reel = reel_mod.reel;
 
 pub const Sweep = sweep_mod.Sweep;
 pub const SweepOptions = sweep_mod.Options;
+pub const SweepWave = sweep_mod.Wave;
+/// How a turn behind the wave draws its pages (`sweep_wave.zig`).
+pub const sweep_wave = @import("sweep_wave.zig");
 pub const SweepTune = sweep_mod.Tune;
 pub const SweepPalette = sweep_mod.Palette;
 pub const SweepSide = sweep_mod.Side;
 pub const sweep_lean = sweep_mod.lean_shader;
+
+/// Distortion Waves' timeline (Jakub Antalik, MIT): the wave a `Sweep`
+/// turns a page behind, and its particles.
+pub const wave_model = @import("wave_model.zig");
+/// The wave's shaders, palettes and screen (`wave.zig`).
+pub const wave = @import("wave.zig");
+pub const wave_dots = @import("wave_dots.zig");
 
 pub const Gather = gather_mod.Gather;
 pub const GatherTune = gather_mod.Tune;

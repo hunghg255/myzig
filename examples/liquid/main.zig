@@ -1,8 +1,9 @@
 //! Liquid glass, after the liquid-glass kit (MIT, Bilal Abdullah Gürşen):
 //! its docs as a showcase, a page for each component with its demo on a
 //! light-grey stage, and the theme's switch at the top right, which turns
-//! the page behind a band of colour as the kit's does. The glass is the
-//! liquid plugin's (`plugins/liquid`).
+//! the page behind a band of colour as the kit's does. The action button
+//! turns it behind a wave (Distortion Waves, the kit's sweep). The glass
+//! is the liquid plugin's (`plugins/liquid`).
 const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
@@ -30,13 +31,15 @@ pub const State = struct {
             s.demos.show.turn = null;
             s.switchTheme(c, at);
         }
-        // The action button's sweep: the page stays in its look.
+        // The action button's sweep, as the kit's demo has it: a ring of
+        // blue opens from the button, and the page stays in its look.
         if (s.demos.action.turn) {
             s.demos.action.turn = false;
-            if (s.demos.action.rect) |r| s.sweep.turn(c, s.sweep.look, liquid.sweepFrom(c, r, .top), .{
-                .tune = liquid.action_sweep,
+            if (s.demos.action.rect) |r| s.sweep.turn(c, s.sweep.look, .{ .x = r.x + r.w / 2, .y = r.y + r.h / 2 }, .{
                 .old_bg = theme.of(s.sweep.look).background,
                 .new_bg = theme.of(s.sweep.look).background,
+                .wave = .{ .paint = liquid.wave.paint(liquid.wave.blue) },
+                .ring = r,
             });
         }
     }
@@ -45,7 +48,9 @@ pub const State = struct {
     pub fn switchTheme(s: *State, c: *ui.Context, center: ui.Point) void {
         const to: Look = if (s.sweep.look == .dark) .light else .dark;
         s.sweep.turn(c, to, center, .{
+            // The band, as the kit's own theme switch asks for it.
             .tune = .{ .palette = if (to == .dark) .to_dark else .to_light },
+            .wave = null,
             .old_bg = theme.of(s.sweep.look).background,
             .new_bg = theme.of(to).background,
         });

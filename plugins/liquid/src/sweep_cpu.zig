@@ -16,11 +16,11 @@ const s = m.s;
 const Lanes = ui.effect.Lanes;
 
 /// Uniform `name` of shader `sh` at `in`: its first float's index.
-fn at(comptime sh: *const ui.shader.Shader, comptime name: []const u8) usize {
+pub fn at(comptime sh: *const ui.shader.Shader, comptime name: []const u8) usize {
     return (comptime sh.uniform(name) orelse @compileError("no uniform " ++ name)).offset;
 }
 
-fn param(in: *const Lanes, i: usize) f32 {
+pub fn param(in: *const Lanes, i: usize) f32 {
     return if (i < 16) in.params[i / 4][i % 4] else in.more[(i - 16) / 4][i % 4];
 }
 
@@ -32,69 +32,69 @@ pub fn with(comptime sh: *const ui.shader.Shader, comptime lanes: fn (*const Lan
     return .{ .effect = e, .uniforms = sh.uniforms };
 }
 
+pub const cross = [_][2]f32{ .{ 0.5, 0.5 }, .{ -0.5, 0.5 }, .{ 0.5, -0.5 }, .{ -0.5, -0.5 } };
+
+/// The page blurred by `r` pixels (two and a half points or
+/// more) at `sx`, `sy`, in lanes `wide` (others keep `col`): read
+/// from the backdrop's coarser copies (`ui.Backdrop.level`), two
+/// of them a lane, weighed to look as the shader's sixteen
+/// readings on a spiral of radius r do. Those spread by 0.234 r²
+/// a side; a smooth blur that spreads by 0.325 r² comes nearest
+/// to them on the GPUs.
+pub fn levels(in: *const Lanes, col: [3]V, sx: V, sy: V, r: V, wide: m.B) [3]V {
+    // Copy l, read between its texels, spreads by (4^l - 1/3) / 4:
+    // the two around 4^l = v, mixed.
+    const v = s(1.3) * r * r + s(1);
+    const bits: @Vector(m.n, i32) = @bitCast(v);
+    const top: @Vector(m.n, i32) = @splat(levels_n - 1);
+    const l0 = @min(top, ((bits >> @splat(23)) - @as(@Vector(m.n, i32), @splat(127))) >> @splat(1));
+    const area: V = @bitCast((l0 + l0 + @as(@Vector(m.n, i32), @splat(127))) << @splat(23));
+    const t = m.clamp((v / area - s(1)) * s(1.0 / 3.0), 0, 1);
+    var out = col;
+    var left = wide;
+    while (@reduce(.Or, left)) {
+        const all: [m.n]i32 = l0;
+        const l = all[std.simd.firstTrue(left).?];
+        const these = left & (l0 == @as(@Vector(m.n, i32), @splat(l)));
+        const lo = in.backdrop.level(@intCast(l));
+        const hi = in.backdrop.level(@intCast(l + 1));
+        const a = lo.sampleLanes(m.n, sx, sy);
+        const b = hi.sampleLanes(m.n, sx, sy);
+        inline for (0..3) |i| out[i] = @select(f32, these, a[i] + (b[i] - a[i]) * t, out[i]);
+        left = left & !these;
+    }
+    return out;
+}
+
+const levels_n: i32 = @typeInfo(@FieldType(Lanes, "backdrop")).pointer.child.levels;
+
+/// The backdrop at the lanes' own pixels: `sampleLanes` there,
+/// read straight from its texels where they are the pixels (all
+/// eight in it), which is what sampling gives at their centers.
+pub fn here(in: *const Lanes) [3]V {
+    const b = in.backdrop;
+    const x: [m.n]f32 = in.x;
+    const fx0: f32 = @floatFromInt(b.x0);
+    const fy0: f32 = @floatFromInt(b.y0);
+    const fw: f32 = @floatFromInt(b.w);
+    const fh: f32 = @floatFromInt(b.h);
+    if (b.down != 1 or x[0] - 0.5 < fx0 or x[m.n - 1] - 0.5 - fx0 >= fw or in.y - 0.5 < fy0 or in.y - 0.5 - fy0 >= fh)
+        return b.sampleLanes(m.n, in.x, @splat(in.y));
+    const first: usize = @intFromFloat(x[0] - 0.5 - fx0);
+    const j: usize = @intFromFloat(in.y - 0.5 - fy0);
+    const row = b.pix[4 * (j * b.w + first) ..][0 .. 4 * m.n];
+    var out: [3][m.n]f32 = undefined;
+    inline for (0..m.n) |l| inline for (0..3) |c| {
+        out[c][l] = row[4 * l + c];
+    };
+    return .{ out[0], out[1], out[2] };
+}
+
 /// The lean's twin.
 pub fn Lean(comptime sh: *const ui.shader.Shader) type {
     return struct {
         fn u(in: *const Lanes, comptime name: []const u8) f32 {
             return param(in, comptime at(sh, name));
-        }
-
-        const cross = [_][2]f32{ .{ 0.5, 0.5 }, .{ -0.5, 0.5 }, .{ 0.5, -0.5 }, .{ -0.5, -0.5 } };
-
-        /// The page blurred by `r` pixels (two and a half points or
-        /// more) at `sx`, `sy`, in lanes `wide` (others keep `col`): read
-        /// from the backdrop's coarser copies (`ui.Backdrop.level`), two
-        /// of them a lane, weighed to look as the shader's sixteen
-        /// readings on a spiral of radius r do. Those spread by 0.234 r²
-        /// a side; a smooth blur that spreads by 0.325 r² comes nearest
-        /// to them on the GPUs.
-        fn levels(in: *const Lanes, col: [3]V, sx: V, sy: V, r: V, wide: m.B) [3]V {
-            // Copy l, read between its texels, spreads by (4^l - 1/3) / 4:
-            // the two around 4^l = v, mixed.
-            const v = s(1.3) * r * r + s(1);
-            const bits: @Vector(m.n, i32) = @bitCast(v);
-            const top: @Vector(m.n, i32) = @splat(levels_n - 1);
-            const l0 = @min(top, ((bits >> @splat(23)) - @as(@Vector(m.n, i32), @splat(127))) >> @splat(1));
-            const area: V = @bitCast((l0 + l0 + @as(@Vector(m.n, i32), @splat(127))) << @splat(23));
-            const t = m.clamp((v / area - s(1)) * s(1.0 / 3.0), 0, 1);
-            var out = col;
-            var left = wide;
-            while (@reduce(.Or, left)) {
-                const all: [m.n]i32 = l0;
-                const l = all[std.simd.firstTrue(left).?];
-                const these = left & (l0 == @as(@Vector(m.n, i32), @splat(l)));
-                const lo = in.backdrop.level(@intCast(l));
-                const hi = in.backdrop.level(@intCast(l + 1));
-                const a = lo.sampleLanes(m.n, sx, sy);
-                const b = hi.sampleLanes(m.n, sx, sy);
-                inline for (0..3) |i| out[i] = @select(f32, these, a[i] + (b[i] - a[i]) * t, out[i]);
-                left = left & !these;
-            }
-            return out;
-        }
-
-        const levels_n: i32 = @typeInfo(@FieldType(Lanes, "backdrop")).pointer.child.levels;
-
-        /// The backdrop at the lanes' own pixels: `sampleLanes` there,
-        /// read straight from its texels where they are the pixels (all
-        /// eight in it), which is what sampling gives at their centers.
-        fn here(in: *const Lanes) [3]V {
-            const b = in.backdrop;
-            const x: [m.n]f32 = in.x;
-            const fx0: f32 = @floatFromInt(b.x0);
-            const fy0: f32 = @floatFromInt(b.y0);
-            const fw: f32 = @floatFromInt(b.w);
-            const fh: f32 = @floatFromInt(b.h);
-            if (b.down != 1 or x[0] - 0.5 < fx0 or x[m.n - 1] - 0.5 - fx0 >= fw or in.y - 0.5 < fy0 or in.y - 0.5 - fy0 >= fh)
-                return b.sampleLanes(m.n, in.x, @splat(in.y));
-            const first: usize = @intFromFloat(x[0] - 0.5 - fx0);
-            const j: usize = @intFromFloat(in.y - 0.5 - fy0);
-            const row = b.pix[4 * (j * b.w + first) ..][0 .. 4 * m.n];
-            var out: [3][m.n]f32 = undefined;
-            inline for (0..m.n) |l| inline for (0..3) |c| {
-                out[c][l] = row[4 * l + c];
-            };
-            return .{ out[0], out[1], out[2] };
         }
 
         /// The field lane by lane, where there is no table.

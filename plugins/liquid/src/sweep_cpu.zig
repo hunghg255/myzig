@@ -42,6 +42,12 @@ pub const cross = [_][2]f32{ .{ 0.5, 0.5 }, .{ -0.5, 0.5 }, .{ 0.5, -0.5 }, .{ -
 /// a side; a smooth blur that spreads by 0.325 r² comes nearest
 /// to them on the GPUs.
 pub fn levels(in: *const Lanes, col: [3]V, sx: V, sy: V, r: V, wide: m.B) [3]V {
+    return levelsAt(1, in, .{col}, .{sx}, .{sy}, r, wide)[0];
+}
+
+/// `levels` at `count` places at once, blurred alike: the same pixels
+/// as one place at a time, for the copies' choice once.
+pub fn levelsAt(comptime count: usize, in: *const Lanes, cols: [count][3]V, xs: [count]V, ys: [count]V, r: V, wide: m.B) [count][3]V {
     // Copy l, read between its texels, spreads by (4^l - 1/3) / 4:
     // the two around 4^l = v, mixed.
     const v = s(1.3) * r * r + s(1);
@@ -50,7 +56,7 @@ pub fn levels(in: *const Lanes, col: [3]V, sx: V, sy: V, r: V, wide: m.B) [3]V {
     const l0 = @min(top, ((bits >> @splat(23)) - @as(@Vector(m.n, i32), @splat(127))) >> @splat(1));
     const area: V = @bitCast((l0 + l0 + @as(@Vector(m.n, i32), @splat(127))) << @splat(23));
     const t = m.clamp((v / area - s(1)) * s(1.0 / 3.0), 0, 1);
-    var out = col;
+    var out = cols;
     var left = wide;
     while (@reduce(.Or, left)) {
         const all: [m.n]i32 = l0;
@@ -58,9 +64,11 @@ pub fn levels(in: *const Lanes, col: [3]V, sx: V, sy: V, r: V, wide: m.B) [3]V {
         const these = left & (l0 == @as(@Vector(m.n, i32), @splat(l)));
         const lo = in.backdrop.level(@intCast(l));
         const hi = in.backdrop.level(@intCast(l + 1));
-        const a = lo.sampleLanes(m.n, sx, sy);
-        const b = hi.sampleLanes(m.n, sx, sy);
-        inline for (0..3) |i| out[i] = @select(f32, these, a[i] + (b[i] - a[i]) * t, out[i]);
+        inline for (0..count) |p| {
+            const a = lo.sampleLanes(m.n, xs[p], ys[p]);
+            const b = hi.sampleLanes(m.n, xs[p], ys[p]);
+            inline for (0..3) |i| out[p][i] = @select(f32, these, a[i] + (b[i] - a[i]) * t, out[p][i]);
+        }
         left = left & !these;
     }
     return out;

@@ -38,13 +38,14 @@ pub fn uniAt(comptime sh: *const ui.shader.Shader, in: *const Lanes, comptime na
 }
 
 /// The shader `sh` with its CPU twin `lanes`, reading the backdrop's
-/// coarser copies when `levels`.
-pub fn with(comptime sh: *const ui.shader.Shader, comptime lanes: fn (*const Lanes) [3]V, comptime levels: bool) ui.shader.Shader {
+/// coarser copies when `levels`, its color dithered by up to `dithers`
+/// levels from one pixel to the next.
+pub fn with(comptime sh: *const ui.shader.Shader, comptime lanes: fn (*const Lanes) [3]V, comptime levels: bool, comptime dithers: f32) ui.shader.Shader {
     var e = sh.effect;
     e.cpu_lanes = &lanes;
     e.cpu_levels = if (levels) ui.effect.levels else null;
     // Mostly smooth: drawn at every other pixel where it is.
-    e.cpu_coarse = ui.effect.coarse;
+    e.cpu_coarse = ui.effect.coarseWithin(dithers);
     return .{ .effect = e, .uniforms = sh.uniforms };
 }
 
@@ -247,25 +248,29 @@ const least = 0.0019;
 const LensFrame = Frame(Lens, Lens.make);
 
 /// The page blurred at pixels (x, y) by a spiral `r` pixels wide in
-/// lanes `few` (a cross) and `many` (the coarser copies), sharp in
-/// the others.
-fn soft(in: *const Lanes, x: V, y: V, r: V, few: B, many: B) [3]V {
+/// lanes `few` (a cross under a point wide, the coarser copies from a
+/// point on) and `many` (the coarser copies), sharp in the others.
+inline fn soft(in: *const Lanes, x: V, y: V, r: V, few: B, many: B) [3]V {
+    const k = s(cpu.param(in, 31));
+    const cross = few & (r < k);
+    const wide = many | (few & !cross);
     var col: [3]V = @splat(s(0));
-    if (!@reduce(.And, many)) col = in.backdrop.sampleLanes(m.n, x, y);
-    if (@reduce(.Or, few)) {
+    if (!@reduce(.And, wide)) col = in.backdrop.sampleLanes(m.n, x, y);
+    if (@reduce(.Or, cross)) {
         var acc = col;
         for (cpu.cross) |o| {
             const c = in.backdrop.sampleLanes(m.n, x + s(o[0]) * r, y + s(o[1]) * r);
             inline for (0..3) |i| acc[i] += c[i];
         }
-        inline for (0..3) |i| col[i] = sel(few, acc[i] * s(0.2), col[i]);
+        inline for (0..3) |i| col[i] = sel(cross, acc[i] * s(0.2), col[i]);
     }
-    if (@reduce(.Or, many)) col = cpu.levels(in, col, x, y, r, many);
+    if (@reduce(.Or, wide)) col = cpu.levels(in, col, x, y, r, wide);
     return col;
 }
 
 /// The lens's twin.
 pub fn lens(in: *const Lanes) [3]V {
+    @setEvalBranchQuota(10000);
     const z = LensFrame.of(in);
     const f = &z.f;
     const on = m.lanesOf(in.active);
@@ -338,16 +343,22 @@ pub fn lens(in: *const Lanes) [3]V {
     var col = soft(in, px, py, rr, few, many);
     const far = (spx * spx + spy * spy >= s(0.0625)) & live;
     if (@reduce(.Or, far)) {
-        // The shader's five readings, weighed by the spectrum.
+        // The shader's five readings, weighed by the spectrum. Where the
+        // page is blurred widely, the four off the middle read the
+        // coarser copies chosen once.
         const dx = spx * s(k / f.map[0]);
         const dy = spy * s(k / f.map[2]);
-        const a = soft(in, px - dx, py - dy, rr, few & far, many & far);
-        const b = soft(in, px - dx * s(0.5), py - dy * s(0.5), rr, few & far, many & far);
-        const d_ = soft(in, px + dx * s(0.5), py + dy * s(0.5), rr, few & far, many & far);
-        const e = soft(in, px + dx, py + dy, rr, few & far, many & far);
-        const r_ = a[0] * s(0.571) + b[0] * s(0.343) + col[0] * s(0.086);
-        const g_ = b[1] * s(0.206) + col[1] * s(0.588) + d_[1] * s(0.206);
-        const b_ = col[2] * s(0.086) + d_[2] * s(0.343) + e[2] * s(0.571);
+        const wide = many & far;
+        const xs = [4]V{ px - dx, px - dx * s(0.5), px + dx * s(0.5), px + dx };
+        const ys = [4]V{ py - dy, py - dy * s(0.5), py + dy * s(0.5), py + dy };
+        var at: [4][3]V = @splat(@splat(s(0)));
+        if (!@reduce(.And, wide | !far)) {
+            inline for (0..4) |i| at[i] = soft(in, xs[i], ys[i], rr, few & far, @splat(false));
+        }
+        if (@reduce(.Or, wide)) at = cpu.levelsAt(4, in, at, xs, ys, rr, wide);
+        const r_ = at[0][0] * s(0.571) + at[1][0] * s(0.343) + col[0] * s(0.086);
+        const g_ = at[1][1] * s(0.206) + col[1] * s(0.588) + at[2][1] * s(0.206);
+        const b_ = col[2] * s(0.086) + at[2][2] * s(0.343) + at[3][2] * s(0.571);
         col = .{ sel(far, r_, col[0]), sel(far, g_, col[1]), sel(far, b_, col[2]) };
     }
     if (z.cover) {

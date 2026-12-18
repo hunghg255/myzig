@@ -134,6 +134,9 @@ pub fn apply(c: *Context, index: u32, t: Transition) void {
         if (st.width == .px) st.width = .{ .px = motion.animateTo(c, id, "tr.w", st.width.px, a) };
         if (st.height == .px) st.height = .{ .px = motion.animateTo(c, id, "tr.h", st.height.px, a) };
     }
+    // Its moves and exits are painted at the frame's time, below the view:
+    // frames that only move them are motion frames (`frame_motion.zig`).
+    _ = @import("motion_track.zig").table(c);
     const m = t.enter orelse return;
     // It enters in a parent that showed the frame before, or coming back.
     const entering = (fresh and pid != 0 and c.rects.contains(pid)) or came_back != null;
@@ -145,14 +148,33 @@ pub fn apply(c: *Context, index: u32, t: Transition) void {
         if (reduce and m.collapse) ch.value = 1 else ch.retarget(1, a);
     }
     ch.advance(c.time);
+    if (!m.collapse) {
+        // Its pose is written at paint time (`motion_track.zig`).
+        if (ch.moving or ch.value < 1) @import("motion_track.zig").channelWith(c, index, store.keyOf(id, "tr.in"), Enter{ .m = m, .still = reduce }, Enter.apply);
+        return;
+    }
     if (ch.moving) c.animationFrame();
     const p: f32 = @floatCast(std.math.clamp(ch.value, 0, 1));
     if (p >= 1 and !ch.moving) return;
     const pose = poseOf(m, 1 - p, reduce);
     if (pose[0]) |x| st.transform = if (st.transform) |own| own.then(x) else x;
     st.opacity *= pose[1];
-    if (m.collapse) collapse(c, index, p, rec.row);
+    collapse(c, index, p, rec.row);
 }
+
+/// An enter that does not collapse: a pose `1 - p` of the way to `m`.
+const Enter = struct {
+    m: Motion,
+    still: bool,
+
+    fn apply(e: Enter, v: f32, n: *@import("node.zig").Node) void {
+        const p = std.math.clamp(v, 0, 1);
+        if (p >= 1) return;
+        const pose = poseOf(e.m, 1 - p, e.still);
+        if (pose[0]) |x| n.style.transform = if (n.style.transform) |own| own.then(x) else x;
+        n.style.opacity *= pose[1];
+    }
+};
 
 /// Where box `index` is among its parent's children: the last so far, as
 /// its children were just built, unless it was given its transition later.
@@ -226,7 +248,8 @@ pub fn offsetOf(c: *Context, index: u32) ?types.Point {
                     ch.moving = false;
                 }
             }
-            if (ch.moving) c.animationFrame();
+            // Painted, not read by the view: a motion frame moves it on.
+            if (ch.moving) c.animating = true;
             @field(out, axis) = @floatCast(ch.value);
         }
     }
@@ -303,7 +326,7 @@ pub fn exitPose(c: *Context, id: u64) ?struct { rec: *Record, pose: ?types.Affin
     ch.advance(c.time);
     const k: f32 = @floatCast(std.math.clamp(ch.value, 0, 1));
     if (k >= 1 and !ch.moving) return null;
-    c.animationFrame();
+    c.animating = true;
     const m = rec.exit.?;
     const p = poseOf(m, k, motion.reduced(c));
     const b = rec.box;

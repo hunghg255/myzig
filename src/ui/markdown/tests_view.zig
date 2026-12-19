@@ -220,3 +220,28 @@ test "a table wider than the page scrolls sideways, and the wheel scrolls the pa
     t.ctx.input.shift = false;
     try testing.expect(t.findText("ratio").?.x < ratio.x - 1);
 }
+
+test "a code line longer than max_highlight_line shows plain" {
+    const code_view = @import("view_code.zig");
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(testing.allocator);
+    try buf.appendSlice(testing.allocator, "```zig\nconst a = 1;\n");
+    for (0..code_view.max_highlight_line / 10 + 1) |_| try buf.appendSlice(testing.allocator, "const b=2;");
+    try buf.appendSlice(testing.allocator, "\nconst c = 3;\n```\n");
+    var p = page(buf.items);
+    defer p.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 480, .height = 300 });
+    defer t.deinit();
+    var colored: usize = 0;
+    var plain_long = false;
+    for (t.ctx.nodes.items) |n| switch (n.content) {
+        .text => |tx| if (tx.style.mono) {
+            if (tx.str.len > code_view.max_highlight_line) plain_long = tx.spans.len == 0 else if (tx.spans.len > 0) colored += 1;
+        },
+        else => {},
+    };
+    try testing.expect(plain_long);
+    // The lines around it are highlighted.
+    try testing.expectEqual(2, colored);
+}

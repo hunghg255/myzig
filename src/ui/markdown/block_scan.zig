@@ -78,8 +78,8 @@ pub fn setextLevel(s: []const u8, i: usize) u8 {
 pub const ListMarker = struct { len: usize, ordered: bool, marker: u8, number: u32 };
 
 /// A list marker at `s[i]`; one interrupting a paragraph must have
-/// content, and start at 1 if ordered.
-pub fn listMarker(s: []const u8, i: usize, interrupts: bool) ?ListMarker {
+/// content, and start at 1 if ordered (any number with `any_number`).
+pub fn listMarker(s: []const u8, i: usize, interrupts: bool, any_number: bool) ?ListMarker {
     if (i >= s.len) return null;
     const c = s[i];
     if (c == '*' or c == '-' or c == '+') {
@@ -92,7 +92,7 @@ pub fn listMarker(s: []const u8, i: usize, interrupts: bool) ?ListMarker {
     while (j < s.len and std.ascii.isDigit(s[j]) and j - i < 9) : (j += 1) n = n * 10 + (s[j] - '0');
     if (j == i or j >= s.len or (s[j] != '.' and s[j] != ')')) return null;
     if (j + 1 < s.len and !spaceOrTab(s[j + 1])) return null;
-    if (interrupts and (n != 1 or blankFrom(s, j + 1))) return null;
+    if (interrupts and ((n != 1 and !any_number) or blankFrom(s, j + 1))) return null;
     return .{ .len = j + 1 - i, .ordered = true, .marker = s[j], .number = n };
 }
 
@@ -216,8 +216,10 @@ test "block starts" {
     try std.testing.expectEqual(@as(usize, 3), fenceStart("```zig", 0));
     try std.testing.expect(thematicBreak("* * *", 0));
     try std.testing.expectEqual(@as(u8, 2), setextLevel("---  ", 0));
-    try std.testing.expect(listMarker("10) x", 0, false).?.number == 10);
-    try std.testing.expect(listMarker("2. x", 0, true) == null);
+    try std.testing.expect(listMarker("10) x", 0, false, false).?.number == 10);
+    try std.testing.expect(listMarker("2. x", 0, true, false) == null);
+    try std.testing.expect(listMarker("2. x", 0, true, true).?.number == 2);
+    try std.testing.expect(listMarker("2.", 0, true, true) == null);
     try std.testing.expectEqual(@as(u8, 6), htmlStart("<div>", 0, true));
     try std.testing.expectEqual(@as(u8, 7), htmlStart("<a href=\"x\">", 0, false));
     var buf: [64][2]usize = undefined;

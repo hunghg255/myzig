@@ -17,6 +17,12 @@ zig build run -- --only myzig --whole          # draw every frame whole, to comp
 zig build run -- --only myzig --gpu            # Windows: Direct3D 11, timed by the GPU
 ```
 
+`zig build md-stream` is a benchmark of its own (`src/md_stream.zig`): a
+47 KB Markdown reply streamed into `ui.markdown` token by token, as a chat
+shows it. It reports the parse, the view's build and the frame per
+token, with the worst of each; `--plain` leaves out the stream key,
+`--no-view` times the parse alone, `--tokens N` stops early.
+
 `zig build run` executes the artifact in Zig's cache. To run
 `zig-out/bin/hillclimb` directly, first use `zig build` to install the
 current executable; otherwise that path can still hold an older build.

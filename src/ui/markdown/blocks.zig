@@ -9,6 +9,7 @@ const doc = @import("document.zig");
 const bs = @import("block_scan.zig");
 const scan = @import("scan.zig");
 const leaf = @import("block_leaf.zig");
+const restart = @import("restart.zig");
 const Document = doc.Document;
 const Block = doc.Block;
 const Kind = doc.Kind;
@@ -257,8 +258,8 @@ pub const Parser = struct {
             } else if (!indented and !(ck == .paragraph and !all_matched) and bs.thematicBreak(p.line, fns)) {
                 container = p.addChild(container, .thematic_break, fns);
                 p.advance(p.line.len - p.offset, false);
-            } else if (!deep and (!indented or ck == .list) and p.indent < 4 and bs.listMarker(p.line, fns, ck == .paragraph) != null) {
-                const m = bs.listMarker(p.line, fns, ck == .paragraph).?;
+            } else if (!deep and (!indented or ck == .list) and p.indent < 4 and bs.listMarker(p.line, fns, ck == .paragraph, p.d.ext.any_number_interrupts) != null) {
+                const m = bs.listMarker(p.line, fns, ck == .paragraph, p.d.ext.any_number_interrupts).?;
                 container = p.listItem(container, m);
             } else if (indented and !maybe_lazy and !p.blank and ck != .table) {
                 p.advance(4, true);
@@ -445,17 +446,16 @@ pub const Parser = struct {
         }
         return parent;
     }
-
 };
 
-/// Parses `d`'s source from `off`, a line's start where nothing but the
-/// root is open, to `end`, appending blocks.
-pub fn parse(d: *Document, off: u32, end: u32) void {
+/// Parses `d`'s source from its restart point (`restart.zig`), with the
+/// blocks kept there open again, to `end`, appending blocks.
+pub fn parse(d: *Document, end: u32) void {
+    const off = d.rs.off;
+    std.debug.assert(off <= end);
     const src = d.src.items[0..end];
     d.stats.parsed_bytes += end - off;
-    d.restart = off;
-    d.restart_at = @intCast(d.blocks.items.len);
-    var p: Parser = .{ .d = d, .src = src, .prev_end = off };
+    var p: Parser = .{ .d = d, .src = src, .prev_end = d.rs.prev_end, .current = d.rs.keep };
     var pos: usize = off;
     while (pos < src.len) {
         var line_end = pos;
@@ -470,16 +470,7 @@ pub fn parse(d: *Document, off: u32, end: u32) void {
         p.processLine(@intCast(pos), @intCast(line_end));
         p.prev_end = @intCast(line_end);
         pos = next;
-        if (complete) {
-            const top = d.blocks.items[0].p.last_child;
-            if (top != none and d.blocks.items[top].p.open) {
-                d.restart_at = top;
-                d.restart = d.blocks.items[top].p.first_line;
-            } else {
-                d.restart = @intCast(next);
-                d.restart_at = @intCast(d.blocks.items.len);
-            }
-        }
+        if (complete) restart.record(d, @intCast(next), @intCast(line_end));
     }
     // What is still open at the end is shown as it is.
     const last = p.current;

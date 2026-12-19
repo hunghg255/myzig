@@ -18,6 +18,7 @@ const text = @import("text.zig");
 const layout = @import("textlayout.zig");
 const TextDoc = @import("textdoc.zig").TextDoc;
 const Glyph = text.Glyph;
+const linebreak = @import("linebreak.zig");
 
 /// Lines this long are laid out in pieces and kept.
 pub const long_line = 4096;
@@ -28,7 +29,7 @@ pub const budget_bytes = 32 << 10;
 
 /// Where the greedy wrap of a line stands (`layout.breakRows`): rows so
 /// far, the glyph it goes on from, the row it is in, and the last space
-/// it may break after.
+/// it may break after (or CJK break, `linebreak.zig`).
 pub const Breaker = struct {
     rows: std.ArrayList(u32) = .empty,
     next: usize = 0,
@@ -59,6 +60,8 @@ pub const Breaker = struct {
             const end_x = if (i + 1 < gs.len) gs[i + 1].x else lay.width;
             const at: usize = g.index;
             if (at >= s.len) continue;
+            // A cluster's first glyph, where CJK text may break.
+            if (at > b.row_start and (i == 0 or gs[i - 1].index != g.index) and linebreak.before(s, at)) b.space = .{ .at = at, .x = g.x };
             if (end_x - b.row_x > width and at > b.row_start and s[at] != ' ') {
                 const brk = if (b.space) |sp| if (sp.at > b.row_start) sp else null else null;
                 const cut = if (brk) |sp| sp.at else at;
@@ -187,7 +190,7 @@ pub const LongLines = struct {
         const start = doc.lineStart(line);
         var h = std.hash.Wyhash.init(0x10a9);
         h.update(std.mem.asBytes(&[_]f32{ g.style.size, g.style.leading }));
-        h.update(&.{ @intFromEnum(g.style.weight), @intFromBool(g.style.mono), @intFromBool(g.style.italic) });
+        h.update(&.{ @backingInt(g.style.weight), @intFromBool(g.style.mono), @intFromBool(g.style.italic) });
         h.update(std.mem.asBytes(&g.style.weight_value));
         h.update(g.style.family orelse "\x00");
         h.update(g.style.features);

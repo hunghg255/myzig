@@ -115,6 +115,8 @@ test {
     _ = @import("tests_idle.zig");
     _ = @import("tests_text_shaping.zig");
     _ = @import("tests_text_rtl.zig");
+    _ = @import("tests_text_cjk.zig");
+    _ = @import("linebreak.zig");
     _ = @import("tests_editor.zig");
     _ = @import("tests_diff.zig");
     _ = @import("richtext/richtext.zig");

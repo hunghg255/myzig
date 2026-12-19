@@ -289,6 +289,14 @@ class HostWindow {
 
   text(kind, s) {
     this.ex.myzig_web_text(this.id, kind, this.host.put(s));
+    if (kind === 1) this.place();
+  }
+
+  // The hidden text area at the caret: the input method's candidates show by it.
+  place() {
+    if (!this.ex.myzig_web_caret(this.id)) return;
+    const r = new Float32Array(this.ex.memory.buffer, this.ex.myzig_web_found(), 4);
+    Object.assign(this.ta.style, { left: r[0] + "px", top: r[1] + "px", height: Math.max(r[3], 1) + "px" });
   }
 
   listen() {
@@ -336,6 +344,7 @@ class HostWindow {
       ta.value = "";
       if (s) this.text(0, s);
     });
+    ta.addEventListener("compositionstart", () => this.place());
     ta.addEventListener("compositionupdate", (e) => this.text(1, e.data || ""));
     ta.addEventListener("compositionend", (e) => {
       ta.value = "";

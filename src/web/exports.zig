@@ -145,6 +145,16 @@ export fn myzig_web_find_text(id: u32, len: usize) bool {
     return false;
 }
 
+/// Where the focused field's caret is drawn (CSS pixels), in
+/// `myzig_web_found`, for the input method's candidate window; false
+/// without a focused field.
+export fn myzig_web_caret(id: u32) bool {
+    const s = surface(id) orelse return false;
+    const r = (s.ctx.focused_text orelse return false).caret_rect;
+    found = .{ r.x, r.y, r.w, r.h };
+    return true;
+}
+
 export fn myzig_web_found() [*]f32 {
     return &found;
 }

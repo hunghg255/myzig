@@ -59,6 +59,21 @@ pub const Engine = struct {
         return e;
     }
 
+    /// Text in language `tag` (BCP 47; null: the user's locale): the
+    /// locale of text formats, which DirectWrite picks fallback fonts for.
+    pub fn setLanguage(e: *Engine, tag: ?[]const u8, _: @import("text_lang.zig").Cjk) void {
+        e.locale = api.userLocale(&e.locale_buf);
+        if (tag) |t| {
+            const name = t[0 .. std.mem.indexOfAny(u8, t, ".@") orelse t.len];
+            if (name.len > 0 and name.len < e.locale_buf.len) {
+                for (name, 0..) |ch, i| e.locale_buf[i] = if (ch == '_') '-' else ch;
+                e.locale_buf[name.len] = 0;
+                e.locale = e.locale_buf[0..name.len :0];
+            }
+        }
+        e.dropFormats();
+    }
+
     /// Lets go of the text formats, one a size: when the run fonts start
     /// over (`text_tt.zig`'s `max_run_fonts`).
     pub fn dropFormats(e: *Engine) void {

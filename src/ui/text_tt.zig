@@ -20,6 +20,7 @@ const simple = @import("text_simple.zig");
 const bidi = @import("bidi.zig");
 const ttshape = @import("text_ttshape.zig");
 const wrapping = @import("text_wrap.zig");
+const lang_mod = @import("text_lang.zig");
 pub const rich = @import("rich_tt.zig");
 
 pub const Atlas = atlas_mod.Atlas;
@@ -116,6 +117,7 @@ pub const TextSystem = struct {
     wraps: std.AutoHashMapUnmanaged(u64, []Line) = .empty,
     family: ?[]const u8 = null,
     mono_family: ?[]const u8 = null,
+    lang: lang_mod.State = .{},
     /// Every size times this (`Context.setZoom`).
     zoom: f32 = 1,
     engine: if (has_engine) ?*Engine else void = if (has_engine) null else {},
@@ -183,6 +185,15 @@ pub const TextSystem = struct {
         if (same(self.family, family) and same(self.mono_family, mono_family)) return;
         self.family = family;
         self.mono_family = mono_family;
+        self.dropCaches();
+    }
+
+    /// Text in language `tag` (BCP 47; null: the locale's), for its CJK fonts.
+    pub fn setLanguage(self: *TextSystem, tag: ?[]const u8) void {
+        if (!self.lang.update(tag)) return;
+        const c = lang_mod.cjkOf(tag orelse "");
+        self.db.setLanguage(if (tag != null) c else null);
+        if (has_engine) if (self.engine) |e| e.setLanguage(tag, c);
         self.dropCaches();
     }
 
@@ -358,7 +369,6 @@ pub const TextSystem = struct {
         return l;
     }
 
-
     /// `s` laid out on one line in its pieces' styles (which cover it, in
     /// order); owned by the caller.
     pub fn shapeLine(self: *TextSystem, s: []const u8, pieces: []const Styled) !Layout {
@@ -529,8 +539,8 @@ pub const TextSystem = struct {
         return self.wrapAttributed(s, style, &.{}, max_width);
     }
 
-    /// `s` broken at spaces (or, for a word wider than the line, between
-    /// characters) and at newlines into lines no wider than `max_width`.
+    /// `s` broken at spaces and between CJK characters (or within a word wider
+    /// than the line) and at newlines into lines no wider than `max_width`.
     pub fn wrapAttributed(self: *TextSystem, s: []const u8, style: types.TextStyle, spans: []const types.Span, max_width: f32) []const Line {
         const styled = rich.styled(spans);
         // Keyed by the exact width: lines broken at 629.2 are not those at

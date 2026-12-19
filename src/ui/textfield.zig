@@ -484,6 +484,7 @@ pub fn tell(c: *Context, it: ctx_mod.Interaction, buffer: *const TextBuffer, e: 
     }
     if (focused) {
         const r = it.rect orelse types.Rect{};
+        @import("ime.zig").use();
         c.focused_text = .{
             .id = it.id,
             .text = s,

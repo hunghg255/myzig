@@ -47,7 +47,6 @@ pub const Decor = struct {
     after: ?*const fn (ctx: *anyopaque, c: *Context, line: usize) ?After = null,
 };
 
-
 /// Sees each command first; true when it handled it.
 pub const Hook = struct {
     ctx: *anyopaque,
@@ -474,6 +473,7 @@ pub fn view(c: *Context, ta: *TextArea, box: types.Style, cfg: Config) Result {
                 return @min(@max(v, a), b) - a;
             }
         }.in;
+        @import("ime.zig").use();
         c.focused_text = .{
             .id = it.id,
             .text = ta.doc.slice(c.alloc(), lstart, lend),

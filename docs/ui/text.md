@@ -47,6 +47,10 @@ ui.text(c, "Text wraps to the width its box gets. Resize the window to watch the
 - Text that does not wrap is as wide as it is.
 - Text that wraps takes the width its parent gives (`.fill`). It breaks
   at spaces onto as many lines as it needs.
+- Chinese and Japanese break between characters, as they have no spaces.
+  Korean and Latin text break at spaces.
+- A line never starts with closing punctuation, small kana or ー
+  (`、。」っー`), and never ends with an opening bracket (`「（`).
 - In a row with too little room, wrapping text gives room back. A label
   beside a button wraps rather than pushing the button out.
 
@@ -148,6 +152,31 @@ Where the fonts come from:
 Off macOS, the system's font folders are read once. Each face is known by
 its family, weight, italics and width, and loaded when first used, with
 kerning. Fallback fonts give the characters a font lacks.
+
+### Language
+
+```zig
+c.setLanguage("ja");
+```
+
+Chinese, Japanese and Korean share characters that each draws its own
+way, such as 直 and 骨. `setLanguage` picks the fallback fonts for them.
+
+- It is a BCP 47 tag: `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`.
+- `c.setLanguage(null)` takes the user's locale.
+- Without a call, fonts are chosen as for any text, by the system's own
+  rules. Only an app that calls it links the code that applies it.
+- Once it is called, kana always take a Japanese font, hangul a Korean one.
+
+| Platform | How the language is used |
+|---|---|
+| macOS | CoreText's language attribute; null follows the preferred languages |
+| Windows | the locale of DirectWrite's text formats; null is the user's locale |
+| Linux | fontconfig's `lang` for fallback fonts; null reads `LC_ALL`, `LC_CTYPE`, `LANG` |
+| myzig's own reader | the language's CJK families first: Noto Sans JP, Yu Gothic, Meiryo, Microsoft YaHei, Malgun Gothic and more |
+
+Fonts with CFF outlines, such as most `.otf` files, are skipped by
+myzig's own reader.
 
 ## How text is drawn
 

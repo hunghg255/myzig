@@ -46,7 +46,7 @@ defer notes.body.deinit();
 | `lines` | null | cao dần theo văn bản, từ `lines[0]` hàng tới `lines[1]` hàng, quá đó thì scroll, như ô soạn tin nhắn (thay cho `height`) |
 | `size` | 14 | cỡ chữ |
 | `mono` | false | font monospace |
-| `wrap` | true | ngắt dòng dài; false thì scroll ngang, có thanh scroll |
+| `wrap` | true | ngắt dòng dài, như [chữ](text.md#style) (CJK ngắt giữa các ký tự); false thì scroll ngang, có thanh scroll |
 | `placeholder` | `""` | hiện khi còn trống |
 | `read_only` | false | chọn và copy được, không sửa được |
 | `tab` | false | Tab gõ ra ký tự tab, thay vì chuyển focus |

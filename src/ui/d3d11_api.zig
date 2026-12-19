@@ -278,7 +278,7 @@ extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: ?*anyopaque, fla
 extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
 
 /// `name` of the system directory's `dll`, or null.
-fn proc(comptime T: type, comptime dll: []const u8, name: [*:0]const u8) ?T {
+pub fn proc(comptime T: type, comptime dll: []const u8, name: [*:0]const u8) ?T {
     const load_from_system32 = 0x800;
     const module = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral(dll), null, load_from_system32) orelse return null;
     return @ptrCast(@alignCast(GetProcAddress(module, name) orelse return null));

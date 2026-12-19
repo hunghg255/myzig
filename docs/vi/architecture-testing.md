@@ -36,7 +36,7 @@ try t.screenshot("/tmp/counter.png");
 | phím | `key`, `keyEdge`, `shortcut`, `typeText`, `textOps` |
 | thời gian, `dt` giây mỗi frame | `frame`, `advance`, `settle` |
 | kích thước | `resize` |
-| truy vấn | `findText`, `hasText`, `containsText` |
+| truy vấn | `findText`, `hasText`, `containsText`, `tree` (cây phần tử dạng JSON) |
 | pixel | `render`, `rasterize`, `screenshot`, `pixelSize` |
 
 `clipboard` của nó là một buffer riêng. `runScript` chạy các bước mà flag `--myzig-script` nhận:
@@ -69,6 +69,7 @@ Mỗi hành vi của widget đều có test qua `ui.Tester` trong `src/ui/tests*
 | `--myzig-generate=DIR` | ghi client đã sinh (`myzig.js`, `myzig.d.ts`) rồi thoát |
 | `--myzig-snapshot=PNG` | render offscreen cửa sổ native UI đầu tiên ra PNG rồi thoát |
 | `--myzig-script=STEPS` | đi cùng `--myzig-snapshot`: chạy các bước Tester này trước |
+| `--myzig-tree[=JSON]` | ghi cây phần tử của cửa sổ native UI đầu tiên ra JSON (ra stdout khi không có đường dẫn) rồi thoát; sau `--myzig-script`; trong các bản build có inspector |
 | `--myzig-dark` | đi cùng `--myzig-snapshot`: giao diện tối |
 | `--myzig-wait=SECONDS` | đi cùng `--myzig-snapshot`: chạy event loop trong khoảng đó trước |
 | `--myzig-hidden` | không bao giờ hiện cửa sổ; các thư mục của app là thư mục tạm (headless) |
@@ -77,6 +78,7 @@ Mỗi hành vi của widget đều có test qua `ui.Tester` trong `src/ui/tests*
 - Page chạy dưới `--myzig-eval` báo kết quả bằng `myzig.log(...)`, in ra stderr dạng `page: ...`.
 - Nó kết thúc app bằng `myzig.window.close()`.
 - `MYZIG_DEBUG=1` làm app ghi log cửa sổ và frame của nó cho các công cụ.
+- `MYZIG_FRAME_LOG=path` ghi một dòng JSON cho mỗi frame của native UI, trong các bản build có inspector (`ui/frame_log.zig`). Xem [nhật ký frame](ui/performance.md#the-frame-log).
 
 ```sh
 zig-out/bin/gallery --myzig-snapshot=/tmp/g.png --myzig-script="click:Tasks;type:Hi;key:enter"

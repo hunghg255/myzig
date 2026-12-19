@@ -112,6 +112,7 @@ test {
     _ = @import("textarea_view.zig");
     _ = @import("damage_test.zig");
     _ = @import("tests_paint_cull.zig");
+    _ = @import("tests_paint_glyphs.zig");
     _ = @import("tests_idle.zig");
     _ = @import("tests_text_shaping.zig");
     _ = @import("tests_text_rtl.zig");
@@ -156,6 +157,8 @@ test {
     _ = @import("checkgroup.zig");
     _ = @import("access.zig");
     _ = @import("tests_access.zig");
+    _ = @import("tests_tree_json.zig");
+    _ = @import("frame_log.zig");
     _ = @import("tests_access_widgets.zig");
     _ = @import("shader/ir.zig");
     _ = @import("shader/lex.zig");

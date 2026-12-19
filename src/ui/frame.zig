@@ -13,6 +13,7 @@ const Context = @import("context.zig").Context;
 const none = @import("node.zig").none;
 const View = @import("ui.zig").View;
 const now = @import("clock.zig").now;
+const frame_log = @import("frame_log.zig");
 
 pub const Result = struct {
     /// The box under a still pointer changed: another frame should follow.
@@ -31,6 +32,7 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     // A retained island's lines are not used by measuring them again.
     ts.layouts.held = c.island.end - 1;
     ts.beginFrame();
+    if (frame_log.enabled) frame_log.begin(ts);
 
     const t0 = now();
     // Notches of a wheel glide on, to this frame's time.
@@ -95,6 +97,7 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
         .nodes = c.nodes.items.len,
         .instances = instances.items.len,
     };
+    if (frame_log.enabled) frame_log.end(c, ts, instances.items);
     const hot_before = c.hot;
     c.commitHits();
     if (c.snap_update) |update| update(c);

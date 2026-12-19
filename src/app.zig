@@ -204,7 +204,7 @@ pub const App = struct {
     /// `--myzig-generate=<dir>` it writes the client instead and returns.
     pub fn run(self: *App) !void {
         if (self.flags.generate_dir) |dir| return self.bindings.writeClient(self.gpa, self.io, dir);
-        if (self.flags.snapshot) |path| return dev.snapshot(self, path);
+        if (self.flags.offscreen()) return dev.snapshot(self);
         // Quit before the loop started: nothing to run.
         if (self.stopping) return;
         self.running = true;

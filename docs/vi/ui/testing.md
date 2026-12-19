@@ -79,6 +79,43 @@ test "the counter counts" {
 - `t.ctx` là `ui.Context` của view, cho những gì test cần đọc: focus, các box và hình chữ nhật của chúng (`t.ctx.nodes`, `t.ctx.rects`), thống kê của frame.
 - Những gì copy và cut đã ghi nằm trong `t.clipboard`. Test không bao giờ đụng tới clipboard của hệ thống.
 - Những gì công nghệ hỗ trợ thấy cũng được test qua `ui.Tester`: xem [Accessibility](accessibility.md#testing-it).
+- `t.tree(writer)` ghi cây phần tử ra JSON. Xem [cây phần tử](#the-element-tree).
+
+<a id="the-element-tree"></a>
+
+### Cây phần tử
+
+```zig
+var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+defer out.deinit();
+try t.tree(&out.writer);
+```
+
+```json
+{"width":480,"height":360,"focus":null,"nodes":[
+ {"id":"5c3e…","role":"heading","name":"Settings","rect":[12,12,96,22],"level":1},
+ {"id":"9f2c…","role":"button","name":"Save","rect":[12,42,58,28],
+  "states":["focusable"],"actions":["press","focus"]},
+ {"id":"1a7d…","role":"checkbox","name":"Remember me","rect":[12,78,130,20],
+  "states":["focusable","checked"],"actions":["press","focus"]}]}
+```
+
+Nó kiểm tra cấu trúc của một view mà không cần pixel. Đây chính là cây mà công nghệ hỗ trợ thấy.
+
+| Trường | |
+|---|---|
+| `id` | id của box ở dạng thập lục phân, giữ nguyên qua các frame |
+| `role` | `button`, `checkbox`, `text_field`, `heading`, `text`, ... |
+| `name`, `value`, `description`, `placeholder` | bỏ qua khi rỗng |
+| `rect` | x, y, rộng, cao tính bằng điểm, cắt theo phần đang hiện |
+| `states` | `focused`, `focusable`, `disabled`, `checked`, `selected`, `expanded`, `offscreen`, ... |
+| `actions` | việc công nghệ hỗ trợ làm được: `press`, `focus`, `increment`, ... |
+| `range`, `level`, `selection` | cho slider và thanh tiến trình, heading, text field |
+| `children` | các phần tử bên trong |
+
+- Các phần tử lồng nhau theo cách công nghệ hỗ trợ đọc. Box chỉ để dàn layout bị bỏ qua, phần tử con của nó chuyển lên phần tử cha.
+- Khi accessibility chưa bật, `tree` chạy trước một frame có bật nó. Frame đó không làm thời gian trôi.
+- Cờ `--myzig-tree` của app ghi ra đúng JSON này. Giống [inspector](inspector.md), nó chỉ có trong bản Debug và khi có `-Dinspector=true`, nên bản release không tốn gì cho nó. Các bản build khác bỏ qua cờ này.
 
 <a id="time"></a>
 
@@ -154,16 +191,18 @@ Mọi app tạo bằng `myzig.App` đều đọc các cờ sau (`src/dev.zig`):
 |---|---|
 | `--myzig-snapshot=PNG` | render cửa sổ UI native đầu tiên offscreen ra PNG, rồi thoát |
 | `--myzig-script=STEPS` | đi kèm snapshot: chạy các bước trước, như `runScript` |
+| `--myzig-tree[=JSON]` | ghi [cây phần tử](#the-element-tree) của cửa sổ native đầu tiên ra file, hoặc ra stdout, rồi thoát; sau kịch bản |
 | `--myzig-dark` | đi kèm snapshot: giao diện tối |
 | `--myzig-wait=SECONDS` | đi kèm snapshot: chạy event loop chừng ấy thời gian trước, để process, timer và phản hồi mà app chờ kịp tới |
 | `--myzig-eval=JS` | chạy JavaScript trong mỗi trang khi DOM sẵn sàng; trang báo kết quả bằng `myzig.log()` và kết thúc bằng `myzig.window.close()` |
 | `--myzig-hidden` | không bao giờ hiện cửa sổ; các thư mục của app là thư mục tạm (headless) |
 | `--myzig-generate=DIR` | ghi ra client sinh tự động (`myzig.js`, `myzig.d.ts`) rồi thoát |
 
-Snapshot, eval hoặc generate đều ngầm hiểu là ẩn cửa sổ.
+Snapshot, tree, eval hoặc generate đều ngầm hiểu là ẩn cửa sổ.
 
 ```sh
 zig-out/bin/gallery --myzig-snapshot=/tmp/g.png --myzig-script="click:Tasks;type:Hi;key:enter"
+zig-out/bin/counter --myzig-tree --myzig-script="click:Increment"
 zig-out/bin/hello --myzig-eval='myzig.call("Greeter.greet","Ada").then(v=>{myzig.log(v);myzig.window.close()})'
 ```
 

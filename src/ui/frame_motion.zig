@@ -21,9 +21,10 @@
 //! Transitions' moves and exits are painted at the frame's time, and so
 //! move on in motion frames; enters that do not collapse are tracks.
 //!
-//! In check mode (tests, `MYZIG_MOTION_CHECK=1`) each motion frame is
-//! followed by the full frame it stands for, at the same time, from the
-//! same state: their instances and hits must be the same, or it panics.
+//! In check mode (tests; `MYZIG_MOTION_CHECK=1` in Debug builds) each
+//! motion frame is followed by the full frame it stands for, at the same
+//! time, from the same state: their instances and hits must be the same,
+//! or it panics.
 //! `MYZIG_MOTION_FRAMES=0` turns motion frames off.
 const std = @import("std");
 const types = @import("types.zig");
@@ -38,6 +39,9 @@ const Theme = @import("theme.zig").Theme;
 const Context = @import("context.zig").Context;
 const View = @import("ui.zig").View;
 const now = @import("clock.zig").now;
+
+/// Check mode is in tests and Debug builds only.
+pub const checks = @import("builtin").is_test or @import("builtin").mode == .debug;
 
 /// What `frame.run` was given.
 pub const Args = struct {
@@ -77,9 +81,9 @@ pub fn run(a: *const Args) ?bool {
     const hot = c.hot;
     var path: std.ArrayList(u64) = .empty;
     defer path.deinit(t.gpa);
-    if (t.check) path.appendSlice(t.gpa, c.hot_path.items) catch {};
+    if (checks and t.check) path.appendSlice(t.gpa, c.hot_path.items) catch {};
     paintAgain(a);
-    if (t.check) return check(a, hot, path.items);
+    if (checks and t.check) return check(a, hot, path.items);
     return c.hot != hot;
 }
 
@@ -101,7 +105,7 @@ fn paintAgain(a: *const Args) void {
     // it (transitions, `motion_transition.zig`).
     c.frame -%= 1;
     // Sizes that moved: the kept tree is laid out again.
-    if (t.fns.layout(c)) frame.layoutTree(c, a.size);
+    if (t.fns.layout(c)) t.fns.relayout(c, a.size);
     const t1 = now();
     t.fns.apply(c);
     frame.paintTree(c, a.ts, a.instances);

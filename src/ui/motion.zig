@@ -73,8 +73,13 @@ fn instant(c: *Context) bool {
 
 /// The channel of `key` of box `id`, made at `value`, and whether it was made.
 pub fn channel(c: *Context, id: u64, key: []const u8, value: f32) ?struct { *curve.Channel, bool } {
+    return channelOf(c, store.keyOf(id, key), value);
+}
+
+/// `channel` by its key (`motion_store.keyOf`).
+pub fn channelOf(c: *Context, key: u64, value: f32) ?struct { *curve.Channel, bool } {
     c.motion.sweep(c.gpa, c.frame);
-    const gop = c.motion.channels.getOrPut(c.gpa, store.keyOf(id, key)) catch return null;
+    const gop = c.motion.channels.getOrPut(c.gpa, key) catch return null;
     if (!gop.found_existing) gop.value_ptr.* = .init(value, c.time);
     gop.value_ptr.frame = c.frame;
     return .{ gop.value_ptr, !gop.found_existing };

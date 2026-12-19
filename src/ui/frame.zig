@@ -108,7 +108,8 @@ pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.Array
 }
 
 /// Lays the tree out in the window, and records where its boxes are.
-pub fn layoutTree(c: *Context, size: types.Size) void {
+/// Inlined: a motion frame reaches it only once a size is tracked.
+pub inline fn layoutTree(c: *Context, size: types.Size) void {
     c.scroll_moved.clearRetainingCapacity();
     c.scroll_limit.clearRetainingCapacity();
     c.layout_seq +%= 1;

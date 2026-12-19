@@ -59,8 +59,8 @@ pub const Prop = enum(u8) {
 pub const data_max = 64;
 
 /// `channel`: a value of `motion`'s store (`Context.motion`), which the
-/// view steers but does not read (a transition's enter).
-pub const Kind = enum(u8) { value, color, clock, with, channel };
+/// view steers but does not read (`trackWith`, a transition's enter).
+pub const Kind = enum(u8) { value, color, clock, channel };
 
 /// A track as kept across frames, by its box's id and what it writes.
 pub const Track = struct {
@@ -86,6 +86,8 @@ pub const Use = struct {
     /// A size's value as last written: a motion frame lays out again only
     /// when one changed.
     last: f32 = std.math.nan(f32),
+    /// Writes its value into its box (`motion_track_apply.zig`).
+    run: *const fn (c: *Context, t: *Table, u: *Use, n: *Node) apply_mod.Step,
     apply: ?*const fn (data: *const anyopaque, t: f32, n: *Node) void = null,
     data: [data_max]u8 align(16) = undefined,
 };
@@ -107,7 +109,7 @@ pub const Table = struct {
     /// Motion frames happen (`MYZIG_MOTION_FRAMES=0`: never).
     on: bool = true,
     /// Each motion frame is followed by a full one at its time, compared
-    /// (tests; `MYZIG_MOTION_CHECK=1`).
+    /// (tests; `MYZIG_MOTION_CHECK=1` in Debug builds).
     check: bool = false,
     swept: u64 = 0,
 };
@@ -118,6 +120,8 @@ pub const Fns = struct {
     restore: *const fn (c: *Context) void,
     /// Writes the sizes, before layout: whether one changed.
     layout: *const fn (c: *Context) bool,
+    /// Lays a motion frame's kept tree out again.
+    relayout: *const fn (c: *Context, size: types.Size) void,
     apply: *const fn (c: *Context) void,
     /// Runs this frame as a motion frame if it may (`frame_motion.zig`):
     /// whether the box under the pointer changed, or null for a full frame.
@@ -127,10 +131,40 @@ pub const Fns = struct {
 const fns: Fns = .{
     .deinit = deinit,
     .restore = apply_mod.restore,
-    .layout = apply_mod.applyLayout,
+    .layout = noSizes,
+    .relayout = noLayout,
     .apply = apply_mod.apply,
     .motion = @import("frame_motion.zig").run,
 };
+
+/// Once a size is tracked: linked by `track` and `trackFrom` only.
+const sized_fns: Fns = blk: {
+    var f = fns;
+    f.layout = apply_mod.applyLayout;
+    f.relayout = relayout;
+    break :blk f;
+};
+
+fn sized(t: *Table, prop: Prop) void {
+    if (prop.layout()) t.fns = &sized_fns;
+}
+
+fn noSizes(c: *Context) bool {
+    if (c.tracks) |t| {
+        t.saved.clearRetainingCapacity();
+        t.nodes.clearRetainingCapacity();
+    }
+    return false;
+}
+
+fn noLayout(c: *Context, size: types.Size) void {
+    _ = c;
+    _ = size;
+}
+
+fn relayout(c: *Context, size: types.Size) void {
+    @import("frame.zig").layoutTree(c, size);
+}
 
 fn envFlag(name: [*:0]const u8, default: bool) bool {
     const os = @import("builtin").os.tag;
@@ -148,7 +182,7 @@ pub fn table(c: *Context) ?*Table {
         .fns = &fns,
         .scratch = .init(c.gpa),
         .on = envFlag("MYZIG_MOTION_FRAMES", true),
-        .check = envFlag("MYZIG_MOTION_CHECK", @import("builtin").is_test),
+        .check = @import("frame_motion.zig").checks and envFlag("MYZIG_MOTION_CHECK", @import("builtin").is_test),
     };
     c.tracks = t;
     return t;
@@ -236,7 +270,8 @@ pub fn track(c: *Context, index: u32, prop: Prop, target: f32, a: curve.Animatio
     const key = keyOf(c.node(index).id, @tagName(prop));
     const got = get(c, t, key, target) orelse return;
     if (!got[1]) steer(c, &got[0].ch, target, a, (prop.moves() or prop.layout()) and motion.reduced(c));
-    use(c, t, .{ .index = index, .kind = .value, .prop = prop, .key = key });
+    sized(t, prop);
+    use(c, t, .{ .index = index, .kind = .value, .prop = prop, .key = key, .run = apply_mod.runValue });
 }
 
 /// Animates color `prop` of box `index` toward `target`, mixed
@@ -257,7 +292,7 @@ pub fn trackColor(c: *Context, index: u32, prop: Prop, target: types.Color, a: c
         tr.ch = .init(0, c.time);
         steer(c, &tr.ch, 1, a, false);
     }
-    use(c, t, .{ .index = index, .kind = .color, .prop = prop, .key = key });
+    use(c, t, .{ .index = index, .kind = .color, .prop = prop, .key = key, .run = apply_mod.runColor });
 }
 
 /// Sets track `prop` of box `index` to `value` at once, at rest: where a
@@ -277,14 +312,15 @@ pub fn trackFrom(c: *Context, index: u32, prop: Prop, from: f32, target: f32, a:
     const got = get(c, t, key, from) orelse return;
     got[0].ch = .init(from, c.time - c.dt);
     if (from != target) got[0].ch.retarget(target, a);
-    use(c, t, .{ .index = index, .kind = .value, .prop = prop, .key = key });
+    sized(t, prop);
+    use(c, t, .{ .index = index, .kind = .value, .prop = prop, .key = key, .run = apply_mod.runValue });
 }
 
 /// Turns box `index` round once every `seconds`, on the clock: a spinner.
 pub fn spin(c: *Context, index: u32, seconds: f64) void {
     if (!(seconds > 0)) return;
     const t = table(c) orelse return;
-    use(c, t, .{ .index = index, .kind = .clock, .prop = .rotation, .period = seconds });
+    use(c, t, .{ .index = index, .kind = .clock, .prop = .rotation, .period = seconds, .run = apply_mod.runSpin });
 }
 
 fn dataOf(data: anytype, comptime apply: fn (@TypeOf(data), f32, *Node) void, u: *Use) void {
@@ -304,16 +340,22 @@ fn dataOf(data: anytype, comptime apply: fn (@TypeOf(data), f32, *Node) void, u:
 /// `index` looks, at paint time: for a look that is a function of one
 /// value (a hover's fade mixed into colors). `data` is copied (at most
 /// `data_max` bytes). `apply` writes only the node given, from `data` and
-/// the value alone, and allocates nothing.
-pub fn trackWith(c: *Context, index: u32, name: []const u8, target: f32, a: curve.Animation, data: anytype, comptime apply: fn (@TypeOf(data), f32, *Node) void) void {
+/// the value alone, and allocates nothing. Its value is kept in `motion`'s
+/// store, as `"track." ++ name` of the box.
+pub fn trackWith(c: *Context, index: u32, comptime name: []const u8, target: f32, a: curve.Animation, data: anytype, comptime apply: fn (@TypeOf(data), f32, *Node) void) void {
+    var u: Use = .{ .index = index, .kind = .channel, .run = apply_mod.runChannel };
+    dataOf(data, apply, &u);
+    with(c, &u, "track." ++ name, target, a);
+}
+
+// Not inlined into each caller of `trackWith`.
+noinline fn with(c: *Context, u: *Use, name: []const u8, target: f32, a: curve.Animation) void {
     if (!std.math.isFinite(target)) return;
     const t = table(c) orelse return;
-    const key = keyOf(c.node(index).id, name);
-    const got = get(c, t, key, target) orelse return;
-    if (!got[1]) steer(c, &got[0].ch, target, a, false);
-    var u: Use = .{ .index = index, .kind = .with, .key = key };
-    dataOf(data, apply, &u);
-    use(c, t, u);
+    u.key = @import("motion_store.zig").keyOf(c.node(u.index).id, name);
+    const got = motion.channelOf(c, u.key, target) orelse return;
+    if (!got[1]) steer(c, got[0], target, a, false);
+    use(c, t, u.*);
 }
 
 /// A clock of period `seconds` in `steps` steps (0: smoothly) that
@@ -323,7 +365,7 @@ pub fn trackWith(c: *Context, index: u32, name: []const u8, target: f32, a: curv
 pub fn clockWith(c: *Context, index: u32, seconds: f64, steps: u16, data: anytype, comptime apply: fn (@TypeOf(data), f32, *Node) void) void {
     if (!(seconds > 0)) return;
     const t = table(c) orelse return;
-    var u: Use = .{ .index = index, .kind = .clock, .period = seconds, .steps = steps };
+    var u: Use = .{ .index = index, .kind = .clock, .period = seconds, .steps = steps, .run = apply_mod.runClock };
     dataOf(data, apply, &u);
     t.uses.append(t.gpa, u) catch {};
 }
@@ -333,7 +375,7 @@ pub fn clockWith(c: *Context, index: u32, seconds: f64, steps: u16, data: anytyp
 /// enter pose is.
 pub fn channelWith(c: *Context, index: u32, key: u64, data: anytype, comptime apply: fn (@TypeOf(data), f32, *Node) void) void {
     const t = table(c) orelse return;
-    var u: Use = .{ .index = index, .kind = .channel, .key = key };
+    var u: Use = .{ .index = index, .kind = .channel, .key = key, .run = apply_mod.runChannel };
     dataOf(data, apply, &u);
     t.uses.append(t.gpa, u) catch {};
 }
@@ -362,7 +404,9 @@ pub fn replay(c: *Context, uses: []const Use, base: u32) void {
     for (uses) |u| {
         var k = u;
         k.index +%= base;
-        if (t.tracks.getPtr(k.key)) |tr| tr.frame = c.frame;
+        if (k.kind == .channel) {
+            if (c.motion.channels.getPtr(k.key)) |ch| ch.frame = c.frame;
+        } else if (t.tracks.getPtr(k.key)) |tr| tr.frame = c.frame;
         t.uses.append(t.gpa, k) catch return;
     }
 }

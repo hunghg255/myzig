@@ -236,24 +236,26 @@ pub fn buttonStyle(opts: ButtonOptions) Style {
 /// box's style, and the color of its title. `button` and a retained
 /// island's (`retained_widgets.zig`) share it.
 pub fn buttonLook(c: *Context, i: u32, it: Interaction, opts: ButtonOptions, hover: f32, press: f32) Color {
-    const th = c.theme;
-    const n = c.node(i);
-    n.style.background = ButtonHover.of(th, opts.variant, press).at(hover);
-    switch (opts.variant) {
-        .primary => return lookEnd(c, i, it, opts, press, th.accent_text),
-        .danger => return lookEnd(c, i, it, opts, press, .white),
-        .secondary => {
-            n.style.border = th.border;
-            n.style.shadow = .{ .color = th.shadow.alpha(0.5), .blur = 2, .y = 1 };
-        },
-        .ghost => {},
-    }
-    return lookEnd(c, i, it, opts, press, th.text);
+    c.node(i).style.background = ButtonHover.of(c.theme, opts.variant, press).at(hover);
+    return buttonRest(c, i, it, opts, press);
 }
 
-fn lookEnd(c: *Context, i: u32, it: Interaction, opts: ButtonOptions, press: f32, fg: Color) Color {
-    focusRing(c, i, it);
+/// A button's look but its background (its hover track's): its border,
+/// shadow, focus ring, place when pressed, and its title's color.
+fn buttonRest(c: *Context, i: u32, it: Interaction, opts: ButtonOptions, press: f32) Color {
+    const th = c.theme;
     const n = c.node(i);
+    const fg = switch (opts.variant) {
+        .primary => th.accent_text,
+        .danger => Color.white,
+        .secondary => blk: {
+            n.style.border = th.border;
+            n.style.shadow = .{ .color = th.shadow.alpha(0.5), .blur = 2, .y = 1 };
+            break :blk th.text;
+        },
+        .ghost => th.text,
+    };
+    focusRing(c, i, it);
     n.style.offset.y = press * 0.5;
     n.style.gap = opts.size * 0.4;
     return fg;
@@ -309,7 +311,7 @@ pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
         it.pressed = false;
     }
     const press = c.animate(it.id, 1, if (it.pressed) 1 else 0, 30);
-    const fg = buttonLook(c, i, it, opts, 0, press);
+    const fg = buttonRest(c, i, it, opts, press);
     // The hover fades below the view (`motion_track.zig`).
     @import("motion_track.zig").trackWith(c, i, "hover", if (it.hovered) 1 else 0, .approach(20), ButtonHover.of(c.theme, opts.variant, press), ButtonHover.apply);
     if (it.clicked) c.changed = true;

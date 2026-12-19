@@ -86,6 +86,10 @@ pub fn applyLayout(c: *Context) bool {
     return changed;
 }
 
+/// What a use's value does to the frame: it moves, or its clock steps in
+/// `soon` seconds.
+pub const Step = struct { live: bool = false, soon: ?f32 = null };
+
 /// Writes every other use's value at `c.time` into its box, after layout.
 /// Asks for frames while a track moves, and at a clock's next step.
 pub fn apply(c: *Context) void {
@@ -95,45 +99,69 @@ pub fn apply(c: *Context) void {
     const nodes = c.nodes.items;
     for (t.uses.items) |*u| {
         if (u.index >= nodes.len) continue;
-        const n = &nodes[u.index];
-        switch (u.kind) {
-            .clock => {
-                const at = clockAt(u, c.time);
-                if (at[1]) |s| soon = if (soon) |x| @min(x, s) else s else live = true;
-                if (u.apply) |f| {
-                    keepNode(t, u.index, n);
-                    f(&u.data, at[0], n);
-                } else write(t, u.index, n, .rotation, at[0] * 360);
-            },
-            .value, .with => {
-                if (u.kind == .value and u.prop.layout()) continue;
-                const tr = t.tracks.getPtr(u.key) orelse continue;
-                tr.ch.advance(c.time);
-                if (tr.ch.moving or tr.ch.pending) live = true;
-                const v: f32 = @floatCast(tr.ch.value);
-                if (u.kind == .value) write(t, u.index, n, u.prop, v) else {
-                    keepNode(t, u.index, n);
-                    u.apply.?(&u.data, v, n);
-                }
-            },
-            .channel => {
-                const ch = c.motion.channels.getPtr(u.key) orelse continue;
-                ch.advance(c.time);
-                if (ch.moving or ch.pending) live = true;
-                keepNode(t, u.index, n);
-                u.apply.?(&u.data, @floatCast(ch.value), n);
-            },
-            .color => {
-                const tr = t.tracks.getPtr(u.key) orelse continue;
-                tr.ch.advance(c.time);
-                if (tr.ch.moving or tr.ch.pending) live = true;
-                writeColor(t, u.index, n, u.prop, colorOf(tr));
-            },
-        }
+        const s = u.run(c, t, u, &nodes[u.index]);
+        live = live or s.live;
+        if (s.soon) |x| soon = if (soon) |y| @min(x, y) else x;
     }
     // Not `animationFrame`: the view reads none of it.
     if (live) c.animating = true;
     if (soon) |s| c.frame_in = if (c.frame_in) |f| @min(f, s) else s;
+}
+
+// Each kind of use writes its box by its own function, linked by the
+// call that makes such uses: an app pays for the kinds it uses.
+
+fn moved(c: *const Context, t: *track.Table, key: u64) ?*track.Track {
+    const tr = t.tracks.getPtr(key) orelse return null;
+    tr.ch.advance(c.time);
+    return tr;
+}
+
+fn moving(tr: *const track.Track) Step {
+    return .{ .live = tr.ch.moving or tr.ch.pending };
+}
+
+/// `track`'s: sizes were written before layout (`applyLayout`).
+pub fn runValue(c: *Context, t: *track.Table, u: *track.Use, n: *Node) Step {
+    if (u.prop.layout()) return .{};
+    const tr = moved(c, t, u.key) orelse return .{};
+    write(t, u.index, n, u.prop, @floatCast(tr.ch.value));
+    return moving(tr);
+}
+
+/// `trackColor`'s.
+pub fn runColor(c: *Context, t: *track.Table, u: *track.Use, n: *Node) Step {
+    const tr = moved(c, t, u.key) orelse return .{};
+    writeColor(t, u.index, n, u.prop, colorOf(tr));
+    return moving(tr);
+}
+
+/// `trackWith`'s and `channelWith`'s: a value of `motion`'s store.
+pub fn runChannel(c: *Context, t: *track.Table, u: *track.Use, n: *Node) Step {
+    const ch = c.motion.channels.getPtr(u.key) orelse return .{};
+    ch.advance(c.time);
+    keepNode(t, u.index, n);
+    u.apply.?(&u.data, @floatCast(ch.value), n);
+    return .{ .live = ch.moving or ch.pending };
+}
+
+fn clockStep(at: struct { f32, ?f32 }) Step {
+    return if (at[1]) |s| .{ .soon = s } else .{ .live = true };
+}
+
+/// `spin`'s.
+pub fn runSpin(c: *Context, t: *track.Table, u: *track.Use, n: *Node) Step {
+    const at = clockAt(u, c.time);
+    write(t, u.index, n, .rotation, at[0] * 360);
+    return clockStep(at);
+}
+
+/// `clockWith`'s.
+pub fn runClock(c: *Context, t: *track.Table, u: *track.Use, n: *Node) Step {
+    const at = clockAt(u, c.time);
+    keepNode(t, u.index, n);
+    u.apply.?(&u.data, at[0], n);
+    return clockStep(at);
 }
 
 fn save(t: *track.Table, s: Saved) void {

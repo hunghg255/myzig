@@ -36,11 +36,17 @@ pub const State = struct {
     };
 
     /// A Vulkan renderer for a surface, or null: asked not to (`MYZIG_RENDERER`)
-    /// or no driver or device.
-    pub fn create(gpa: std.mem.Allocator) ?*State {
+    /// or no driver or device. Its pipeline cache is kept in the cache
+    /// directory of the app named `app_name` (`vk_cache.zig`).
+    pub fn create(gpa: std.mem.Allocator, app_name: []const u8) ?*State {
         if (std.c.getenv("MYZIG_RENDERER")) |v| if (v[0] == 'c' or v[0] == 'g') return null;
         const self = gpa.create(State) catch return null;
-        self.* = .{ .renderer = vk.Renderer.init(gpa) catch |e| {
+        // Tests touch no file outside their temporary directories.
+        const dir = if (@import("builtin").is_test) null else @import("../paths.zig").appPath(gpa, .cache, app_name) catch null;
+        defer if (dir) |d| gpa.free(d);
+        const path = if (dir) |d| std.fs.path.join(gpa, &.{ d, "vulkan-pipelines.bin" }) catch null else null;
+        defer if (path) |p| gpa.free(p);
+        self.* = .{ .renderer = vk.Renderer.initWith(gpa, .{ .pipeline_cache = path }) catch |e| {
             std.log.info("myzig: no Vulkan renderer ({s}): frames are drawn another way", .{@errorName(e)});
             gpa.destroy(self);
             return null;

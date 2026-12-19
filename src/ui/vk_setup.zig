@@ -111,7 +111,7 @@ pub const Pipeline = struct {
     load_pass: t.RenderPass = .null_handle,
     pipeline: t.Pipeline = .null_handle,
 
-    pub fn init(dev: *const vk.DeviceFns, device: t.Device) !Pipeline {
+    pub fn init(dev: *const vk.DeviceFns, device: t.Device, cache: t.PipelineCache) !Pipeline {
         var self: Pipeline = .{};
         errdefer self.deinit(dev, device);
         const F = t.ShaderStageFlags;
@@ -132,7 +132,7 @@ pub const Pipeline = struct {
         try vk.check(dev.vkCreatePipelineLayout(device, &layout_info, null, &self.layout));
         self.clear_pass = try renderPass(dev, device, .clear);
         self.load_pass = try renderPass(dev, device, .load);
-        self.pipeline = try makePipeline(dev, device, self.layout, self.clear_pass);
+        self.pipeline = try makePipeline(dev, device, cache, self.layout, self.clear_pass);
         return self;
     }
 
@@ -201,7 +201,7 @@ fn module(dev: *const vk.DeviceFns, device: t.Device, code: []const u32) !t.Shad
     return m;
 }
 
-fn makePipeline(dev: *const vk.DeviceFns, device: t.Device, layout: t.PipelineLayout, pass: t.RenderPass) !t.Pipeline {
+fn makePipeline(dev: *const vk.DeviceFns, device: t.Device, cache: t.PipelineCache, layout: t.PipelineLayout, pass: t.RenderPass) !t.Pipeline {
     const vs = try module(dev, device, shaders.vert);
     defer dev.vkDestroyShaderModule(device, vs, null);
     const fs = try module(dev, device, shaders.frag);
@@ -251,6 +251,6 @@ fn makePipeline(dev: *const vk.DeviceFns, device: t.Device, layout: t.PipelineLa
         .render_pass = pass,
     };
     var pipeline: t.Pipeline = .null_handle;
-    try vk.check(dev.vkCreateGraphicsPipelines(device, .null_handle, 1, @ptrCast(&info), null, @ptrCast(&pipeline)));
+    try vk.check(dev.vkCreateGraphicsPipelines(device, cache, 1, @ptrCast(&info), null, @ptrCast(&pipeline)));
     return pipeline;
 }

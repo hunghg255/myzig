@@ -87,11 +87,11 @@ pub fn row(c: *Context, ch: *Choice, i: usize, row_h: f32, list_id: u64, result:
         }
         result.menu_row = i;
     }
-    const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
     const now = Choice.chosen(ch, i);
     c.describe(it.id, .{ .role = .row, .selected = now });
     if (ch.selected == i) c.describe(list_id, .{ .active_descendant = it.id });
-    c.node(box).style.background = structure.rowBackground(c, now, hover);
+    // The hover fades below the view (`motion_track.zig`).
+    @import("motion_track.zig").trackWith(c, box, "hover", if (it.hovered) 1 else 0, .approach(20), structure.RowHover.of(c, now, null), structure.RowHover.apply);
 }
 
 /// Whether the row the element `index` is in was double-clicked with the

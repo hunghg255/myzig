@@ -50,7 +50,7 @@ pub fn record(c: *Context, id: u64, r: types.Rect, m: Affine, general: bool, out
         }
     }.f;
     // The canvas drew with the part as it was: one more frame draws it anew.
-    if (!(near(was.x, local.x) and near(was.y, local.y) and near(was.w, local.w) and near(was.h, local.h))) c.animating = true;
+    if (!(near(was.x, local.x) and near(was.y, local.y) and near(was.w, local.w) and near(was.h, local.h))) c.animationFrame();
 }
 
 /// Forgets canvases not asked for a while.

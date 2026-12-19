@@ -91,7 +91,16 @@ pub const Tester = struct {
         if (!portable) t.renderer.deinit();
     }
 
+    /// A frame that runs the view: the test may have changed its state.
     pub fn frame(t: *Tester) void {
+        t.ctx.wantView();
+        t.tick();
+    }
+
+    /// A frame only the clock asks for, as a window's next animation
+    /// frame: a motion frame where tracks are all that moves
+    /// (`frame_motion.zig`), checked against a full one in tests.
+    pub fn tick(t: *Tester) void {
         _ = frame_mod.run(&t.ctx, t.view, &t.text, &t.instances, t.size, t.scale, t.theme, t.dt, t.time);
         t.time += t.dt;
     }
@@ -100,13 +109,18 @@ pub const Tester = struct {
     pub fn settle(t: *Tester, max_seconds: f32) void {
         var elapsed: f32 = 0;
         t.frame();
-        while (t.ctx.animating and elapsed < max_seconds) : (elapsed += t.dt) t.frame();
+        while (t.ctx.animating and elapsed < max_seconds) : (elapsed += t.dt) t.tick();
     }
 
-    /// Advances time by `seconds`, a frame at a time.
+    /// Advances time by `seconds`, a frame at a time: the first runs the
+    /// view, the others are those the clock asks for.
     pub fn advance(t: *Tester, seconds: f32) void {
         var elapsed: f32 = 0;
-        while (elapsed < seconds) : (elapsed += t.dt) t.frame();
+        var first = true;
+        while (elapsed < seconds) : (elapsed += t.dt) {
+            if (first) t.frame() else t.tick();
+            first = false;
+        }
     }
 
     pub fn resize(t: *Tester, w: f32, h: f32) void {

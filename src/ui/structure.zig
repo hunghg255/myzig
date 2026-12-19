@@ -85,6 +85,23 @@ pub fn rowBackground(c: *Context, chosen: bool, hover: f32) ?types.Color {
     return null;
 }
 
+/// A row's background as hovered `t` (0 to 1), chosen or not, else
+/// `rest`: a track's look (`motion.trackWith`), so a hover fades without
+/// the view running.
+pub const RowHover = struct {
+    color: types.Color,
+    chosen: bool,
+    rest: ?types.Color = null,
+
+    pub fn of(c: *const Context, chosen: bool, rest: ?types.Color) RowHover {
+        return .{ .color = c.theme.surface_hover, .chosen = chosen, .rest = rest };
+    }
+
+    pub fn apply(h: RowHover, t: f32, n: *@import("node.zig").Node) void {
+        n.style.background = if (h.chosen) h.color else if (t > 0.01) h.color.alpha(0.5 * t) else h.rest;
+    }
+};
+
 test "step" {
     const t = std.testing;
     try t.expectEqual(@as(?usize, 1), step(.down, 0, 3, .up, .down, 1));

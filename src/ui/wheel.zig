@@ -47,6 +47,7 @@ fn limitOf(c: *Context, id: u64) f32 {
 /// around one at its end takes it. True if a scrolling box is under the
 /// pointer, whether it could move or not.
 pub fn applyWheel(c: *Context, dy: f32) bool {
+    c.seen.events +%= 1;
     if (dy == 0) return c.applyScroll(0);
     if (motion.reduced(c)) return scrollAtOnce(c, dy);
     const layer = events.pointerLayer(c);
@@ -75,6 +76,7 @@ pub fn applyWheel(c: *Context, dy: f32) bool {
 /// it would: for what scrolls a box from elsewhere (a minimap, an
 /// overview), with the motion the box has under the pointer.
 pub fn glideBy(c: *Context, id: u64, dy: f32) void {
+    c.seen.events +%= 1;
     if (motion.reduced(c)) {
         const gop = c.scroll.getOrPut(c.gpa, id) catch return;
         if (!gop.found_existing) gop.value_ptr.* = 0;
@@ -85,7 +87,7 @@ pub fn glideBy(c: *Context, id: u64, dy: f32) void {
     const gop = c.wheel.getOrPut(c.gpa, id) catch return;
     if (!gop.found_existing) gop.value_ptr.* = .{ .seen = c.scroll.get(id) orelse 0 };
     gop.value_ptr.queued -= dy;
-    c.animating = true;
+    c.animationFrame();
 }
 
 /// A notch with less motion: at once, the box around one at its end
@@ -151,7 +153,7 @@ pub fn glide(c: *Context) void {
             g.seen = to;
             // At the end of the content, or there.
             keep = !(to == cur and d != 0) and g.ch.moving;
-            if (keep) c.animating = true;
+            if (keep) c.animationFrame();
         }
         if (!keep and n < gone.len) {
             gone[n] = id;

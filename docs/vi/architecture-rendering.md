@@ -68,6 +68,8 @@ Frame chỉ chạy khi có thứ yêu cầu:
 - thay đổi từ ngoài view: `Window.redraw()`, gọi trên main thread, cho state bị đổi bởi timer hay output của một process;
 - một animation đang chạy (`c.animating`, do `Context.animate` và motion đặt).
 
+Một frame chỉ do track xin là **motion frame** (`frame_motion.zig`). Nó giữ cây của frame trước, ghi giá trị của track ở thời điểm của nó, rồi chạy paint và commit: không build, không layout. `c.stats.cause` cho biết vì sao mỗi frame chạy. Xem [Chuyển động](ui/motion.md#tracks).
+
 Khi rảnh, cửa sổ không vẽ gì. `tests_idle.zig` hover một nút có tooltip, bấm, bật tắt, gõ phím, rời một trường, chuyển sang giao diện tối và đổi kích thước. Sau mỗi bước, nó kiểm tra ba điều:
 
 - cửa sổ đã ổn định không animate gì;

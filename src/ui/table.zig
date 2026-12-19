@@ -221,15 +221,14 @@ pub const Table = struct {
             c.changed = true;
         }
         if (it.hovered and @import("overlay_base.zig").rightPressed(c)) t.rightClick(i, col);
-        const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
         const now_chosen = s.rowChosen(i);
         // Each row says which of all it is, though only those in view are built.
         c.describe(it.id, .{ .role = .row, .selected = now_chosen, .pos_in_set = @intCast(i + 1), .set_size = @intCast(t.list.opts.count) });
         if (s.selected == i) c.describe(t.id, .{ .active_descendant = it.id });
         // Choosing cells, the cells show the choice, not the rows.
-        var bg = structure.rowBackground(c, now_chosen and !t.opts.cells, hover);
-        if (bg == null and t.opts.striped and i % 2 == 1) bg = c.theme.text.alpha(0.03);
-        c.node(box).style.background = bg;
+        // The hover fades below the view (`motion_track.zig`).
+        const rest: ?types.Color = if (t.opts.striped and i % 2 == 1) c.theme.text.alpha(0.03) else null;
+        @import("motion_track.zig").trackWith(c, box, "hover", if (it.hovered) 1 else 0, .approach(20), structure.RowHover.of(c, now_chosen and !t.opts.cells, rest), structure.RowHover.apply);
         return i;
     }
 

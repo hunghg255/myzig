@@ -119,6 +119,11 @@ Frames run only when something asks:
 - an animation in flight (`c.animating`, set by `Context.animate` and
   motion).
 
+A frame only tracks ask for is a **motion frame** (`frame_motion.zig`).
+It keeps the last tree, writes the tracks' values at its time and runs
+paint and commit: no build, no layout. `c.stats.cause` says why each
+frame ran. See [Motion](ui/motion.md#tracks).
+
 Idle, a window draws nothing. `tests_idle.zig` hovers a button with a
 tooltip, clicks, toggles, types, leaves a field, turns dark and resizes.
 After each, it checks three things:

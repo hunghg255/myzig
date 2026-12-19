@@ -139,7 +139,7 @@ pub fn lag(c: *Context, id: u64, a: curve.Animation, justify: types.Justify, con
         } else g.lag = .init(0, c.time);
     }
     g.follow = .{ .seen = true, .child = tops.last, .below = C - tops.last_top, .height = H, .width = width, .hugs = hugs };
-    if (g.lag.moving or g.lag.pending) c.animating = true;
+    if (g.lag.moving or g.lag.pending) c.animationFrame();
     const v: f32 = @floatCast(g.lag.value);
     return if (@abs(v) > 0.01) v else 0;
 }

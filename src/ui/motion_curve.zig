@@ -172,13 +172,24 @@ pub const Spring = struct {
 };
 
 /// How a value goes to a new target: a curve of `duration` seconds along
-/// `ease`, or, with a duration of 0, `spring`. `delay` keeps the value
-/// going as it was for a while after its target changes.
+/// `ease`, or, with a duration of 0, `spring`; with a `rate`, an
+/// exponential approach (`approach`). `delay` keeps the value going as it
+/// was for a while after its target changes.
 pub const Animation = struct {
     duration: f32 = 0,
     ease: Easing = .ease_out,
     spring: Spring = .{},
     delay: f32 = 0,
+    /// The approach's speed: what is left to go shrinks by e^-rate a
+    /// second. 0: a curve or a spring.
+    rate: f32 = 0,
+
+    /// `Context.animate`'s way, by time: `target + (from - target) *
+    /// e^(-speed * t)`, at rest within 0.002 of its target. A hover's or
+    /// a focus ring's fade.
+    pub fn approach(speed: f32) Animation {
+        return .{ .rate = @max(speed, 1e-3) };
+    }
 
     /// SwiftUI's springs: no bounce, a little, a visible one.
     pub const smooth: Animation = .{};
@@ -234,6 +245,8 @@ pub const Channel = struct {
     k: f64 = 170,
     c: f64 = 26,
     eps: f64 = 0.001,
+    // An approach's speed (`Animation.approach`), else 0.
+    rate: f64 = 0,
     // A curve's: from `from` at `start`, for `duration`.
     curve: bool = false,
     from: f64 = 0,
@@ -265,6 +278,13 @@ pub const Channel = struct {
         ch.target = target;
         ch.moving = true;
         ch.jumped = false;
+        ch.rate = 0;
+        if (a.rate > 0) {
+            ch.curve = false;
+            ch.rate = a.rate;
+            ch.eps = 0.002;
+            return;
+        }
         if (a.duration > 0) {
             ch.curve = true;
             ch.from = ch.value;
@@ -307,6 +327,17 @@ pub const Channel = struct {
             if (!jumped or dt > 0.1) ch.velocity = 0;
             return;
         }
+        if (ch.rate > 0) {
+            const left = (ch.value - ch.target) * @exp(-ch.rate * dt);
+            ch.value = ch.target + left;
+            ch.velocity = -ch.rate * left;
+            if (@abs(left) < ch.eps) {
+                ch.value = ch.target;
+                ch.velocity = 0;
+                ch.moving = false;
+            }
+            return;
+        }
         if (ch.curve) {
             const t = (now - ch.start) / ch.duration;
             if (t >= 1) {
@@ -337,6 +368,29 @@ pub const Channel = struct {
 };
 
 const testing = std.testing;
+
+test "an approach goes as Context.animate's steps, by time, and rests near its target" {
+    var a = Channel.init(0, 0);
+    a.retarget(1, .approach(20));
+    var stepped: f32 = 0;
+    var t: f64 = 0;
+    while (a.moving) {
+        t += 1.0 / 60.0;
+        a.advance(t);
+        stepped += (1 - stepped) * (1 - @exp(-20.0 * (1.0 / 60.0)));
+        if (a.moving) try testing.expectApproxEqAbs(@as(f64, stepped), a.value, 1e-5);
+    }
+    try testing.expect(a.value == 1 and t < 0.5);
+    // The same time in two steps lands at the same place.
+    var b = Channel.init(0, 0);
+    var d = Channel.init(0, 0);
+    b.retarget(1, .approach(20));
+    d.retarget(1, .approach(20));
+    b.advance(0.05);
+    b.advance(0.1);
+    d.advance(0.1);
+    try testing.expectApproxEqAbs(b.value, d.value, 1e-12);
+}
 
 test "easings: CSS's cubic Bézier, and the cubics" {
     try testing.expect(Easing.at(.ease_in, 0.5) < 0.5 and Easing.at(.ease_out, 0.5) > 0.5);

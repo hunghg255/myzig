@@ -236,34 +236,63 @@ pub fn buttonStyle(opts: ButtonOptions) Style {
 /// box's style, and the color of its title. `button` and a retained
 /// island's (`retained_widgets.zig`) share it.
 pub fn buttonLook(c: *Context, i: u32, it: Interaction, opts: ButtonOptions, hover: f32, press: f32) Color {
+    c.node(i).style.background = ButtonHover.of(c.theme, opts.variant, press).at(hover);
+    return buttonRest(c, i, it, opts, press);
+}
+
+/// A button's look but its background (its hover track's): its border,
+/// shadow, focus ring, place when pressed, and its title's color.
+fn buttonRest(c: *Context, i: u32, it: Interaction, opts: ButtonOptions, press: f32) Color {
     const th = c.theme;
     const n = c.node(i);
-    var fg = th.text;
-    switch (opts.variant) {
-        .primary => {
-            n.style.background = th.accent.mix(th.accent_hover, hover * 0.6).mix(Color.black, press * 0.15);
-            fg = th.accent_text;
-        },
-        .danger => {
-            // Darker on the dark, as shadcn's: white text reads on it.
-            const base = if (th.dark) th.danger.mix(th.background, 0.4) else th.danger;
-            n.style.background = base.mix(Color.black, hover * 0.12 + press * 0.15);
-            fg = .white;
-        },
-        .secondary => {
-            n.style.background = th.surface.mix(th.surface_hover, hover).mix(th.border, press * 0.5);
+    const fg = switch (opts.variant) {
+        .primary => th.accent_text,
+        .danger => Color.white,
+        .secondary => blk: {
             n.style.border = th.border;
             n.style.shadow = .{ .color = th.shadow.alpha(0.5), .blur = 2, .y = 1 };
+            break :blk th.text;
         },
-        .ghost => {
-            n.style.background = th.surface_hover.alpha(hover).mix(th.border, press * 0.5);
-        },
-    }
+        .ghost => th.text,
+    };
     focusRing(c, i, it);
     n.style.offset.y = press * 0.5;
     n.style.gap = opts.size * 0.4;
     return fg;
 }
+
+/// A button's background as hovered `t` (0 to 1) and pressed `press`: a
+/// track's look (`motion.trackWith`), so a hover fades without the view.
+pub const ButtonHover = struct {
+    x: Color,
+    y: Color = .{},
+    z: Color = .{},
+    press: f32,
+    variant: ButtonVariant,
+
+    pub fn of(th: @import("theme.zig").Theme, v: ButtonVariant, press: f32) ButtonHover {
+        return switch (v) {
+            .primary => .{ .x = th.accent, .y = th.accent_hover, .press = press, .variant = v },
+            // Darker on the dark, as shadcn's: white text reads on it.
+            .danger => .{ .x = if (th.dark) th.danger.mix(th.background, 0.4) else th.danger, .press = press, .variant = v },
+            .secondary => .{ .x = th.surface, .y = th.surface_hover, .z = th.border, .press = press, .variant = v },
+            .ghost => .{ .x = th.surface_hover, .y = th.border, .press = press, .variant = v },
+        };
+    }
+
+    pub fn at(h: ButtonHover, t: f32) Color {
+        return switch (h.variant) {
+            .primary => h.x.mix(h.y, t * 0.6).mix(Color.black, h.press * 0.15),
+            .danger => h.x.mix(Color.black, t * 0.12 + h.press * 0.15),
+            .secondary => h.x.mix(h.y, t).mix(h.z, h.press * 0.5),
+            .ghost => h.x.alpha(t).mix(h.y, h.press * 0.5),
+        };
+    }
+
+    pub fn apply(h: ButtonHover, t: f32, n: *@import("node.zig").Node) void {
+        n.style.background = h.at(t);
+    }
+};
 
 /// What a button tells assistive technology.
 pub fn describeButton(c: *Context, id: u64, title: []const u8, opts: ButtonOptions) void {
@@ -281,9 +310,10 @@ pub fn button(c: *Context, title: []const u8, opts: ButtonOptions) Interaction {
         it.hovered = false;
         it.pressed = false;
     }
-    const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
     const press = c.animate(it.id, 1, if (it.pressed) 1 else 0, 30);
-    const fg = buttonLook(c, i, it, opts, hover, press);
+    const fg = buttonRest(c, i, it, opts, press);
+    // The hover fades below the view (`motion_track.zig`).
+    @import("motion_track.zig").trackWith(c, i, "hover", if (it.hovered) 1 else 0, .approach(20), ButtonHover.of(c.theme, opts.variant, press), ButtonHover.apply);
     if (it.clicked) c.changed = true;
     buttonContent(c, title, opts, fg);
     return it;
@@ -361,22 +391,25 @@ pub fn toggle(c: *Context, title: []const u8, value: *bool) bool {
 /// A switch's track and knob, `t` of the way to on.
 pub fn switchLook(c: *const Context, t: f32) struct { track: Style, knob: Style } {
     const th = c.theme;
-    return .{ .track = .{
-        .direction = .row,
-        .width = .{ .px = 40 },
-        .height = .{ .px = 24 },
-        .radius = 12,
-        .padding = .{ .left = 2 + t * 16, .top = 2 },
-        .background = th.track.mix(th.accent, t),
-    }, .knob = .{
-        .width = .{ .px = 20 },
-        .height = .{ .px = 20 },
-        .radius = 10,
-        // On the accent it stands out as text does: a near white accent
-        // would hide a near white knob.
-        .background = th.knob.mix(th.accent_text, t),
-        .shadow = .{ .color = .{ .a = 0.25 }, .blur = 3, .y = 1 },
-    } };
+    return .{
+        .track = .{
+            .direction = .row,
+            .width = .{ .px = 40 },
+            .height = .{ .px = 24 },
+            .radius = 12,
+            .padding = .{ .left = 2 + t * 16, .top = 2 },
+            .background = th.track.mix(th.accent, t),
+        },
+        .knob = .{
+            .width = .{ .px = 20 },
+            .height = .{ .px = 20 },
+            .radius = 10,
+            // On the accent it stands out as text does: a near white accent
+            // would hide a near white knob.
+            .background = th.knob.mix(th.accent_text, t),
+            .shadow = .{ .color = .{ .a = 0.25 }, .blur = 3, .y = 1 },
+        },
+    };
 }
 
 pub const SliderOptions = struct {

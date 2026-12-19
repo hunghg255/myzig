@@ -236,6 +236,7 @@ pub const Surface = struct {
     /// Draws a frame at the display's next refresh: for changes from
     /// outside the view (a process's output, a network reply).
     pub fn requestFrame(self: *Surface) void {
+        self.ctx.wantView();
         if (self.display_link != null) {
             self.setRate(null);
             self.setPaced(true);

@@ -173,6 +173,7 @@ pub const Surface = struct {
 
     /// A frame soon, for changes from outside the view (a process's output).
     pub fn requestFrame(self: *Surface) void {
+        self.ctx.wantView();
         if (self.idle == 0) self.idle = gtk.api.g_idle_add(onIdle, self);
     }
 

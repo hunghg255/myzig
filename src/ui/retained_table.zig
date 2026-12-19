@@ -387,8 +387,8 @@ pub const Row = struct {
             if (it.double_clicked) s.submitted.set(s.submitted.peek() +% 1);
             c.changed = true;
         }
-        ev.rest(c, it.id, 0, 0);
-        r.hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
+        // `ui.table`'s row hover track's way (`structure.RowHover`).
+        r.hover = @import("motion.zig").fade(c, it.id, "hover", 0, if (it.hovered) 1 else 0, 20);
         const chosen = r.chosenSignal().peek();
         c.describe(it.id, .{ .role = .row, .selected = chosen, .pos_in_set = r.index +% 1, .set_size = @intCast(tb.each.count) });
         r.paint(c.node(index));

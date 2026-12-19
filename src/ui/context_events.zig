@@ -87,6 +87,7 @@ pub fn inLayer(c: *Context, h: Hit, layer: ?u32) bool {
 
 /// Scrolls the innermost scrolling box under the pointer.
 pub fn applyScroll(c: *Context, dy: f32) bool {
+    c.seen.events +%= 1;
     const layer = pointerLayer(c);
     var i = c.hits.items.len;
     while (i > 0) {

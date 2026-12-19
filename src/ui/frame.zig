@@ -14,6 +14,8 @@ const none = @import("node.zig").none;
 const View = @import("ui.zig").View;
 const now = @import("clock.zig").now;
 const frame_log = @import("frame_log.zig");
+const cause_mod = @import("frame_cause.zig");
+const Cause = @import("frame_stats.zig").Cause;
 
 pub const Result = struct {
     /// The box under a still pointer changed: another frame should follow.
@@ -21,6 +23,21 @@ pub const Result = struct {
 };
 
 pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayList(gpu.Instance), size: types.Size, scale: f32, theme: Theme, dt: f32, time: f64) Result {
+    const cause = cause_mod.of(c, size, scale, &theme, time);
+    if (c.tracks) |t| {
+        // The tree as built, tracks' last values taken out.
+        t.fns.restore(c);
+        const args: @import("frame_motion.zig").Args = .{ .c = c, .view = view, .ts = ts, .instances = instances, .size = size, .scale = scale, .theme = theme, .dt = dt, .time = time, .cause = cause };
+        if (t.fns.motion(&args)) |hot| return .{ .hot_changed = hot };
+    }
+    return full(c, view, ts, instances, size, scale, theme, dt, time, cause);
+}
+
+/// A frame that runs the view: build, layout, tracks, paint.
+pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayList(gpu.Instance), size: types.Size, scale: f32, theme: Theme, dt: f32, time: f64, cause: Cause) Result {
+    cause_mod.sawHot(c);
+    if (c.tracks) |t| t.kept = false;
+    c.view_animating = false;
     c.dt = dt;
     c.time = time;
     c.size = size;
@@ -32,7 +49,6 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     // A retained island's lines are not used by measuring them again.
     ts.layouts.held = c.island.end - 1;
     ts.beginFrame();
-    if (frame_log.enabled) frame_log.begin(ts);
 
     const t0 = now();
     // Notches of a wheel glide on, to this frame's time.
@@ -50,6 +66,7 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     c.shortcut_taken = false;
     var passes: u32 = 0;
     while (true) : (passes += 1) {
+        if (c.tracks) |t| t.uses.clearRetainingCapacity();
         view.build(view.ptr, c);
         if (passes == 0) if (tab) |back| if (!c.shortcut_taken) {
             if (c.moveFocus(back)) c.shortcut_taken = true;
@@ -65,29 +82,15 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     if (c.copy_requested and !c.copy_done and c.selection.text.items.len > 0) c.clipboard.write(c.clipboard.ctx, c.selection.text.items);
 
     const t1 = now();
-    c.scroll_moved.clearRetainingCapacity();
-    c.scroll_limit.clearRetainingCapacity();
-    c.layout_seq +%= 1;
-    if (c.layout_seq == 0) c.layout_seq = 1;
-    c.layout_pass = c.layout_seq;
-    @import("layout_cache.zig").beginFrame(c);
-    _ = layout.measureRoot(c, size.w);
-    layout.arrange(c, 0, .{ .w = size.w, .h = size.h });
-    c.layout_pass = 0;
-    // Boxes inside one out of view have no place (`layout_cull.zig`).
-    if (c.island.fns) |f| f.rects(c) else rects(c);
+    // Tracks of sizes are laid out (`motion_track.zig`).
+    if (c.tracks) |t| _ = t.fns.layout(c);
+    layoutTree(c, size);
 
     const t2 = now();
-    ts.images.reset_during_frame = false;
-    selection.beginPaint(c);
-    paint.paint(c, instances);
-    if (ts.atlas.reset_during_frame or ts.images.reset_during_frame) {
-        // An atlas filled up and was reset: earlier sprites are stale.
-        c.next_hits.clearRetainingCapacity();
-        selection.beginPaint(c);
-        paint.paint(c, instances);
-    }
-    selection.afterPaint(c);
+    // What the view asked for in a while, before tracks ask for theirs.
+    const view_in = c.frame_in;
+    if (c.tracks) |t| t.fns.apply(c);
+    paintTree(c, ts, instances);
     const t3 = now();
     c.stats = .{
         .build_ms = (t1 - t0) * 1000,
@@ -99,12 +102,49 @@ pub fn run(c: *Context, view: View, ts: *text.TextSystem, instances: *std.ArrayL
     };
     if (frame_log.enabled) frame_log.end(c, ts, instances.items);
     const hot_before = c.hot;
+    commit(c, instances);
+    c.finish();
+    cause_mod.end(c, cause, false, view_in);
+    if (c.tracks) |t| t.kept = true;
+    return .{ .hot_changed = c.hot != hot_before };
+}
+
+/// Lays the tree out in the window, and records where its boxes are.
+/// Inlined: a motion frame reaches it only once a size is tracked.
+pub inline fn layoutTree(c: *Context, size: types.Size) void {
+    c.scroll_moved.clearRetainingCapacity();
+    c.scroll_limit.clearRetainingCapacity();
+    c.layout_seq +%= 1;
+    if (c.layout_seq == 0) c.layout_seq = 1;
+    c.layout_pass = c.layout_seq;
+    @import("layout_cache.zig").beginFrame(c);
+    _ = layout.measureRoot(c, size.w);
+    layout.arrange(c, 0, .{ .w = size.w, .h = size.h });
+    c.layout_pass = 0;
+    // Boxes inside one out of view have no place (`layout_cull.zig`).
+    if (c.island.fns) |f| f.rects(c) else rects(c);
+}
+
+/// Paints the tree into `instances`, and notes where text can be selected.
+pub fn paintTree(c: *Context, ts: *text.TextSystem, instances: *std.ArrayList(gpu.Instance)) void {
+    ts.images.reset_during_frame = false;
+    selection.beginPaint(c);
+    paint.paint(c, instances);
+    if (ts.atlas.reset_during_frame or ts.images.reset_during_frame) {
+        // An atlas filled up and was reset: earlier sprites are stale.
+        c.next_hits.clearRetainingCapacity();
+        selection.beginPaint(c);
+        paint.paint(c, instances);
+    }
+    selection.afterPaint(c);
+}
+
+/// What the frame painted takes the pointer, and places web views.
+pub fn commit(c: *Context, instances: *std.ArrayList(gpu.Instance)) void {
     c.commitHits();
     if (c.snap_update) |update| update(c);
     // Web views go where the frame shows them (`webview.zig`).
     if (c.web) |l| l.place(c, instances.items);
-    c.finish();
-    return .{ .hot_changed = c.hot != hot_before };
 }
 
 /// Each laid out box's place in `Context.rects`, in a tree with no

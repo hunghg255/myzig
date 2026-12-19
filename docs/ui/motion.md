@@ -296,6 +296,71 @@ When the desktop asks for reduced motion, `motion.reduced(c)` is true:
 it again. Tests never ask the desktop: reduced motion is off there unless
 the test sets it.
 
+## Tracks
+
+A track animates a property of a box below the view. The view gives the
+target; the value is written into the box just before paint.
+
+```zig
+const card = c.open(.{ .radius = 12, .background = th.surface }, "card");
+motion.track(c, card, .opacity, if (s.open) 1 else 0, .snappy);
+motion.track(c, card, .y, if (s.open) 0 else 12, .snappy);
+motion.trackColor(c, card, .background, if (hovered) th.surface_hover else th.surface, .approach(20));
+c.end();
+motion.spin(c, icon, 1.0); // one turn a second
+```
+
+The view never reads a track. So a frame that only tracks ask for is a
+**motion frame**: it keeps the last frame's boxes and paints them again.
+No view code runs, nothing is laid out.
+
+| Call | What it animates |
+|---|---|
+| `track(c, index, prop, target, a)` | `.opacity`, `.x`, `.y`, `.scale`, `.rotation` |
+| `track(c, index, prop, target, a)` | `.width`, `.height` (points), `.grow`: the kept tree is laid out again |
+| `trackColor(c, index, prop, color, a)` | `.background`, `.border`, `.color` (text or icon) |
+| `trackFrom(c, index, prop, from, target, a)` | as `track`, starting at `from` one frame ago |
+| `setTrack(c, index, prop, value)` | puts a track at `value`, at rest |
+| `trackWith(c, index, name, target, a, data, apply)` | a look computed from one value |
+| `spin(c, index, seconds)` | a turn every `seconds` |
+| `clockWith(c, index, seconds, steps, data, apply)` | a stepped clock, as `ui.spinner`'s dots |
+
+- `.approach(speed)` is `c.animate`'s fade, by time: the hover fades of
+  the built-in widgets.
+- `opacity` multiplies the box's own. `x`, `y`, `scale` and `rotation`
+  follow its own transform, in the order tracked.
+- A tracked property written again later in the view is lost: the track
+  writes last.
+- `trackWith` copies `data` (at most 64 bytes). Its `apply(data, value,
+  node)` writes only that node and allocates nothing.
+- `ui.button`, list and table rows, `ui.spinner`, popovers and listboxes
+  use tracks. Transitions' moves and exits are painted the same way.
+- A retained island's widgets fade with `motion.fade`, the same approach
+  as a track, so they look as the immediate ones frame for frame.
+
+A frame is a motion frame only when the clock alone asked for it, and
+the last frame had no other animation. `c.animate`, `animateTo`,
+`motion.loop`, `animationFrame` and input make full frames. So do frames
+with a retained island or a web view shown, and size tracks moving where
+`ui.memo` parts are shown.
+
+<details>
+<summary>Checks, and turning motion frames off</summary>
+
+- In tests, `ui.Tester` follows each motion frame by the full frame at
+  its time, and compares instances and hits. A view that reads `c.time`
+  some other way panics there. `MYZIG_MOTION_CHECK=1` does the same in
+  apps built in Debug.
+- `MYZIG_MOTION_FRAMES=0` turns motion frames off.
+- `t.frame()` always runs the view. `t.tick()`, `settle` and `advance`
+  after their first frame are frames only the clock asks for.
+- State changed outside the view must call `window.redraw()`: a motion
+  frame would not show it.
+- `c.stats.cause` says why a frame ran; `c.seen.counts` counts frames by
+  cause, and motion frames.
+
+</details>
+
 ## Loops and your own motion
 
 - `motion.loop(c, seconds)` is where the clock is in a period, from 0 to
@@ -305,7 +370,8 @@ the test sets it.
 - `c.frameIn(seconds)` is for something that changes now and then, such
   as a clock's second. It doesn't draw every refresh in between.
 - `c.animate(id, salt, target, speed)` is the simpler exponential approach
-  the built-in widgets use for hover and press.
+  the built-in widgets use for press. Prefer a track (`.approach`) where
+  the view does not need the value.
 
 ## Testing motion
 

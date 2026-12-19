@@ -12,6 +12,7 @@ const Island = retained.Island;
 const textfield = @import("textfield.zig");
 const TextBuffer = textfield.TextBuffer;
 const ids = @import("context_ids.zig");
+const motion = @import("motion.zig");
 
 pub const ButtonOptions = widgets.ButtonOptions;
 
@@ -43,9 +44,9 @@ pub fn button(c: *Context, isl: *Island, title: []const u8, opts: ButtonOptions,
                 it.pressed = false;
             }
             // Answered again after a while, it moves from rest.
-            ev.rest(cx, it.id, 0, 0);
             ev.rest(cx, it.id, 1, 0);
-            const hover = cx.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
+            // `ui.button`'s hover track's way (`ButtonHover`).
+            const hover = motion.fade(cx, it.id, "hover", 0, if (it.hovered) 1 else 0, 20);
             const press = cx.animate(it.id, 1, if (it.pressed) 1 else 0, 30);
             const n = cx.node(index);
             const was = n.style.offset;

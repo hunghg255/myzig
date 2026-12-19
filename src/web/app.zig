@@ -190,6 +190,11 @@ pub const App = struct {
 
     pub fn removeNotification(_: *App, _: []const u8) void {}
 
+    /// Nothing tells a page the system is short of memory.
+    pub fn onMemoryPressure(_: *App, _: app_types.Handler(app_types.MemoryPressure)) !void {
+        return error.Unsupported;
+    }
+
     /// The window in front: the last opened.
     pub fn keyWindow(self: *App) ?*Window {
         for (self.windows.items) |win| if (win.isFocused()) return win;

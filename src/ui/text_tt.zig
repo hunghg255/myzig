@@ -226,7 +226,7 @@ pub const TextSystem = struct {
 
     /// Lets go of every run font and what is kept by their ids: fonts,
     /// shapes, the fast path's tables, color glyphs and the glyph atlas.
-    fn dropFonts(self: *TextSystem) void {
+    pub fn dropFonts(self: *TextSystem) void {
         self.dropCaches();
         self.freeTables();
         var it = self.colors.keyIterator();

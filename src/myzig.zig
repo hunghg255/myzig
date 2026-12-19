@@ -114,6 +114,8 @@ pub const flyout = @import("flyout.zig");
 pub const FlyoutOptions = if (@hasDecl(App, "FlyoutOptions")) App.FlyoutOptions else void;
 /// Whether the computer is online (`App.networkStatus`, `AppOptions.on_network`).
 pub const NetworkStatus = app_types.NetworkStatus;
+/// How short of memory the system is (`App.onMemoryPressure`).
+pub const MemoryPressure = app_types.MemoryPressure;
 /// The app's own directories: data, settings, caches, logs.
 pub const AppDir = @import("paths.zig").AppDir;
 pub const appPath = @import("paths.zig").appPath;

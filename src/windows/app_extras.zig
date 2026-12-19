@@ -158,6 +158,7 @@ pub fn message(app: *App, msg: u32, wp: w.WPARAM, lp: w.LPARAM) ?w.LRESULT {
             if (app.options.on_network) |h| h.call(s);
         },
         signal.WM_QUIT_SIGNAL => app.quit(),
+        @import("memory_pressure.zig").WM_MEMORY_PRESSURE => @import("memory_pressure.zig").deliver(wp, lp),
         notify.WM_TOAST => notify.activated(app, lp),
         else => return null,
     }

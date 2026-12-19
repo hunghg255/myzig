@@ -17,7 +17,7 @@ const clock = @import("clock.zig");
 const words = [_][]const u8{ "the", "cache", "keeps", "each", "block", "it", "parsed", "and", "a", "token", "appended", "costs", "only", "its", "line", "while", "views", "build", "what", "changed", "since", "frame", "**bold**", "`code`", "[link](https://example.com/x)", "*emphasis*", "streaming", "Markdown" };
 
 /// A reply of about `n` bytes of each part, deterministic.
-fn reply(gpa: std.mem.Allocator) ![]u8 {
+pub fn reply(gpa: std.mem.Allocator) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     var rng: u32 = 12345;
     const W = struct {

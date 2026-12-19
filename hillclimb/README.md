@@ -23,6 +23,11 @@ shows it. It reports the parse, the view's build and the frame per
 token, with the worst of each; `--plain` leaves out the stream key,
 `--no-view` times the parse alone, `--tokens N` stops early.
 
+`zig build md-resize` (`src/md_resize.zig`) resizes a window showing the
+same reply, whole, by 1 px a frame from 900 to 700 px wide and back, as
+dragging its edge does: the frame, its layout and its paint per step
+(`--steps N`, 200 by default).
+
 `zig build run` executes the artifact in Zig's cache. To run
 `zig-out/bin/hillclimb` directly, first use `zig build` to install the
 current executable; otherwise that path can still hold an older build.

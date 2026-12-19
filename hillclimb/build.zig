@@ -45,6 +45,21 @@ pub fn build(b: *std.Build) void {
     md_run.addPassthruArgs();
     b.step("md-stream", "Stream a long Markdown reply token by token (headless)").dependOn(&md_run.step);
 
+    // A long Markdown note through a live resize (src/md_resize.zig).
+    const mr = b.addExecutable(.{
+        .name = "md-resize",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/md_resize.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "myzig", .module = myzig }},
+        }),
+    });
+    b.installArtifact(mr);
+    const mr_run = b.addRunArtifact(mr);
+    mr_run.addPassthruArgs();
+    b.step("md-resize", "Resize a window showing a long Markdown note (headless)").dependOn(&mr_run.step);
+
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
         .target = target,

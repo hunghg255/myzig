@@ -199,7 +199,7 @@ MYZIG_FRAME_LOG=/tmp/frames.jsonl zig-out/bin/gallery
 ```
 
 ```json
-{"frame":42,"window":"7f3a…","t":1.204,"dt_ms":16.7,"cpu_ms":0.41,"ms":{"build":0.08,"layout":0.12,"paint":0.15,"total":0.35},"passes":1,"nodes":812,"instances":1201,"lines":{"used":300,"shaped":3},"arena_bytes":65536,"damage":{"px":4800,"rects":2,"of":1152000}}
+{"frame":42,"window":"7f3a…","t":1.204,"dt_ms":16.7,"cpu_ms":0.41,"ms":{"build":0.08,"layout":0.12,"paint":0.15,"total":0.35},"passes":1,"nodes":812,"instances":1201,"lines":{"used":300,"shaped":3},"arena_bytes":65536,"damage":{"px":4800,"rects":2,"of":1152000},"allocs":{"build":[3,512],"layout":[0,0],"paint":[1,96]}}
 ```
 
 `MYZIG_FRAME_LOG=path` writes one JSON line per frame of native UI. It
@@ -215,6 +215,7 @@ shows tools and agents what frames cost without a profiler.
 | `lines` | lines of text the frame used, and those shaped anew rather than found in the cache |
 | `arena_bytes` | the frame's arena |
 | `damage` | pixels a renderer drawing in part redraws, the rectangles, and the frame's pixels; `rects` 0 with `px` equal to `of` is a frame drawn whole |
+| `allocs` | per phase (build, layout, paint), the allocations made through the context's and the text system's allocators and the bytes they asked for; a frame where nothing changed makes none |
 
 - It is a debug tool like the [inspector](inspector.md). It is compiled in
   Debug builds and with `-Dinspector=true` only, so a release pays nothing.

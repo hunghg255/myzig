@@ -115,7 +115,7 @@ Nó kiểm tra cấu trúc của một view mà không cần pixel. Đây chính
 
 - Các phần tử lồng nhau theo cách công nghệ hỗ trợ đọc. Box chỉ để dàn layout bị bỏ qua, phần tử con của nó chuyển lên phần tử cha.
 - Khi accessibility chưa bật, `tree` chạy trước một frame có bật nó. Frame đó không làm thời gian trôi.
-- Cờ `--myzig-tree` của app ghi ra đúng JSON này. Giống [inspector](inspector.md), nó chỉ có trong bản Debug và khi có `-Dinspector=true`, nên bản release không tốn gì cho nó.
+- Cờ `--myzig-tree` của app ghi ra đúng JSON này. Giống [inspector](inspector.md), nó chỉ có trong bản Debug và khi có `-Dinspector=true`, nên bản release không tốn gì cho nó. Các bản build khác bỏ qua cờ này.
 
 <a id="time"></a>
 

@@ -86,3 +86,67 @@ glyph lines in an open-addressed table ..."), against the baseline:
 The text scene is within the noise of a shared machine (boxes, with no
 text, read 0.039 then 0.053 in these runs). `--hash` is unchanged again,
 in part and whole.
+
+## One list of instances (smaller)
+
+The table cost 3.3 KB in ReleaseSmall. A symbol diff against origin/main
+(counter, not stripped) put it in `textRun` (+1663), the table's `put`
+(+371), the glyph list's own `ArrayList` (+318, +41 to free it, +82
+for `free`), and the cache's fields in `Context` (+182 in its `init` and
+`deinit`, +87 in `Tester.deinit`, 125 B of initial values).
+
+What was cut:
+
+- Kept lines live in an `ArrayList(gpu.Instance)`, which paint already
+  has: each line's head (what it was drawn with) in one instance's room,
+  then its glyphs as drawn. The glyph's two offsets from the baseline
+  ride in `border_color`, written by paint and zeroed after the line.
+  No list of its own, no copy of each glyph.
+- No index: a frame paints its lines in the last one's order. A line is
+  looked for by its slot among the next 8 heads from where the last one
+  was found. A slot found but drawn differently moves past it, so a page
+  whose labels all change pays one look per line.
+- The cache is allocated on the first paint: `Context` has one pointer.
+- `out` gets room for the line's glyphs first, so a kept line has every
+  glyph it drew without a count in the loop.
+- Heads compare as bytes; the cut line is marked by an infinite `right`.
+
+Matching without slots, by the line's own fields, was tried: smaller by
+about 160 B, but a changed line could match a like line further on, and
+the cursor then skipped a card's lines (layout's paint 0.042 → 0.049).
+
+Symbols (counter, ReleaseSmall, not stripped, against origin/main):
+
+| symbol | table | one list |
+|---|---|---|
+| `paint.textRun` | +1663 | +1262 |
+| `paint.paint` | +127 | +211 |
+| `paint.paintNode` | +150 | +25 |
+| `Context.init` / `deinit` | +59 / +123 | +19 / +100 |
+| `Tester.deinit` | +87 | 0 |
+| table `put`, `ArrayList(Glyph)`, `free` | +812 | 0 |
+| initial values (`anon`) | +125 | 0 |
+| other (`D.run`, `replayed`, drift) | +14 | +16 |
+| `main.main` (`--myzig-tree`, frame log) | +116 | +9 |
+| total | +3276 | +1642 |
+
+Stripped: counter 835 256 → 836 888 (+1632), hello 975 624 → 977 336
+(+1712), with `--myzig-tree` and the frame log in them (≤ 76 B: hello's
+`main.main`, by register allocation; the flag and its field compile away
+without the inspector).
+
+Interleaved runs of the table build and this one (paint, two runs each):
+
+| scene | table | one list |
+|---|---|---|
+| text | 0.142, 0.140 | 0.127, 0.129 |
+| scroll | 0.032, 0.031 | 0.033, 0.034 |
+| list | 0.023, 0.024 | 0.022, 0.023 |
+| dashboard | 0.019, 0.019 | 0.018, 0.019 |
+| layout | 0.041, 0.041 | 0.038, 0.040 |
+| caret | 0.030, 0.030 | 0.029, 0.030 |
+
+Its labeled run ("paint: glyph lines kept by slot in paint order, in one
+instance list (1.6 KB)"): paint text 0.131, scroll 0.032, list 0.023,
+layout 0.039, caret 0.028, spinner 0.030. `--hash` is unchanged, in part
+and whole.

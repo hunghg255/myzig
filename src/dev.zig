@@ -18,12 +18,14 @@
 const std = @import("std");
 const ui = @import("ui/ui.zig");
 const runFor = @import("platform.zig").runFor;
+const inspector = @import("ui/inspector.zig").enabled;
 
 pub const Flags = struct {
     generate_dir: ?[]const u8 = null,
     snapshot: ?[]const u8 = null,
     /// `--myzig-tree`: where to write the element tree; "" for stdout.
-    tree: ?[]const u8 = null,
+    /// Never set, and no room, without the inspector.
+    tree: if (inspector) ?[]const u8 else ?noreturn = null,
     script: []const u8 = "",
     dark: bool = false,
     hidden: bool = false,
@@ -40,8 +42,11 @@ pub const Flags = struct {
             if (value(arg, "--myzig-script=")) |v| f.script = try arena.dupe(u8, v);
             if (value(arg, "--myzig-eval=")) |v| f.eval = try arena.dupe(u8, v);
             if (value(arg, "--myzig-wait=")) |v| f.wait = std.fmt.parseFloat(f64, v) catch 0;
-            // `--myzig-tree` (stdout) or `--myzig-tree=PATH`.
-            if (value(arg, "--myzig-tree")) |v| f.tree = try arena.dupe(u8, if (v.len > 0) v[1..] else v);
+            // `--myzig-tree` (stdout) or `--myzig-tree=PATH`; without the
+            // inspector an unknown flag, ignored as others are.
+            if (inspector) if (value(arg, "--myzig-tree")) |v| {
+                f.tree = try arena.dupe(u8, if (v.len > 0) v[1..] else v);
+            };
             if (std.mem.eql(u8, arg, "--myzig-dark")) f.dark = true;
             if (std.mem.eql(u8, arg, "--myzig-hidden")) f.hidden = true;
         }
@@ -52,7 +57,7 @@ pub const Flags = struct {
     /// Whether the run renders or describes a window offscreen and exits
     /// (`--myzig-snapshot`, `--myzig-tree`): no display is needed.
     pub fn offscreen(f: Flags) bool {
-        return f.snapshot != null or f.tree != null;
+        return f.snapshot != null or (inspector and f.tree != null);
     }
 
     /// Whether the run is headless (hidden, a snapshot, evaluating pages,
@@ -87,16 +92,15 @@ pub fn snapshot(app: anytype) !void {
         }.f };
         t.settle(2);
         try t.runScript(app.flags.script);
-        if (app.flags.snapshot) |path| {
+        // Without the inspector, only a snapshot runs offscreen.
+        if (!inspector or app.flags.snapshot != null) {
+            const path = app.flags.snapshot.?;
             try t.screenshot(path);
             std.debug.print("myzig: wrote {s} ({d}x{d} points at {d}x)\n", .{ path, t.size.w, t.size.h, t.scale });
         }
-        if (app.flags.tree) |path| {
-            // A debug tool, in builds with the inspector (Debug,
-            // -Dinspector=true), as the frame log: a release pays nothing.
-            if (!@import("ui/inspector.zig").enabled) return error.TreeNeedsInspectorBuild;
-            try writeTree(app.io, &t, path);
-        }
+        // A debug tool, in builds with the inspector (Debug,
+        // -Dinspector=true), as the frame log: a release pays nothing.
+        if (inspector) if (app.flags.tree) |path| try writeTree(app.io, &t, path);
         return;
     }
     return error.NoNativeWindow;

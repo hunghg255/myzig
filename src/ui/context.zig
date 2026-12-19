@@ -138,7 +138,7 @@ pub const Context = struct {
     layout_seq: u32 = 0,
     layout_cache: @import("layout_cache.zig").Cache = .{},
     /// Lines' glyph instances, kept for the next paint (`paint_glyphs.zig`).
-    glyphs: @import("paint_glyphs.zig").Cache = .{},
+    glyphs: ?*@import("paint_glyphs.zig").Cache = null,
     /// Text selected in `selectable` boxes, and this frame's Copy: asked
     /// for, and done by a text field of its own selection.
     selection: @import("selection.zig").Selection = .{},
@@ -243,7 +243,7 @@ pub const Context = struct {
         c.next_bars.deinit(c.gpa);
         c.wheel.deinit(c.gpa);
         c.layout_cache.deinit(c.gpa);
-        c.glyphs.deinit(c.gpa);
+        @import("paint_glyphs.zig").deinit(c.glyphs, c.gpa);
         c.selection.deinit(c.gpa);
         c.access.deinit(c.gpa);
         scroll_check.deinit(c);

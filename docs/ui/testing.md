@@ -125,7 +125,8 @@ assistive technology sees.
   frame moves no time.
 - The app flag `--myzig-tree` writes the same JSON. Like the
   [inspector](inspector.md), it is in Debug builds and with
-  `-Dinspector=true` only, so a release pays nothing for it.
+  `-Dinspector=true` only, so a release pays nothing for it. Other
+  builds ignore the flag.
 
 ### Time
 

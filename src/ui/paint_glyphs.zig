@@ -8,14 +8,18 @@
 //! only moved up or down, has the same sprites and the same horizontal
 //! places: they are kept per line, by its box's id and its row, and
 //! replayed. A line is replayed only when its layout (by its key), its x,
-//! its color, the scale, the fonts and the glyph atlas are as they were, and no
-//! glyph of it reaches past its clip's right edge, where painting stops.
-//! Each instance's y is worked out from the new baseline as paint works
-//! it out, so a replayed line's instances are the ones paint would make,
-//! bit for bit (`tests_paint_glyphs.zig`).
+//! its color, the scale, the fonts and the glyph atlas are as they were,
+//! and no glyph of it reaches past its clip's right edge, where painting
+//! stops. Each instance's y is worked out from the new baseline as paint
+//! works it out, so a replayed line's instances are the ones paint would
+//! make, bit for bit (`tests_paint_glyphs.zig`).
 //!
 //! Two frames are kept, swapped as paint begins: what the last frame
-//! painted, read, and what this one paints, written.
+//! painted, read, and what this one paints, written. Each is one list of
+//! instances, a line's head then its glyphs, looked up in paint's order
+//! (a frame paints its lines in the last one's order, less those gone,
+//! plus new ones): the instances' own list, made on the first paint, so
+//! that apps pay for little code.
 const std = @import("std");
 const gpu = @import("gpu.zig");
 
@@ -24,149 +28,126 @@ const gpu = @import("gpu.zig");
 pub var on = true;
 pub var replayed: usize = 0;
 
-/// A glyph as painted, but for its line's baseline, color and clip.
-pub const Glyph = struct {
-    x: f32,
-    w: f32,
-    h: f32,
-    /// The glyph's offset from the baseline and its sprite's: the
-    /// instance's y is `baseline - gy + sy`.
-    gy: f32,
-    sy: f32,
-    uv: [4]f32,
-};
-
-pub const Line = struct {
-    /// Where it is kept (`slotOf`); 0 for none.
-    slot: u64 = 0,
+/// What a line was drawn with, kept in an instance's room ahead of its
+/// glyphs. A kept glyph is its instance with the glyph's and its sprite's
+/// offsets from the baseline in `border_color` (0 in every glyph drawn,
+/// once its line is): its y is `baseline - border_color[0] + border_color[1]`.
+pub const Head = extern struct {
     /// The layout's key (`TextSystem.key`).
-    key: u64,
-    x: f32,
+    key: u64 align(4),
+    /// The glyph atlas's state (`damage.atlasKey`).
+    atlas: u64 align(4),
     color: [4]f32,
-    /// The rightmost glyph's x in the line: no glyph reaches past the
-    /// clip while `x + right` does not.
-    right: f32,
+    x: f32,
     scale: f32,
-    /// The glyph atlas's state (`damage.atlasKey`), and the text system's
-    /// drops of its fonts and layouts (`drops`).
-    atlas: u64,
+    /// The text system's drops of its fonts and layouts.
     drops: u32,
-    at: u32,
-    n: u32,
+    /// The rightmost glyph's x in the line: no glyph reaches past the
+    /// clip while `x + right` does not. Infinite in a line cut short.
+    right: f32,
+    /// Its glyphs, which follow it (set as it is kept).
+    n: u32 = undefined,
+    /// Which line it is: its box's id plus its row.
+    slot: u64 align(4),
+    _pad: [36]u8 = undefined,
+
+    /// Drawn the same way: the fields up to `right`, bit for bit.
+    fn same(a: *const Head, b: *const Head) bool {
+        const n = @offsetOf(Head, "right");
+        return std.mem.eql(u8, std.mem.asBytes(a)[0..n], std.mem.asBytes(b)[0..n]);
+    }
 };
 
-/// Lines by slot, open addressed: slots are spread already (box ids are
-/// hashes), and a map of its own would cost every app its code.
-const Table = struct {
-    lines: []Line = &.{},
-    count: usize = 0,
+comptime {
+    std.debug.assert(@sizeOf(Head) == @sizeOf(gpu.Instance) and @alignOf(Head) <= @alignOf(gpu.Instance));
+}
 
-    fn get(t: *const Table, slot: u64) ?Line {
-        if (t.lines.len == 0) return null;
-        const mask = t.lines.len - 1;
-        var i: usize = @intCast(slot & mask);
-        while (t.lines[i].slot != 0) : (i = (i + 1) & mask) if (t.lines[i].slot == slot) return t.lines[i];
+/// Two frames' lines, swapped as paint begins: what the last frame
+/// painted, read, and what this one paints, written.
+pub const Cache = struct {
+    gpa: std.mem.Allocator,
+    last: std.ArrayList(gpu.Instance) = .empty,
+    now: std.ArrayList(gpu.Instance) = .empty,
+    /// Where in `last` the next line is looked for: a frame paints its
+    /// lines in the last one's order, less those gone, plus new ones.
+    next: usize = 0,
+
+    fn head(list: []gpu.Instance, at: usize) *Head {
+        return @ptrCast(&list[at]);
+    }
+
+    /// The line kept under `want.slot`, among the next few of `last`,
+    /// if it was drawn as `want` is. A list scrolled by more lines than
+    /// that in a frame is painted anew.
+    fn find(k: *Cache, want: *const Head) ?usize {
+        var at = k.next;
+        var tries: u32 = 8;
+        while (at < k.last.items.len and tries > 0) : (tries -= 1) {
+            const h = head(k.last.items, at);
+            const next = at + h.n + 1;
+            if (h.slot == want.slot) {
+                k.next = next;
+                return if (h.same(want)) at else null;
+            }
+            at = next;
+        }
         return null;
     }
 
-    fn put(t: *Table, gpa: std.mem.Allocator, l: Line) void {
-        if (2 * (t.count + 1) > t.lines.len) {
-            const old = t.lines;
-            const lines = gpa.alloc(Line, @max(64, 2 * old.len)) catch return;
-            for (lines) |*e| e.slot = 0;
-            t.lines = lines;
-            t.count = 0;
-            for (old) |e| if (e.slot != 0) t.put(gpa, e);
-            gpa.free(old);
-        }
-        const mask = t.lines.len - 1;
-        var i: usize = @intCast(l.slot & mask);
-        while (t.lines[i].slot != 0 and t.lines[i].slot != l.slot) i = (i + 1) & mask;
-        if (t.lines[i].slot == 0) t.count += 1;
-        t.lines[i] = l;
-    }
-
-    fn clear(t: *Table) void {
-        if (t.count == 0) return;
-        for (t.lines) |*e| e.slot = 0;
-        t.count = 0;
-    }
-};
-
-pub const Cache = struct {
-    last: Table = .{},
-    now: Table = .{},
-    last_glyphs: std.ArrayList(Glyph) = .empty,
-    now_glyphs: std.ArrayList(Glyph) = .empty,
-
-    pub fn deinit(k: *Cache, gpa: std.mem.Allocator) void {
-        gpa.free(k.last.lines);
-        gpa.free(k.now.lines);
-        k.last_glyphs.deinit(gpa);
-        k.now_glyphs.deinit(gpa);
-    }
-
-    /// Paint begins: what the last paint kept is read, the rest is let go.
-    pub fn begin(k: *Cache) void {
-        if (!on) return;
-        std.mem.swap(Table, &k.last, &k.now);
-        std.mem.swap(std.ArrayList(Glyph), &k.last_glyphs, &k.now_glyphs);
-        k.now.clear();
-        k.now_glyphs.clearRetainingCapacity();
-    }
-
-    /// The line kept under `slot`, if it is the same line drawn the same way.
-    pub fn find(k: *const Cache, slot: u64, want: Line, clip_right: f32) ?Line {
-        if (!on) return null;
-        const l = k.last.get(slot) orelse return null;
-        if (l.key != want.key or @as(u32, @bitCast(l.x)) != @as(u32, @bitCast(want.x)) or l.scale != want.scale or l.atlas != want.atlas or l.drops != want.drops) return null;
-        if (!std.mem.eql(u32, &@as([4]u32, @bitCast(l.color)), &@as([4]u32, @bitCast(want.color)))) return null;
+    /// Paints the line kept under `want.slot` again at `baseline`, if it
+    /// is the same line drawn the same way, and keeps it for the next
+    /// frame: false, having painted nothing, when it is not.
+    pub fn replay(k: *Cache, want: *const Head, baseline: f32, clip4: [4]f32, out: *std.ArrayList(gpu.Instance)) bool {
+        if (!on) return false;
+        const at = k.find(want) orelse return false;
+        const h = head(k.last.items, at);
         // As paint stops: at the first glyph whose pen is past the clip.
-        if ((want.x + l.right) * want.scale / want.scale > clip_right) return null;
-        return l;
-    }
-
-    /// Paints line `l` again at `baseline`, and keeps it for the next frame.
-    pub fn replay(k: *Cache, gpa: std.mem.Allocator, l: Line, baseline: f32, clip4: [4]f32, out: *std.ArrayList(gpu.Instance)) void {
+        if ((want.x + h.right) * want.scale / want.scale > clip4[2]) return false;
+        const kept = k.last.items[at..][0 .. h.n + 1];
+        const first = out.items.len;
+        out.appendSlice(k.gpa, kept[1..]) catch return false;
+        for (out.items[first..]) |*i| {
+            i.rect[1] = baseline - i.border_color[0] + i.border_color[1];
+            i.border_color = .{ 0, 0, 0, 0 };
+            i.clip = clip4;
+        }
         replayed += 1;
-        const glyphs = k.last_glyphs.items[l.at..][0..l.n];
-        out.ensureUnusedCapacity(gpa, glyphs.len) catch return;
-        for (glyphs) |g| out.appendAssumeCapacity(.{
-            .rect = .{ g.x, baseline - g.gy + g.sy, g.w, g.h },
-            .color = l.color,
-            .uv = g.uv,
-            .kind = gpu.Kind.text,
-            .clip = clip4,
-        });
-        var kept = l;
-        kept.at = @intCast(k.now_glyphs.items.len);
-        k.now_glyphs.appendSlice(gpa, glyphs) catch return;
-        k.now.put(gpa, kept);
+        k.now.appendSlice(k.gpa, kept) catch {};
+        return true;
     }
 
-    /// Starts keeping a line paint makes: its glyphs follow (`glyph`), then `end`.
-    pub fn start(k: *const Cache) u32 {
-        return @intCast(k.now_glyphs.items.len);
-    }
-
-    pub fn glyph(k: *Cache, gpa: std.mem.Allocator, g: Glyph) void {
+    /// Keeps a line paint drew, its glyphs with their offsets from the
+    /// baseline in `border_color`.
+    pub fn keep(k: *Cache, h: *const Head, drawn: []const gpu.Instance) void {
         if (!on) return;
-        k.now_glyphs.append(gpa, g) catch {};
-    }
-
-    /// The line from `at` on is kept under `slot`, unless a glyph was lost.
-    pub fn end(k: *Cache, gpa: std.mem.Allocator, slot: u64, l: Line, at: u32, n: usize) void {
-        if (!on) return;
-        if (k.now_glyphs.items.len != at + n) return;
-        var kept = l;
-        kept.slot = slot;
-        kept.at = at;
-        kept.n = @intCast(n);
-        k.now.put(gpa, kept);
+        const at = k.now.items.len;
+        k.now.ensureUnusedCapacity(k.gpa, drawn.len + 1) catch return;
+        k.now.appendAssumeCapacity(undefined);
+        k.now.appendSliceAssumeCapacity(drawn);
+        const kept = head(k.now.items, at);
+        kept.* = h.*;
+        kept.n = @intCast(drawn.len);
     }
 };
 
-/// A line's slot: its box's id and its row, never 0.
-pub fn slotOf(id: u64, row: usize) u64 {
-    return (id +% @as(u64, row) *% 0x9E3779B97F4A7C15) | 1;
+/// Paint begins: what the last paint kept is read, and the rest is let
+/// go. The cache is made on the first paint.
+pub fn begin(cache: *?*Cache, gpa: std.mem.Allocator) void {
+    if (!on) return;
+    const k = cache.* orelse made: {
+        const k = gpa.create(Cache) catch return;
+        k.* = .{ .gpa = gpa };
+        cache.* = k;
+        break :made k;
+    };
+    std.mem.swap(std.ArrayList(gpu.Instance), &k.last, &k.now);
+    k.now.clearRetainingCapacity();
+    k.next = 0;
+}
+
+pub fn deinit(cache: ?*Cache, gpa: std.mem.Allocator) void {
+    const k = cache orelse return;
+    k.last.deinit(gpa);
+    k.now.deinit(gpa);
+    gpa.destroy(k);
 }

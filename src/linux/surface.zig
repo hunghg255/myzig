@@ -77,7 +77,7 @@ pub const Surface = struct {
         const self = try gpa.create(Surface);
         errdefer gpa.destroy(self);
         const g = &gtk.api;
-        const vkr: VkState = if (use_vulkan) surface_vk.State.create(gpa) else {};
+        const vkr: VkState = if (use_vulkan) surface_vk.State.create(gpa, window.app.options.name) else {};
         const have_vk = if (use_vulkan) vkr != null else false;
         const gl_area = if (have_vk) null else gl_gtk.newArea();
         const area = gl_area orelse g.gtk_drawing_area_new();

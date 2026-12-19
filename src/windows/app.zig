@@ -96,6 +96,16 @@ pub const App = struct {
         app_extras.unregisterHotkey(self, id);
     }
 
+    /// The system is short of memory: native UI windows let go of their
+    /// caches (shapes, glyphs, pictures) and draw again, then `handler`
+    /// runs on the main thread, for the app to drop what it keeps
+    /// (`memory_pressure.zig`). `error.Unsupported` in a headless run.
+    pub fn onMemoryPressure(self: *App, handler: app_types.Handler(app_types.MemoryPressure)) !void {
+        const L = @import("../memory_pressure.zig").Listener(App);
+        L.listen(self, handler);
+        try @import("memory_pressure.zig").start(self.appWindow() orelse return error.Unsupported, L.fire);
+    }
+
     /// Whether the computer is online, and its connection metered.
     pub fn networkStatus(_: *App) app_types.NetworkStatus {
         return @import("network.zig").status();

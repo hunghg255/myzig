@@ -352,6 +352,35 @@ if (s.metered) askBeforeDownloading();
 - `on_network` chỉ được gọi khi một trong hai trường đổi. Hệ thống còn báo các thay đổi route và interface không làm chúng đổi, và myzig lọc bỏ những báo đó.
 - App bắt đầu theo dõi khi `run` bắt đầu, và chỉ khi `on_network` được đặt.
 
+<a id="memory-pressure"></a>
+
+## Thiếu bộ nhớ
+
+```zig
+try app.onMemoryPressure(.of(&state, State.lowMemory));
+
+fn lowMemory(s: *State, level: myzig.MemoryPressure) void {
+    s.thumbnails.clear(); // what the app can make again
+    _ = level; // .warning or .critical
+}
+```
+
+Khi hệ thống thiếu bộ nhớ, các cửa sổ native UI bỏ cache của chúng trước, rồi handler chạy trên main thread.
+
+- Những gì bị bỏ: các dòng đã shape và đã wrap, font, glyph atlas (về lại kích thước ban đầu), ảnh đã decode, các dòng mà layout giữ cho từng box, và glyph mà paint phát lại. Frame sau tạo lại chúng và trông y như cũ.
+- App tự bỏ phần của mình: các block của một tài liệu Markdown, thumbnail, ...
+- `ui.trimCaches(c)` làm phần của cửa sổ bằng tay, và `Tester.trimCaches()` dùng để test nó.
+- App không bao giờ gọi `onMemoryPressure` thì không mang theo gì của nó.
+
+| Hệ thống | Nguồn | Mức |
+|---|---|---|
+| macOS | memory pressure source của libdispatch | warning, critical |
+| Linux | trigger pressure stall trên `/proc/pressure/memory` | warning (vài task bị stall 150 ms trong 2 s), critical (mọi task stall 100 ms) |
+| Windows | low memory resource notification, một thread chờ nó | critical |
+| Trình duyệt | không có: `error.Unsupported` | |
+
+Linux không có pressure stall information (trước 5.2, hoặc bị tắt), và các lần chạy headless trên Linux và Windows, trả về `error.Unsupported`.
+
 <a id="the-dock-and-the-taskbar"></a>
 
 ## Dock và taskbar

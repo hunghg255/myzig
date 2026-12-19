@@ -335,6 +335,14 @@ pub const ShaderModuleCreateInfo = extern struct {
     code: [*]const u32,
 };
 
+pub const PipelineCacheCreateInfo = extern struct {
+    s_type: t.StructureType = .pipeline_cache_create_info,
+    next: Next = null,
+    flags: Flags = 0,
+    initial_data_size: usize = 0,
+    initial_data: ?*const anyopaque = null,
+};
+
 pub const DescriptorSetLayoutBinding = extern struct {
     binding: u32,
     descriptor_type: t.DescriptorType,

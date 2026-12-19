@@ -184,15 +184,19 @@ pub const TextSystem = struct {
         self.atlas.reset_during_frame = false;
         // Between frames: text boxes laid out in this one hold their lines.
         if (self.wraps.count() > 2048) self.clearWraps();
-        if (self.run_fonts.items.len > max_run_fonts) {
-            // Sizes that change all the time (a zoom slider) add one a frame.
-            self.dropCaches();
-            for (self.run_fonts.items) |f| cf.CFRelease(f);
-            self.run_fonts.clearRetainingCapacity();
-            self.atlas.reset();
-            self.epoch +%= 1;
-        }
+        // Sizes that change all the time (a zoom slider) add one a frame.
+        if (self.run_fonts.items.len > max_run_fonts) self.dropFonts();
         self.layouts.beginFrame(self.gpa);
+    }
+
+    /// Lets go of every run font and what is kept by their ids: fonts,
+    /// shapes, the fast path's tables and the glyph atlas.
+    pub fn dropFonts(self: *TextSystem) void {
+        self.dropCaches();
+        for (self.run_fonts.items) |f| cf.CFRelease(f);
+        self.run_fonts.clearRetainingCapacity();
+        self.atlas.reset();
+        self.epoch +%= 1;
     }
 
     fn freeLayout(gpa: std.mem.Allocator, l: Layout) void {

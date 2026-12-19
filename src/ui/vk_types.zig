@@ -133,6 +133,7 @@ pub const StructureType = enum(i32) {
     image_create_info = 14,
     image_view_create_info = 15,
     shader_module_create_info = 16,
+    pipeline_cache_create_info = 17,
     pipeline_shader_stage_create_info = 18,
     pipeline_vertex_input_state_create_info = 19,
     pipeline_input_assembly_state_create_info = 20,

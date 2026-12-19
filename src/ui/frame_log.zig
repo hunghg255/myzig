@@ -5,7 +5,8 @@
 //!      "ms":{"build":0.08,"layout":0.12,"paint":0.15,"total":0.35},
 //!      "passes":1,"nodes":812,"instances":1201,
 //!      "lines":{"used":300,"shaped":3},"arena_bytes":65536,
-//!      "damage":{"px":4800,"rects":2,"of":1152000}}
+//!      "damage":{"px":4800,"rects":2,"of":1152000},
+//!      "allocs":{"build":[3,512],"layout":[0,0],"paint":[1,96]}}
 //!
 //! - `t`: seconds since the first frame logged; `dt_ms`: since the last.
 //! - `cpu_ms`: the thread's CPU time over the frame (its build, layout and
@@ -16,6 +17,9 @@
 //! - `damage`: the pixels a renderer drawing in part redraws, compared
 //!   with the frame before as `damage.zig` does; `rects` 0 with `px`
 //!   equal to `of` is a frame drawn whole.
+//! - `allocs`: per phase, the allocations made through the context's and
+//!   the text system's allocators and the bytes asked for
+//!   (`frame_allocs.zig`); a frame that settled makes none.
 //!
 //! The renderer's own time is not in it: it draws after, in each window's
 //! surface. Like the inspector, the log is a debug tool: it is compiled in
@@ -29,6 +33,7 @@ const text = @import("text.zig");
 const damage = @import("damage.zig");
 const Context = @import("context.zig").Context;
 const now = @import("clock.zig").now;
+const allocs = @import("frame_allocs.zig");
 
 /// Whether this build can log frames (its inspector's builds); browsers
 /// have no environment or files to log to.
@@ -47,6 +52,11 @@ const State = struct {
     /// At the frame's start: the thread's CPU time, and the lines cached.
     cpu0: i96 = 0,
     lines0: usize = 0,
+    /// The allocations counted at each phase's start, and the end.
+    marks: [4]allocs.Count = @splat(.{}),
+    /// The allocators a logged frame swapped in front of.
+    gpa: ?std.mem.Allocator = null,
+    text_gpa: ?std.mem.Allocator = null,
 };
 
 var state: State = .{};
@@ -73,16 +83,31 @@ fn cpuNow() i96 {
     return std.Io.Clock.cpu_thread.now(io()).nanoseconds;
 }
 
-/// A frame starts (`frame.run`, after the text system's `beginFrame`).
-pub fn begin(ts: *text.TextSystem) void {
+/// A frame starts (`frame.full`, after the text system's `beginFrame`):
+/// its allocations are counted from here.
+pub fn begin(c: *Context, ts: *text.TextSystem) void {
     if (open() == null) return;
     state.cpu0 = cpuNow();
     state.lines0 = ts.layouts.map.count();
+    state.gpa = c.gpa;
+    state.text_gpa = ts.gpa;
+    c.gpa = allocs.wrap(c.gpa);
+    ts.gpa = allocs.wrap(ts.gpa);
+    state.marks = @splat(allocs.total());
+}
+
+/// A phase ends: 1 the build, 2 layout, 3 paint.
+pub fn mark(i: usize) void {
+    if (state.gpa != null) state.marks[i] = allocs.total();
 }
 
 /// A frame was painted into `instances`: its line.
 pub fn end(c: *Context, ts: *text.TextSystem, instances: []const gpu.Instance) void {
     const wr = open() orelse return;
+    if (state.gpa) |g| c.gpa = g;
+    if (state.text_gpa) |g| ts.gpa = g;
+    state.gpa = null;
+    state.text_gpa = null;
     write(c, ts, instances, wr);
 }
 
@@ -111,14 +136,20 @@ pub fn write(c: *Context, ts: *text.TextSystem, instances: []const gpu.Instance,
         rects = r.len;
     }
     const lines = ts.layouts.map.count();
+    const m = state.marks;
+    const b = m[1].since(m[0]);
+    const l = m[2].since(m[1]);
+    const p = m[3].since(m[2]);
     wr.print("{{\"frame\":{d},\"window\":\"{x}\",\"t\":{d:.4},\"dt_ms\":{d:.3},\"cpu_ms\":{d:.3}," ++
         "\"ms\":{{\"build\":{d:.3},\"layout\":{d:.3},\"paint\":{d:.3},\"total\":{d:.3}}}," ++
         "\"passes\":{d},\"nodes\":{d},\"instances\":{d},\"lines\":{{\"used\":{d},\"shaped\":{d}}},\"arena_bytes\":{d}," ++
-        "\"damage\":{{\"px\":{d},\"rects\":{d},\"of\":{d}}}}}\n", .{
+        "\"damage\":{{\"px\":{d},\"rects\":{d},\"of\":{d}}}," ++
+        "\"allocs\":{{\"build\":[{d},{d}],\"layout\":[{d},{d}],\"paint\":[{d},{d}]}}}}\n", .{
         state.seq,  @intFromPtr(c), t - state.start,     (t - state.last) * 1000,               cpu_ms,
         s.build_ms, s.layout_ms,    s.paint_ms,          s.build_ms + s.layout_ms + s.paint_ms, s.passes,
         s.nodes,    s.instances,    ts.layouts.used_now, lines -| state.lines0,                 c.arena.queryCapacity(),
-        px,         rects,          @as(u64, w) * h,
+        px,         rects,          @as(u64, w) * h,     b.n,                                   b.bytes,
+        l.n,        l.bytes,        p.n,                 p.bytes,
     }) catch {};
     wr.flush() catch {};
     state.seq += 1;
@@ -165,4 +196,5 @@ test "a frame's line: its phases, lines of text and damage, as JSON" {
     try std.testing.expectEqual(@as(i64, 400 * 200), dmg.get("of").?.integer);
     try std.testing.expect(dmg.get("rects").?.integer >= 1);
     try std.testing.expect(dmg.get("px").?.integer < dmg.get("of").?.integer);
+    try std.testing.expectEqual(@as(usize, 2), o.get("allocs").?.object.get("paint").?.array.items.len);
 }

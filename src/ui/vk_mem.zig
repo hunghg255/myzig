@@ -26,6 +26,8 @@ pub const Ctx = struct {
     pool: t.CommandPool = .null_handle,
     cb: t.CommandBuffer = .null_handle,
     fence: t.Fence = .null_handle,
+    /// What pipelines are made with (`vk_cache.zig`), or none.
+    pipeline_cache: t.PipelineCache = .null_handle,
 
     /// Resets and begins the command buffer.
     pub fn begin(c: *const Ctx) !void {

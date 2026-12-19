@@ -408,6 +408,39 @@ if (s.metered) askBeforeDownloading();
 - The app starts watching when `run` starts, and only if `on_network` is
   set.
 
+## Memory pressure
+
+```zig
+try app.onMemoryPressure(.of(&state, State.lowMemory));
+
+fn lowMemory(s: *State, level: myzig.MemoryPressure) void {
+    s.thumbnails.clear(); // what the app can make again
+    _ = level; // .warning or .critical
+}
+```
+
+When the system is short of memory, native UI windows let go of their
+caches first, then the handler runs on the main thread.
+
+- Dropped: shaped lines and wraps, fonts, the glyph atlas (back to its
+  first size), decoded pictures, the lines layout keeps per box, and the
+  glyphs paint replays. The next frame makes them again and looks the
+  same.
+- The app drops its own: a Markdown document's blocks, thumbnails, ...
+- `ui.trimCaches(c)` does the windows' part by hand, and
+  `Tester.trimCaches()` tests it.
+- An app that never calls `onMemoryPressure` has none of it.
+
+| System | Source | Levels |
+|---|---|---|
+| macOS | libdispatch's memory pressure source | warning, critical |
+| Linux | pressure stall triggers on `/proc/pressure/memory` | warning (some tasks stall 150 ms in 2 s), critical (all stall 100 ms) |
+| Windows | the low memory resource notification, waited on by a thread | critical |
+| Browsers | none: `error.Unsupported` | |
+
+Linux without pressure stall information (before 5.2, or turned off),
+and headless runs on Linux and Windows, return `error.Unsupported`.
+
 ## The Dock and the taskbar
 
 - `app.setBadge("3")` puts a badge on the app: on the Dock icon (macOS),

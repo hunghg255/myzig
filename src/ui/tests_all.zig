@@ -46,6 +46,7 @@ test {
     _ = @import("d3d11_test.zig");
     _ = @import("gl_test.zig");
     _ = @import("vk_api_test.zig");
+    _ = @import("vk_cache.zig");
     _ = @import("vk_alloc.zig");
     _ = @import("vk_test.zig");
     _ = @import("vk_shaders.zig");
@@ -159,6 +160,8 @@ test {
     _ = @import("tests_access.zig");
     _ = @import("tests_tree_json.zig");
     _ = @import("frame_log.zig");
+    _ = @import("frame_allocs.zig");
+    _ = @import("tests_trim.zig");
     _ = @import("tests_access_widgets.zig");
     _ = @import("shader/ir.zig");
     _ = @import("shader/lex.zig");

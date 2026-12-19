@@ -139,6 +139,8 @@ pub const WebViewOptions = @import("webview.zig").Options;
 pub const WebViewProbe = @import("webview.zig").Probe;
 pub const WebViewCoverProbe = @import("webview.zig").CoverProbe;
 pub const Tester = @import("tester.zig").Tester;
+/// Lets go of what a context keeps to draw faster (memory pressure).
+pub const trimCaches = @import("trim.zig").trimCaches;
 pub const TesterOptions = @import("tester.zig").Options;
 
 // Overlays: popovers, tooltips, dialogs, toasts, menus, selects.

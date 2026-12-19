@@ -79,11 +79,11 @@ pub const Kit = struct {
         k.tex_pass = try setup.renderPass(d, device, .dont_care);
         k.vs = try module(d, device, shaders.fx_vert);
         const vs = k.vs;
-        k.down = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_down, false);
-        k.blur = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_blur, false);
-        k.layer = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_layer, true);
-        k.clear = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_clear, false);
-        k.plain = try pipeline(d, device, k.layout, k.tex_pass, vs, shaders.fx_effect, true);
+        k.down = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_down, false);
+        k.blur = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_blur, false);
+        k.layer = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_layer, true);
+        k.clear = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_clear, false);
+        k.plain = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_effect, true);
         return k;
     }
 
@@ -102,7 +102,7 @@ pub const Kit = struct {
 
     /// The pipeline of an effect shader's SPIR-V (`effect.Shader.spirv`).
     pub fn effectPipeline(k: *const Kit, c: *const mem.Ctx, spirv: []const u32) !t.Pipeline {
-        return pipeline(&c.d, c.device, k.layout, k.tex_pass, k.vs, spirv, true);
+        return pipeline(&c.d, c.device, c.pipeline_cache, k.layout, k.tex_pass, k.vs, spirv, true);
     }
 };
 
@@ -311,7 +311,7 @@ fn module(d: *const vk.DeviceFns, device: t.Device, code: []const u32) !t.Shader
 
 /// A pass's pipeline: no vertex input (four vertices, a strip), the
 /// viewport and scissor set when drawn, premultiplied blending or none.
-fn pipeline(d: *const vk.DeviceFns, device: t.Device, layout: t.PipelineLayout, pass: t.RenderPass, vs: t.ShaderModule, frag: []const u32, blend_on: bool) !t.Pipeline {
+fn pipeline(d: *const vk.DeviceFns, device: t.Device, cache: t.PipelineCache, layout: t.PipelineLayout, pass: t.RenderPass, vs: t.ShaderModule, frag: []const u32, blend_on: bool) !t.Pipeline {
     const fs = try module(d, device, frag);
     defer d.vkDestroyShaderModule(device, fs, null);
     const stages = [2]p.PipelineShaderStageCreateInfo{
@@ -347,6 +347,6 @@ fn pipeline(d: *const vk.DeviceFns, device: t.Device, layout: t.PipelineLayout, 
         .render_pass = pass,
     };
     var out: t.Pipeline = .null_handle;
-    try vk.check(d.vkCreateGraphicsPipelines(device, .null_handle, 1, @ptrCast(&info), null, @ptrCast(&out)));
+    try vk.check(d.vkCreateGraphicsPipelines(device, cache, 1, @ptrCast(&info), null, @ptrCast(&out)));
     return out;
 }

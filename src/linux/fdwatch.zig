@@ -47,6 +47,17 @@ pub fn readable(fd: std.posix.fd_t, ctx: ?*anyopaque, handler: Handler) !Watch {
     return .{ .source = s };
 }
 
+/// Calls `handler(ctx)` on the main thread whenever `fd` has urgent data
+/// (`POLLPRI`: a pressure stall trigger fired) or an error.
+pub fn urgent(fd: std.posix.fd_t, ctx: ?*anyopaque, handler: Handler) !Watch {
+    if (!gtk.load()) return error.GtkMissing;
+    const s = try std.heap.c_allocator.create(Source);
+    s.* = .{ .ctx = ctx, .handler = handler };
+    // G_IO_PRI | G_IO_ERR
+    s.id = gtk.api.g_unix_fd_add(fd, 2 | 8, onFd, s);
+    return .{ .source = s };
+}
+
 /// Calls `handler(ctx)` on the main thread when process `pid` exits.
 pub fn exited(pid: std.posix.pid_t, ctx: ?*anyopaque, handler: Handler) !Watch {
     if (!gtk.load()) return error.GtkMissing;

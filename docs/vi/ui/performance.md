@@ -142,7 +142,7 @@ MYZIG_FRAME_LOG=/tmp/frames.jsonl zig-out/bin/gallery
 ```
 
 ```json
-{"frame":42,"window":"7f3a…","t":1.204,"dt_ms":16.7,"cpu_ms":0.41,"ms":{"build":0.08,"layout":0.12,"paint":0.15,"total":0.35},"passes":1,"nodes":812,"instances":1201,"lines":{"used":300,"shaped":3},"arena_bytes":65536,"damage":{"px":4800,"rects":2,"of":1152000}}
+{"frame":42,"window":"7f3a…","t":1.204,"dt_ms":16.7,"cpu_ms":0.41,"ms":{"build":0.08,"layout":0.12,"paint":0.15,"total":0.35},"passes":1,"nodes":812,"instances":1201,"lines":{"used":300,"shaped":3},"arena_bytes":65536,"damage":{"px":4800,"rects":2,"of":1152000},"allocs":{"build":[3,512],"layout":[0,0],"paint":[1,96]}}
 ```
 
 `MYZIG_FRAME_LOG=path` ghi một dòng JSON cho mỗi frame của UI native. Công cụ và agent thấy được chi phí của frame mà không cần profiler.
@@ -157,6 +157,7 @@ MYZIG_FRAME_LOG=/tmp/frames.jsonl zig-out/bin/gallery
 | `lines` | số dòng chữ frame dùng, và số dòng phải shape lại thay vì lấy từ cache |
 | `arena_bytes` | arena của frame |
 | `damage` | số pixel mà renderer vẽ từng phần phải vẽ lại, số hình chữ nhật, và số pixel của cả frame; `rects` bằng 0 và `px` bằng `of` là frame vẽ lại toàn bộ |
+| `allocs` | theo từng pha (build, layout, paint), số lần cấp phát qua allocator của context và của hệ thống chữ, và số byte đã xin; frame không có gì thay đổi thì không cấp phát |
 
 - Đây là công cụ debug giống [inspector](inspector.md). Nó chỉ được biên dịch vào bản Debug và khi có `-Dinspector=true`, nên bản release không tốn gì.
 - Thời gian của chính renderer không có trong đó: nó vẽ sau frame, trong surface của cửa sổ. Hill climb đo phần này.

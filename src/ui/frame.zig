@@ -49,6 +49,7 @@ pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.Array
     // A retained island's lines are not used by measuring them again.
     ts.layouts.held = c.island.end - 1;
     ts.beginFrame();
+    if (frame_log.enabled) frame_log.begin(c, ts);
 
     const t0 = now();
     // Notches of a wheel glide on, to this frame's time.
@@ -82,16 +83,19 @@ pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.Array
     if (c.copy_requested and !c.copy_done and c.selection.text.items.len > 0) c.clipboard.write(c.clipboard.ctx, c.selection.text.items);
 
     const t1 = now();
+    if (frame_log.enabled) frame_log.mark(1);
     // Tracks of sizes are laid out (`motion_track.zig`).
     if (c.tracks) |t| _ = t.fns.layout(c);
     layoutTree(c, size);
 
     const t2 = now();
+    if (frame_log.enabled) frame_log.mark(2);
     // What the view asked for in a while, before tracks ask for theirs.
     const view_in = c.frame_in;
     if (c.tracks) |t| t.fns.apply(c);
     paintTree(c, ts, instances);
     const t3 = now();
+    if (frame_log.enabled) frame_log.mark(3);
     c.stats = .{
         .build_ms = (t1 - t0) * 1000,
         .layout_ms = (t2 - t1) * 1000,

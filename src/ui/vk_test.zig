@@ -362,3 +362,38 @@ test "Vulkan buffers and images share blocks of memory, and a freed range is reu
     var big = try mem.Buffer.init(c, @intCast(@import("vk_alloc.zig").dedicated_above + 1), @import("vk_api.zig").types.BufferUsageFlags.transfer_dst, false);
     big.deinit(c);
 }
+
+test "Vulkan keeps its pipeline cache in a file, used again only by the same device" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(dir);
+    const path = try std.fs.path.join(gpa, &.{ dir, "cache", "vulkan-pipelines.bin" });
+    defer gpa.free(path);
+    // Another device's file, as after a new GPU or driver: not used.
+    try tmp.dir.createDirPath(io, "cache");
+    try tmp.dir.writeFile(io, .{ .sub_path = "cache/vulkan-pipelines.bin", .data = "\x20\x00\x00\x00\x01\x00\x00\x00not this device's cache!" });
+    const cache = @import("vk_cache.zig");
+    const kit = @import("vk_fx_setup.zig");
+    var times: [2]u64 = undefined;
+    for (&times) |*took| {
+        const t0 = std.Io.Clock.awake.now(io).nanoseconds;
+        var r = vk.Renderer.initWith(gpa, .{ .pipeline_cache = path }) catch |e| return if (e == error.Unsupported) error.SkipZigTest else e;
+        defer r.deinit();
+        // The effects' pipelines too, as the first frame with an effect makes them.
+        var k = try kit.Kit.init(&r.ctx, r.sampler);
+        k.deinit(&r.ctx);
+        took.* = @intCast(std.Io.Clock.awake.now(io).nanoseconds - t0);
+        try testing.expect(r.ctx.pipeline_cache != .null_handle);
+    }
+    const data = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 << 20));
+    defer gpa.free(data);
+    var r = try vk.Renderer.init(gpa);
+    defer r.deinit();
+    // The driver's own, or the foreign file left as it was where the
+    // driver keeps nothing in a cache (lavapipe).
+    try testing.expect(cache.valid(data, &r.dev.props) or std.mem.endsWith(u8, data, "cache!"));
+    if (std.c.getenv("MYZIG_VK_CACHE_TIMES") != null) std.debug.print("vulkan pipelines: cold {d:.1} ms, warm {d:.1} ms, cache {d} bytes\n", .{ @as(f64, @floatFromInt(times[0])) / 1e6, @as(f64, @floatFromInt(times[1])) / 1e6, data.len });
+}

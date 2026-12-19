@@ -123,6 +123,14 @@ pub const Tester = struct {
         }
     }
 
+    /// What a window does when the system is short of memory
+    /// (`App.onMemoryPressure`): its caches let go (`trim.zig`), then a
+    /// frame, drawn as before from nothing kept.
+    pub fn trimCaches(t: *Tester) void {
+        @import("trim.zig").trimCaches(&t.ctx);
+        t.frame();
+    }
+
     pub fn resize(t: *Tester, w: f32, h: f32) void {
         t.size = .{ .w = w, .h = h };
         t.frame();

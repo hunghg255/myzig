@@ -123,6 +123,8 @@ twin (`Shader.cpu`) on the CPU.
     llvmpipe would be slower there than myzig's CPU renderer.
   - Built with `-Dvulkan=true`, it draws with Vulkan instead, read back
     into cairo, where a driver exists ([Vulkan](../architecture-rendering.md#vulkan-offscreen-experimental)).
+    Its pipeline cache is kept in the app's cache directory
+    (`vulkan-pipelines.bin`) and used only by the same device and driver.
   - `MYZIG_GPU=0` keeps frames on the CPU. `MYZIG_GPU=1` draws with
     OpenGL even where it would not.
   - Where frames stay on the CPU, GDK is told not to load OpenGL

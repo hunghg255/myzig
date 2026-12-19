@@ -104,6 +104,20 @@ pub const Atlas = struct {
         a.dirty = .{ 0, a.size };
     }
 
+    /// Empties it and gives back what it grew to: its first size again,
+    /// its tables' room freed (memory pressure, `trim.zig`).
+    pub fn shrink(a: *Atlas) void {
+        a.sprites.clearAndFree(a.gpa);
+        a.symbols.clearAndFree(a.gpa);
+        a.scratch.clearAndFree(a.gpa);
+        if (a.size > initial_size) if (a.gpa.alloc(u8, @as(usize, initial_size) * initial_size)) |px| {
+            a.gpa.free(a.pixels);
+            a.pixels = px;
+            a.size = initial_size;
+        } else |_| {};
+        a.reset();
+    }
+
     /// The rows whose texels changed since the last call (null: none), for
     /// a renderer to upload only those.
     pub fn takeDirty(a: *Atlas) ?[2]u32 {
@@ -320,3 +334,16 @@ pub const Atlas = struct {
         };
     }
 };
+
+test "a shrunk atlas is back at its first size, empty" {
+    var a = Atlas.init(std.testing.allocator);
+    defer a.deinit();
+    a.makeRoom();
+    try std.testing.expectEqual(initial_size * 2, a.size);
+    const resets = a.resets;
+    a.shrink();
+    try std.testing.expectEqual(initial_size, a.size);
+    try std.testing.expectEqual(@as(usize, initial_size) * initial_size, a.pixels.len);
+    try std.testing.expectEqual(@as(usize, 0), a.sprites.count());
+    try std.testing.expect(a.resets != resets);
+}

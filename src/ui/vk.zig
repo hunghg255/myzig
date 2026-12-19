@@ -19,6 +19,7 @@ const raster = @import("raster.zig");
 const images_mod = @import("images.zig");
 const damage = @import("damage.zig");
 const fx_mod = @import("vk_fx.zig");
+const cache_mod = @import("vk_cache.zig");
 
 pub const Instance = gpu.Instance;
 pub const Pixels = gpu.Pixels;
@@ -64,11 +65,24 @@ pub const Renderer = struct {
     frame: gpu.Frame = .{ .instances = &.{} },
     /// The passes of effects and blurred layers, made when first needed.
     fx: fx_mod.Passes = .{},
+    /// The file the pipeline cache is kept in (`Options.pipeline_cache`).
+    cache_path: ?[]u8 = null,
+
+    pub const Options = struct {
+        /// A file to keep the pipeline cache in between runs
+        /// (`vk_cache.zig`), in the app's cache directory; null keeps
+        /// none, and the driver compiles the shaders every run.
+        pipeline_cache: ?[]const u8 = null,
+    };
 
     /// A renderer on the first Vulkan device, or `error.Unsupported` where
     /// there is none (macOS, the web, no loader or driver): the caller
     /// draws otherwise then.
     pub fn init(gpa: std.mem.Allocator) !Renderer {
+        return initWith(gpa, .{});
+    }
+
+    pub fn initWith(gpa: std.mem.Allocator, opts: Options) !Renderer {
         if (!vk.supported) return error.Unsupported;
         var self: Renderer = .{ .gpa = gpa };
         self.dev = try setup.Device.init(gpa);
@@ -85,7 +99,9 @@ pub const Renderer = struct {
         const cb_info: s.CommandBufferAllocateInfo = .{ .command_pool = self.ctx.pool, .command_buffer_count = 1 };
         try vk.check(d.vkAllocateCommandBuffers(device, &cb_info, @ptrCast(&self.ctx.cb)));
         try vk.check(d.vkCreateFence(device, &.{}, null, &self.ctx.fence));
-        self.pipe = try setup.Pipeline.init(d, device);
+        if (opts.pipeline_cache) |path| self.cache_path = try gpa.dupe(u8, path);
+        self.ctx.pipeline_cache = cache_mod.create(gpa, d, device, &self.dev.props, opts.pipeline_cache);
+        self.pipe = try setup.Pipeline.init(d, device, self.ctx.pipeline_cache);
         // Sampled by texel: nearest, clamped (the shaders filter by hand).
         try vk.check(d.vkCreateSampler(device, &.{}, null, &self.sampler));
         const size: s.DescriptorPoolSize = .{ .descriptor_type = .combined_image_sampler, .descriptor_count = 3 };
@@ -117,6 +133,11 @@ pub const Renderer = struct {
         if (self.desc_pool != .null_handle) d.vkDestroyDescriptorPool(device, self.desc_pool, null);
         if (self.sampler != .null_handle) d.vkDestroySampler(device, self.sampler, null);
         self.pipe.deinit(d, device);
+        if (c.pipeline_cache != .null_handle) {
+            if (self.cache_path) |path| cache_mod.save(self.gpa, d, device, c.pipeline_cache, path) catch |e| warn("pipeline cache", e);
+            d.vkDestroyPipelineCache(device, c.pipeline_cache, null);
+        }
+        if (self.cache_path) |path| self.gpa.free(path);
         if (c.fence != .null_handle) d.vkDestroyFence(device, c.fence, null);
         if (c.pool != .null_handle) d.vkDestroyCommandPool(device, c.pool, null);
         c.heap.destroy();

@@ -26,6 +26,8 @@ pub fn Handler(comptime T: type) type {
 }
 
 pub const NetworkStatus = @import("network.zig").Status;
+/// How short of memory the system is (`App.onMemoryPressure`).
+pub const MemoryPressure = @import("memory_pressure.zig").Level;
 
 /// A later launch of the app, forwarded to the first instance.
 pub const SecondInstance = struct {

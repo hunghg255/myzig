@@ -1,8 +1,28 @@
 # RFC: frames that only animate don't run the view
 
-Status: draft (2026-12-18). Nothing built. Measured with a throwaway
-bench and a prototype (below). Related: [retained UI](retained-ui.md)
-("Animation below the view"), [liquid](liquid.md).
+Status: built (2026-12-19), phases 0 to 3; 4 not done; 5 partial.
+Results and decisions in
+[hillclimb/notes/motion-frames-2026-12-19.md](../hillclimb/notes/motion-frames-2026-12-19.md):
+
+- Phase 0: `c.stats.cause`, `c.seen.counts`.
+- Phase 1: paint tracks, motion frames, check mode in `ui.Tester`.
+  Button, list and table row hovers, `ui.spinner`, popover and listbox
+  fades use tracks. 3,000 rows + a turning box: 2.12 → 0.25 ms a frame
+  (goal 0.3). Hashes unchanged. counter +7.9 KB, not within the 2 KB
+  goal: the button's track links the motion frame path (5.3 KB of it).
+- Phase 2: transitions move in motion frames (60 rows reversed: no view
+  after the first frame).
+- Phase 3: `.width`, `.height`, `.grow` tracks; the motion frame lays out
+  the kept tree (3,000 rows + a panel growing: 2.08 → 0.89 ms). Not
+  `offset` or `collapse`; a full frame where `ui.memo` parts are shown.
+- Phase 4: not done. Liquid is render-bound (build and layout 1% to 3%);
+  the wheel glide's offsets are read by the view.
+- Phase 5: `ui.memo` parts keep their tracks. Frames with a retained
+  island or a web view shown are full frames; island widgets fade with
+  `motion.fade`, the tracks' approach.
+
+Related: [retained UI](retained-ui.md) ("Animation below the view"),
+[liquid](liquid.md).
 
 ## Why
 

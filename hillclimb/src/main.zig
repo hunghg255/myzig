@@ -121,7 +121,7 @@ fn runMyzig(gpa: std.mem.Allocator, scene: scenes.Scene, frames: usize, hash: bo
         state.time = @as(f32, @floatFromInt(i)) / 120;
         t.time = state.time;
         const t0 = clock.now();
-        t.frame();
+        if (scene.ticks() and i % 60 != 0) t.tick() else t.frame();
         const ft = (clock.now() - t0) * 1000;
         const timing: struct { encode_ms: f64, gpu_ms: f64 } = if (has_metal) blk: {
             const tm = t.renderer.drawTimed(target, t.instances.items, t.text.texture(), t.size, t.theme.background);
@@ -211,7 +211,7 @@ fn parseArgs(init: std.process.Init) !Options {
             o.scenes = list.items;
             i += 1;
         } else if (std.mem.eql(u8, a, "--help") or std.mem.eql(u8, a, "-h")) {
-            std.debug.print("usage: hillclimb [--scene boxes,text,scroll,list,dashboard,layout,caret,spinner,rows_hover,rows_filter,rows_sort,rows_search,rows_page,kept_hover,kept_filter,kept_sort,kept_search,kept_page,kept_scroll,memo_hover,memo_filter,memo_sort,memo_search,memo_page,glass,liquid,turn,wave] [--frames N] [--only myzig|mygo] [--label NAME] [--mygo REPO] [--hash] [--whole] [--gpu]\n", .{});
+            std.debug.print("usage: hillclimb [--scene boxes,text,scroll,list,dashboard,layout,caret,spinner,rows_hover,rows_filter,rows_sort,rows_search,rows_page,kept_hover,kept_filter,kept_sort,kept_search,kept_page,kept_scroll,memo_hover,memo_filter,memo_sort,memo_search,memo_page,glass,liquid,turn,wave,rows_spin,memo_spin,rows_fade,cards_spin] [--frames N] [--only myzig|mygo] [--label NAME] [--mygo REPO] [--hash] [--whole] [--gpu]\n", .{});
             std.process.exit(0);
         } else return error.UnknownArgument;
     }

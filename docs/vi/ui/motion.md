@@ -274,6 +274,54 @@ Khi hệ thống yêu cầu giảm chuyển động, `motion.reduced(c)` là tru
 
 `motion.setReducedMotion(c, true)` ghi đè thiết lập của hệ thống; `null` thì theo hệ thống trở lại. Test không bao giờ hỏi hệ thống: ở đó giảm chuyển động tắt, trừ khi test bật nó.
 
+<a id="tracks"></a>
+
+## Track
+
+Track animate một thuộc tính của box ở bên dưới view. View đưa target; giá trị được ghi vào box ngay trước khi paint.
+
+```zig
+const card = c.open(.{ .radius = 12, .background = th.surface }, "card");
+motion.track(c, card, .opacity, if (s.open) 1 else 0, .snappy);
+motion.track(c, card, .y, if (s.open) 0 else 12, .snappy);
+motion.trackColor(c, card, .background, if (hovered) th.surface_hover else th.surface, .approach(20));
+c.end();
+motion.spin(c, icon, 1.0); // một vòng mỗi giây
+```
+
+View không bao giờ đọc track. Vì vậy một frame chỉ do track xin là **motion frame**: nó giữ các box của frame trước và paint lại. Không code view nào chạy, không có layout.
+
+| Lời gọi | Animate cái gì |
+|---|---|
+| `track(c, index, prop, target, a)` | `.opacity`, `.x`, `.y`, `.scale`, `.rotation` |
+| `track(c, index, prop, target, a)` | `.width`, `.height` (point), `.grow`: cây đã giữ được layout lại |
+| `trackColor(c, index, prop, color, a)` | `.background`, `.border`, `.color` (chữ hoặc icon) |
+| `trackFrom(c, index, prop, from, target, a)` | như `track`, bắt đầu ở `from` từ một frame trước |
+| `setTrack(c, index, prop, value)` | đặt track ở `value`, đứng yên |
+| `trackWith(c, index, name, target, a, data, apply)` | một vẻ ngoài tính từ một giá trị |
+| `spin(c, index, seconds)` | một vòng mỗi `seconds` |
+| `clockWith(c, index, seconds, steps, data, apply)` | một đồng hồ theo bước, như các chấm của `ui.spinner` |
+
+- `.approach(speed)` là kiểu mờ dần của `c.animate`, theo thời gian: hover của các widget có sẵn.
+- `opacity` nhân với độ mờ của box. `x`, `y`, `scale` và `rotation` theo sau transform của box, theo thứ tự track.
+- Thuộc tính đã track mà view ghi lại sau đó thì mất: track ghi sau cùng.
+- `trackWith` chép `data` (tối đa 64 byte). `apply(data, value, node)` chỉ ghi node đó và không cấp phát.
+- `ui.button`, các hàng của list và table, `ui.spinner`, popover và listbox dùng track. Chuyển động và exit của transition cũng được paint như vậy.
+- Widget của retained island mờ dần bằng `motion.fade`, cùng cách tiến dần với track, nên trông giống widget immediate từng frame một.
+
+Một frame là motion frame chỉ khi riêng đồng hồ xin nó, và frame trước không có animation nào khác. `c.animate`, `animateTo`, `motion.loop`, `animationFrame` và input tạo frame đầy đủ. Frame có retained island hoặc web view đang hiện cũng vậy, và frame có track kích thước đang chạy khi có phần `ui.memo` đang hiện.
+
+<details>
+<summary>Kiểm tra, và tắt motion frame</summary>
+
+- Trong test, `ui.Tester` chạy sau mỗi motion frame một frame đầy đủ ở cùng thời điểm, rồi so instance và hit. View đọc `c.time` theo cách khác sẽ panic ở đó. `MYZIG_MOTION_CHECK=1` làm điều tương tự trong app build Debug.
+- `MYZIG_MOTION_FRAMES=0` tắt motion frame.
+- `t.frame()` luôn chạy view. `t.tick()`, `settle` và `advance` sau frame đầu là các frame chỉ do đồng hồ xin.
+- State đổi ở ngoài view phải gọi `window.redraw()`: motion frame sẽ không hiện nó.
+- `c.stats.cause` cho biết vì sao frame chạy; `c.seen.counts` đếm frame theo nguyên nhân, và đếm motion frame.
+
+</details>
+
 <a id="loops-and-your-own-motion"></a>
 
 ## Vòng lặp và chuyển động tự làm
@@ -281,7 +329,7 @@ Khi hệ thống yêu cầu giảm chuyển động, `motion.reduced(c)` là tru
 - `motion.loop(c, seconds)` là vị trí của đồng hồ trong một chu kỳ, từ 0 đến 1, cho spinner và hiệu ứng nhấp nháy. Nó tự xin frame.
 - View tự animate từ `c.time` thì gọi `c.animationFrame()` để xin frame kế tiếp.
 - `c.frameIn(seconds)` dành cho thứ thỉnh thoảng mới đổi, như giây của đồng hồ. Nó không vẽ mọi lần làm tươi ở giữa.
-- `c.animate(id, salt, target, speed)` là cách tiến dần theo hàm mũ, đơn giản hơn, mà các widget có sẵn dùng cho hover và bấm.
+- `c.animate(id, salt, target, speed)` là cách tiến dần theo hàm mũ, đơn giản hơn, mà các widget có sẵn dùng cho bấm. Nên dùng track (`.approach`) khi view không cần giá trị.
 
 <a id="testing-motion"></a>
 

@@ -53,10 +53,24 @@ pub const Scene = enum {
     turn,
     // The liquid plugin's wave: a turn and a ring, over and over.
     wave,
+    // Motion frames (rfc/motion-frames.md): the 3,000 rows standing still
+    // (built whole, or in ui.memo) and a box a track turns; the rows and a
+    // card a track fades in and out; the 108 cards and a turning box. The
+    // view runs every 60th frame (an input), the others only animate.
+    rows_spin,
+    memo_spin,
+    rows_fade,
+    cards_spin,
 
     /// Whether mygo's twin has the scene.
     pub fn inMygo(s: Scene) bool {
-        return s != .caret and s != .spinner and s != .glass and s != .liquid and s != .turn and s != .wave;
+        return @backingInt(s) < @backingInt(Scene.caret) or (@backingInt(s) >= @backingInt(Scene.rows_hover) and @backingInt(s) <= @backingInt(Scene.memo_page));
+    }
+
+    /// Whether frames between inputs are those only the clock asks for
+    /// (`ui.Tester.tick`): motion frames where tracks are all that moves.
+    pub fn ticks(s: Scene) bool {
+        return @backingInt(s) >= @backingInt(Scene.rows_spin);
     }
 };
 
@@ -100,6 +114,17 @@ pub const State = struct {
             .kept_sort => keptScene(.sort, s, c),
             .kept_search => keptScene(.search, s, c),
             .kept_page => keptScene(.page, s, c),
+            .rows_spin, .memo_spin => {
+                rows_table.view(tableOf(), .hover, 0, c, s.scene == .memo_spin);
+                ui.motion.spin(c, turning(c, 8), 1.0);
+            },
+            .rows_fade => {
+                rows_table.view(tableOf(), .hover, 0, c, false);
+                const card = c.leaf(.{ .absolute = true, .offset = .{ .x = 520, .y = 40 }, .width = .{ .px = 200 }, .height = .{ .px = 120 }, .radius = 12, .background = .hex(0x0a84ff) }, .none, null);
+                ui.motion.track(c, card, .opacity, if (s.frame / 60 % 2 == 0) 1 else 0.15, .smooth);
+                ui.motion.track(c, card, .y, if (s.frame / 60 % 2 == 0) 0 else 24, .smooth);
+            },
+            .cards_spin => page(s, c),
             .kept_scroll => {
                 if (s.scroll_kept == null) s.scroll_kept = scroll_kept.Kept.init(std.heap.page_allocator) catch @panic("OOM");
                 scroll_kept.view(s.scroll_kept.?, s.time, c);
@@ -270,7 +295,14 @@ fn page(s: *State, c: *ui.Context) void {
     }
     if (s.scene == .caret) {
         if (s.frame % 2 == 0) _ = c.leaf(.{ .absolute = true, .offset = .{ .x = 300, .y = 200 }, .width = .{ .px = 2 }, .height = .{ .px = 18 }, .background = .hex(0x0a84ff) }, .none, null);
+    } else if (s.scene == .cards_spin) {
+        ui.motion.spin(c, turning(c, 20), 1.0);
     } else _ = c.leaf(.{ .absolute = true, .offset = .{ .x = 600, .y = 20 }, .width = .{ .px = 24 }, .height = .{ .px = 24 }, .radius = 4, .background = .hex(0x0a84ff), .transform = .rotation(@floatFromInt(s.frame * 6 % 360)) }, .none, null);
+}
+
+/// A small box at the top, for a track to turn.
+fn turning(c: *ui.Context, y: f32) u32 {
+    return c.leaf(.{ .absolute = true, .offset = .{ .x = 600, .y = y }, .width = .{ .px = 24 }, .height = .{ .px = 24 }, .radius = 4, .background = .hex(0x0a84ff) }, .none, null);
 }
 
 const frost: ui.Effect = .{ .blur = 12 };

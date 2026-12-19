@@ -16,13 +16,15 @@ pub const Cause = packed struct(u8) {
     hot: bool = false,
     /// An animation asked for this frame (`Context.animating`).
     animation: bool = false,
-    /// A frame asked for in a while came (`Context.frameIn`).
+    /// A frame asked for in a while came (`Context.frameIn`, or a clock's
+    /// track's next step).
     timer: bool = false,
     _: u1 = 0,
 
     /// Only the clock asked: nothing the view reads changed. Such a frame
     /// is a motion frame when every animation is a track
-    /// (`motion_track.zig`).
+    /// (`motion_track.zig`). A frame nothing asked for runs the view: a
+    /// view that reads the time may draw it.
     pub fn onlyTime(c: Cause) bool {
         return !(c.first or c.input or c.resize or c.redraw or c.hot) and (c.animation or c.timer);
     }

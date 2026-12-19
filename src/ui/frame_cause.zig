@@ -28,6 +28,8 @@ pub const Seen = struct {
     view_animating: bool = false,
     /// When the view asked to run again (`frameIn`), on the context's clock.
     view_due: f64 = std.math.inf(f64),
+    /// When the frame asked for another, the view or a clock's track.
+    due: f64 = std.math.inf(f64),
     counts: stats.Counts = .{},
 };
 
@@ -45,7 +47,7 @@ pub fn of(c: *const Context, size: types.Size, scale: f32, theme: *const Theme, 
         .redraw = s.wanted,
         .hot = c.hot != s.hot or c.hot_path.items.len != s.hot_len,
         .animation = s.animating,
-        .timer = time >= s.view_due - 0.002,
+        .timer = time >= s.due - 0.002,
     };
 }
 
@@ -75,6 +77,7 @@ pub fn end(c: *Context, cause: stats.Cause, motion: bool, view_frame_in: ?f32) v
     s.animating = c.animating;
     s.view_animating = c.view_animating;
     if (!motion) s.view_due = if (view_frame_in) |f| c.time + f else std.math.inf(f64);
+    s.due = if (c.frame_in) |f| c.time + f else std.math.inf(f64);
     s.counts.add(cause, motion, c.view_animating);
     c.stats.cause = cause;
     c.stats.motion = motion;

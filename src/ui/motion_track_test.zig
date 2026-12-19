@@ -16,6 +16,7 @@ const S = struct {
     rows: u32 = 20,
     memo: bool = false,
     with: bool = false,
+    dots: bool = false,
 
     const Look = struct {
         base: ui.Color,
@@ -50,6 +51,7 @@ const S = struct {
             const icon = c.leaf(.{ .width = .{ .px = 16 }, .height = .{ .px = 16 }, .background = .hex(0x333333) }, .none, "spin");
             motion.spin(c, icon, 1);
         }
+        if (s.dots) ui.spinner(c, .{});
         if (s.read) _ = motion.animateTo(c, 7, "read", if (s.open) 1 else 0, .curve(5, .linear));
     }
 };
@@ -100,6 +102,26 @@ test "a spinner turns in motion frames and never settles" {
     try testing.expect(t.ctx.animating);
     try testing.expect(t.ctx.seen.counts.motion - motions > 40);
     try testing.expect(t.ctx.stats.motion == false); // check mode ends on the full frame
+}
+
+test "ui.spinner steps in motion frames, at its steps only" {
+    var s: S = .{ .dots = true };
+    var t = try tester(&s);
+    defer t.deinit();
+    t.frame();
+    try testing.expect(t.ctx.frame_in != null);
+    const builds = s.builds;
+    const motions = t.ctx.seen.counts.motion;
+    // At each step it asks for the next: a timer, and nothing else.
+    for (0..60) |_| {
+        t.time += t.ctx.frame_in.?;
+        t.tick();
+        try testing.expect(t.ctx.stats.cause.timer);
+    }
+    const ran = t.ctx.seen.counts.motion - motions;
+    try testing.expectEqual(@as(u64, 60), ran);
+    // Check mode ran the view once for each.
+    try testing.expectEqual(builds + ran, s.builds);
 }
 
 test "trackWith's look and colors move in motion frames" {

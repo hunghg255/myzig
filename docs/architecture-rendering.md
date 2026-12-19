@@ -138,8 +138,8 @@ sight.
 
 - Not showing means occluded, on another Space or minimized on macOS.
   On Windows it means minimized or hidden.
-- Such frames are the display link's or the animation timer's, requests
-  from outside, and resizes.
+- Such frames are the display link's, the refresh's or the animation
+  timer's, requests from outside, and resizes.
 - Input still builds one, as for keys typed into a key window other
   windows cover.
 
@@ -525,7 +525,7 @@ events into `ui.Input`, runs frames on demand, and presents them.
 |---|---|---|---|
 | macOS | `ui/surface.zig`: an NSView hosting the Metal layer, NSTextInputClient (`textinput.zig`) | Metal | the view's display link, while something animates; skipped while the window is occluded |
 | Linux | `linux/surface.zig` | GtkGLArea (OpenGL), else GtkDrawingArea and cairo | GTK's frame clock (a tick callback) |
-| Windows | `windows/surface.zig` | Direct3D 11 swap chain, else GDI | a 60 Hz timer while something animates; `WM_FRAME` for requests from outside; the swap chain's frame latency object (`surface_present.zig`) |
+| Windows | `windows/surface.zig` | Direct3D 11 swap chain, else GDI | the monitor's refresh while something animates, else a 16 ms timer ([frame pacing](architecture-pacing.md)); `WM_FRAME` for requests from outside; the swap chain's frame latency object (`surface_present.zig`) |
 | Browsers | `web/surface.zig` | WebGL 2, else a 2D canvas | `requestAnimationFrame`, asked once per frame needed |
 
 All of them draw at the monitor's scale: Retina, per-monitor DPI, the
@@ -541,7 +541,7 @@ blocks the main thread for it, after mygo's.
 - A frame drawn while it is not signaled waits (`pending`). A thread
   waits on the object and posts `WM_PRESENT`, and the frame presents
   then.
-- The animation timer's frames are not built meanwhile. Frames for input
+- Refreshes' and the timer's frames are not built meanwhile. Frames for input
   draw into the frame waiting, which presents as the union of their
   dirty areas.
 - A resize's frame presents at once.

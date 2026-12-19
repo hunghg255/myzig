@@ -134,7 +134,7 @@ pub const App = struct {
             self.launch_by_toast = @import("toast_activator.zig").launchedByToast(all);
         } else |_| {}
         self.hooks = .{ .ctx = self, .tray = onTray, .copy_data = onCopyData, .setting = onSetting, .taskbar_created = onTaskbarCreated, .other = onOther };
-        self.gui = flags.snapshot == null and flags.generate_dir == null;
+        self.gui = !flags.offscreen() and flags.generate_dir == null;
         // Pixels, not stretched bitmaps: myzig draws at the monitor's DPI.
         if (self.gui) _ = w.SetProcessDPIAware();
         // The app's identity to the shell, before a window shows.
@@ -218,7 +218,7 @@ pub const App = struct {
 
     pub fn run(self: *App) !void {
         if (self.flags.generate_dir) |dir| return self.bindings.writeClient(self.gpa, self.io, dir);
-        if (self.flags.snapshot) |path| return dev.snapshot(self, path);
+        if (self.flags.offscreen()) return dev.snapshot(self);
         if (self.stopping or !self.gui) return;
         self.running = true;
         // Theme changes reach the hidden window.

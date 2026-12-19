@@ -84,6 +84,7 @@ const labels: Record<string, string> = {
   Architecture: 'Kiến trúc',
   'IPC and TypeScript generation': 'IPC và sinh TypeScript',
   'Rendering native UI': 'Kết xuất giao diện native',
+  'Frame pacing': 'Nhịp frame',
   'Testing, size and features': 'Kiểm thử, kích thước và tính năng',
 }
 

@@ -79,7 +79,7 @@ Khi rảnh, cửa sổ không vẽ gì. `tests_idle.zig` hover một nút có to
 Khi cửa sổ không có phần nào đang hiện, các frame không do input yêu cầu sẽ chờ đến khi có phần hiện ra. Trình duyệt cũng không vẽ gì cho cửa sổ khuất tầm nhìn.
 
 - Không hiện nghĩa là bị che khuất, ở Space khác hoặc thu nhỏ trên macOS. Trên Windows là thu nhỏ hoặc bị ẩn.
-- Các frame đó là của display link hay timer animation, yêu cầu từ bên ngoài, và đổi kích thước.
+- Các frame đó là của display link, nhịp refresh hay timer animation, yêu cầu từ bên ngoài, và đổi kích thước.
 - Input vẫn build một frame, chẳng hạn phím gõ vào key window đang bị cửa sổ khác che.
 
 <a id="instances"></a>
@@ -356,7 +356,7 @@ Surface nối một cửa sổ với native UI của nó. Nó đổi event của
 |---|---|---|---|
 | macOS | `ui/surface.zig`: một NSView chứa Metal layer, NSTextInputClient (`textinput.zig`) | Metal | display link của view, khi có thứ đang animate; bỏ qua khi cửa sổ bị che khuất |
 | Linux | `linux/surface.zig` | GtkGLArea (OpenGL), không thì GtkDrawingArea và cairo | frame clock của GTK (một tick callback) |
-| Windows | `windows/surface.zig` | swap chain Direct3D 11, không thì GDI | timer 60 Hz khi có thứ đang animate; `WM_FRAME` cho yêu cầu từ bên ngoài; frame latency object của swap chain (`surface_present.zig`) |
+| Windows | `windows/surface.zig` | swap chain Direct3D 11, không thì GDI | nhịp refresh của màn hình khi có thứ đang animate, không thì timer 16 ms ([nhịp frame](architecture-pacing.md)); `WM_FRAME` cho yêu cầu từ bên ngoài; frame latency object của swap chain (`surface_present.zig`) |
 | Trình duyệt | `web/surface.zig` | WebGL 2, không thì canvas 2D | `requestAnimationFrame`, gọi một lần cho mỗi frame cần vẽ |
 
 Tất cả đều vẽ theo scale của màn hình: Retina, DPI theo từng màn hình, device pixel ratio. Tất cả đều đưa chữ từ bộ gõ (input method) vào trường đang focus.
@@ -366,7 +366,7 @@ Tất cả đều vẽ theo scale của màn hình: Retina, DPI theo từng màn
 - Swap chain có một frame latency object (`FRAME_LATENCY_WAITABLE_OBJECT`, `SetMaximumFrameLatency(1)` trên `IDXGISwapChain2`). DXGI báo hiệu nó khi màn hình nhận một frame.
 - Frame chỉ present sau khi chờ trên object thành công: đó là token của lần chờ.
 - Frame vẽ xong khi object chưa báo hiệu thì chờ (`pending`). Một thread chờ trên object rồi post `WM_PRESENT`, lúc đó frame mới present.
-- Trong lúc chờ, frame của timer animation không được build. Frame do input vẽ vào frame đang chờ, và frame đó present với vùng dirty là hợp các vùng của chúng.
+- Trong lúc chờ, frame của nhịp refresh hay timer animation không được build. Frame do input vẽ vào frame đang chờ, và frame đó present với vùng dirty là hợp các vùng của chúng.
 - Frame của thao tác đổi kích thước present ngay.
 - Mỗi lần present lấy một token, nên bộ đếm của object luôn bằng số frame màn hình có thể nhận.
 

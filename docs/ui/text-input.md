@@ -117,14 +117,19 @@ menu's Cut, Copy, Paste and Select All reach the focused field too.
 | Platform | |
 |---|---|
 | macOS | a native view is an `NSTextInputClient` (`src/ui/textinput.zig`) |
-| Linux | GTK's input method context gives the field the text it commits |
-| Windows | typed characters, and what an IME commits, come as characters |
+| Linux | GTK's input method context (IBus, Fcitx): its preedit and its commits |
+| Windows | IMM32 messages: the composition string, then the result string |
 | browsers | a hidden text area takes the composition, which shows underlined |
 
 On macOS, every field takes accents (holding a key), the Character
 Viewer, dictation, and the input methods of Chinese, Japanese and Korean.
-The text being composed shows underlined, with the candidate window under
-the caret.
+
+On every platform, the text being composed shows in the field, underlined.
+
+- The candidate window sits under the caret.
+- The result replaces the composed text; it is not typed twice.
+- While composing, Backspace, Enter and the arrows go to the input method.
+- On Linux and Windows, a composition is cancelled when its field loses the focus.
 
 ## Search fields
 

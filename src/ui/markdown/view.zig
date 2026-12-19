@@ -22,6 +22,7 @@ const doc = @import("document.zig");
 const render = @import("render.zig");
 const code = @import("view_code.zig");
 const table = @import("view_table.zig");
+const chunks = @import("view_chunks.zig");
 const Context = ctx_mod.Context;
 const Color = types.Color;
 const TextStyle = types.TextStyle;
@@ -34,13 +35,27 @@ pub const Extensions = doc.Extensions;
 /// was made of its blocks.
 pub const Markdown = struct {
     doc: Document,
+    /// The chunks of blocks whose images were not read yet: they run
+    /// every frame (`view_chunks.zig`).
+    volatile_chunks: std.ArrayList(bool) = .empty,
 
     pub fn init(gpa: std.mem.Allocator) Markdown {
         return .{ .doc = .init(gpa, .{}) };
     }
 
     pub fn deinit(m: *Markdown) void {
+        m.volatile_chunks.deinit(m.doc.gpa);
         m.doc.deinit();
+    }
+
+    pub fn isVolatile(m: *const Markdown, n: u32) bool {
+        return n < m.volatile_chunks.items.len and m.volatile_chunks.items[n];
+    }
+
+    pub fn setVolatile(m: *Markdown, n: u32, on: bool) void {
+        if (!on and n >= m.volatile_chunks.items.len) return;
+        if (n >= m.volatile_chunks.items.len) m.volatile_chunks.appendNTimes(m.doc.gpa, false, n + 1 - m.volatile_chunks.items.len) catch return;
+        m.volatile_chunks.items[n] = on;
     }
 };
 
@@ -59,6 +74,12 @@ pub const Options = struct {
     /// The text is still being written (a model's reply): its end shows
     /// what its syntax will most likely become.
     streaming: bool = false,
+    /// With a state, a key for the text as it streams (`Document.setStream`):
+    /// while it is the same, the text only grew, and the text before is
+    /// not compared again. Change it whenever the text is replaced or
+    /// edited: a message's id and its edit count. Null compares the text
+    /// with the last frame's, whole.
+    stream: ?u64 = null,
     extensions: Extensions = .{},
     /// The size of body text; headings, code and spacing scale with it.
     size: f32 = 14,
@@ -73,6 +94,9 @@ pub const Options = struct {
     highlighter: ?Highlighter = null,
     /// A table's columns are at most this wide; their text wraps.
     max_column_width: f32 = 320,
+    /// A table shows at most about this many cells: rows past them are
+    /// summed up in a last row, with a button copying the whole table.
+    max_table_cells: u32 = 4096,
     /// The key of the view's box, as `ui.key` gives.
     key: ?[]const u8 = null,
     /// Reads an image's destination (a local file, as the app resolves
@@ -103,6 +127,8 @@ pub const Result = struct {
 pub const V = struct {
     c: *Context,
     d: *Document,
+    /// The view's state, kept across frames; null without one.
+    state: ?*Markdown = null,
     opts: Options,
     pal: render.Palette,
     key: u64,
@@ -111,6 +137,10 @@ pub const V = struct {
     fg: Color,
     /// How deep in lists, for bullets.
     depth: u32 = 0,
+    /// Building blocks kept by a memo (`view_chunks.zig`).
+    in_memo: bool = false,
+    /// An image shown was not read yet.
+    images_pending: bool = false,
     result: Result = .{},
 
     pub fn gpa(v: *const V) std.mem.Allocator {
@@ -122,7 +152,7 @@ pub const V = struct {
     }
 
     /// Block `i`'s inlines, rendered and kept.
-    pub fn rendered(v: *V, i: u32) *const render.Rendered {
+    pub fn rendered(v: *V, i: u32) *render.Rendered {
         const x = v.d.inlines(i);
         const cache = v.d.block(i).cache.?;
         if (cache.view) |p| if (cache.view_free == freePara) {
@@ -132,6 +162,7 @@ pub const V = struct {
         cache.dropView(v.gpa());
         const r = v.gpa().create(render.Rendered) catch @panic("OOM");
         r.* = render.render(v.gpa(), x, v.pal);
+        r.key = v.key;
         cache.view = r;
         cache.view_free = freePara;
         return r;
@@ -157,6 +188,7 @@ pub const V = struct {
         if (v.opts.images) |ir| for (r.images[0..@min(r.images.len, shown.len)], 0..) |im, k| if (!im.pending) {
             shown[k] = ir.read(ir.ctx, v.c, im.url);
             any = any or shown[k] != null;
+            if (shown[k] == null) v.images_pending = true;
         };
         // A paragraph of images alone shows them, not their descriptions.
         if (!any or !imagesOnly(r)) {
@@ -222,7 +254,7 @@ pub const V = struct {
         while (it.next()) |j| v.block(j);
     }
 
-    fn block(v: *V, i: u32) void {
+    pub fn block(v: *V, i: u32) void {
         const c = v.c;
         const b = v.d.block(i).*;
         // Keyed by where they start: blocks before the end keep their ids
@@ -320,11 +352,11 @@ pub fn markdown(c: *Context, source: []const u8, opts: Options) Result {
         d = &tmp;
     }
     d.setStreaming(opts.streaming);
-    d.set(source);
+    if (opts.state != null and opts.stream != null) d.setStream(source, opts.stream.?) else d.set(source);
     const pal = render.Palette.of(c.theme);
-    var v: V = .{ .c = c, .d = d, .opts = opts, .pal = pal, .key = pal.key() ^ @as(u64, @intFromFloat(opts.size * 64)), .em = opts.size, .fg = c.theme.text };
+    var v: V = .{ .c = c, .d = d, .state = opts.state, .opts = opts, .pal = pal, .key = pal.key() ^ @as(u64, @intFromFloat(opts.size * 64)), .em = opts.size, .fg = c.theme.text };
     _ = c.open(.{ .width = .fill, .gap = opts.size * 0.8, .selectable = opts.selectable }, opts.key);
-    v.children(0);
+    chunks.blocks(&v);
     c.end();
     return v.result;
 }

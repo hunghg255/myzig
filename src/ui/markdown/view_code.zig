@@ -11,6 +11,11 @@ const hl = @import("highlight.zig");
 const view = @import("view.zig");
 const Span = types.Span;
 
+/// Lines longer than this (minified code, a data dump) show plain: as a
+/// line streams in it is highlighted again whole each token, and a long
+/// one would cost more each time. The state goes on as it was.
+pub const max_highlight_line = 4096;
+
 const Line = struct {
     a: u32,
     b: u32,
@@ -60,7 +65,7 @@ fn build(v: *view.V, cv: *CodeView, content: []const u8, lang: []const u8, from:
         const sa: u32 = @intCast(cv.spans.items.len);
         const s = content[at..e];
         var next = state;
-        if (builtin) |l| {
+        if (s.len > max_highlight_line) {} else if (builtin) |l| {
             next = hl.line(gpa, l, s, state, 0, colors, &cv.spans);
         } else if (v.opts.syntax) if (v.opts.highlighter) |h| {
             _ = h.func(h.ctx, gpa, lang, s, v.pal.dark, &cv.spans);
@@ -132,4 +137,3 @@ pub fn block(v: *view.V, i: u32) void {
         _ = v.textLeaf(s, cv.spans.items[ln.sa..ln.sb], style, v.fg);
     }
 }
-

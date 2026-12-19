@@ -128,6 +128,8 @@ pub const Context = struct {
     layout_view: types.Rect = .{},
     layout_seq: u32 = 0,
     layout_cache: @import("layout_cache.zig").Cache = .{},
+    /// Lines' glyph instances, kept for the next paint (`paint_glyphs.zig`).
+    glyphs: ?*@import("paint_glyphs.zig").Cache = null,
     /// Text selected in `selectable` boxes, and this frame's Copy: asked
     /// for, and done by a text field of its own selection.
     selection: @import("selection.zig").Selection = .{},
@@ -185,11 +187,9 @@ pub const Context = struct {
     changed: bool = false,
     /// Set while an animated value has not reached its target.
     animating: bool = false,
-    /// Set when what asked for the next frame is read by the view, not
-    /// only by tracks (`motion_track.zig`): the next frame runs the view.
+    /// The view reads what asks for the next frame (`motion_track.zig`).
     view_animating: bool = false,
-    /// What the last frame left, to tell why the next one runs.
-    seen: @import("frame_cause.zig").Seen = .{},
+    seen: @import("frame_cause.zig").Seen = .{}, // why the next frame runs
     /// Box properties animated below the view, made by the first track.
     tracks: ?*@import("motion_track.zig").Table = null,
     stats: FrameStats = .{},
@@ -240,6 +240,7 @@ pub const Context = struct {
         c.next_bars.deinit(c.gpa);
         c.wheel.deinit(c.gpa);
         c.layout_cache.deinit(c.gpa);
+        @import("paint_glyphs.zig").deinit(c.glyphs, c.gpa);
         c.selection.deinit(c.gpa);
         c.access.deinit(c.gpa);
         scroll_check.deinit(c);
@@ -250,6 +251,13 @@ pub const Context = struct {
     /// Scales every text by `z` (1 is as written): an app's zoom, ⌘= ⌘-.
     pub fn setZoom(c: *Context, z: f32) void {
         c.text.setZoom(std.math.clamp(z, 0.5, 3));
+    }
+
+    /// The window's text is in language `tag` (BCP 47: "ja", "zh-Hans",
+    /// "zh-Hant", "ko"; null: the user's locale's): CJK characters take its
+    /// fonts. A change drops every cached font, shaping and wrap.
+    pub fn setLanguage(c: *Context, tag: ?[]const u8) void {
+        c.text.setLanguage(tag);
     }
 
     pub fn alloc(c: *Context) std.mem.Allocator {

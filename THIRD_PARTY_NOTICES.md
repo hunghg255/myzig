@@ -111,6 +111,20 @@ The documentation site's demos (`examples/gallery/live-fonts`,
 Project Authors, SIL Open Font License 1.1, kept in
 [`third_party/licenses/Inter-OFL.txt`](third_party/licenses/Inter-OFL.txt).
 
+## Rune
+
+Streaming Markdown follows designs from [Rune](https://github.com/anomalyco/rune)
+as of commit [`974a6c1`](https://github.com/anomalyco/rune/tree/974a6c17c2a99c0d04e817ebe3fb7d29394bd37b),
+MIT License, Copyright (c) 2026 Anomaly; no code is copied:
+- a caller's key proving the text only grew (`Document.setStream`);
+- a growing table, code block or list parsed again from its last row,
+  line or item (`src/ui/markdown/restart.zig`);
+- settled blocks kept in chunks of 32, and tables cut short past 4,096
+  cells (`src/ui/markdown/view_chunks.zig`, `view_table.zig`).
+
+Its license is kept verbatim in
+[`third_party/licenses/rune-MIT.txt`](third_party/licenses/rune-MIT.txt).
+
 ## sonner and vaul
 
 Toasts (`src/ui/toast.zig`, `src/ui/toast_view.zig`) follow the behavior,

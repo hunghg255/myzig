@@ -210,6 +210,7 @@ test {
     _ = @import("ipc.zig");
     _ = @import("page_fallback.zig");
     _ = @import("devices.zig");
+    _ = @import("ui/pacing.zig");
     switch (builtin.os.tag) {
         .windows => {
             _ = @import("windows/page_lifetime_test.zig");

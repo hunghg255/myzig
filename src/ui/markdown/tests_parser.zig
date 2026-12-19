@@ -405,3 +405,17 @@ test "tagfilter: no filtered tag is left raw, and nothing else changes" {
         try std.testing.expectEqualStrings(b, a);
     }
 }
+
+test "any_number_interrupts: an ordered list at any number interrupts a paragraph" {
+    const src = "Then:\n2. Run it\n3. Check it\n";
+    try expectTree(src, "paragraph\n");
+    var ext: doc.Extensions = .gfm;
+    ext.any_number_interrupts = true;
+    var d = Document.parse(testing.allocator, src, ext);
+    defer d.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(testing.allocator);
+    tree(&d, &out);
+    try testing.expectEqualStrings("paragraph\nlist ordered tight\n  item\n    paragraph\n  item\n    paragraph\n", out.items);
+    try testing.expectEqual(@as(u32, 2), d.block(2).number);
+}

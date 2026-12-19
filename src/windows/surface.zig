@@ -3,8 +3,8 @@
 //! made and where it is unavailable, the very same pixels the CPU renderer
 //! draws (GDI copies them), at the monitor's DPI, fed the mouse,
 //! the wheel, keys and typed characters from the window procedure. Frames
-//! run on input and while something animates (a 60 Hz timer); idle,
-//! nothing runs.
+//! run on input and while something animates, at the monitor's refresh
+//! (`surface_pace.zig`); idle, nothing runs.
 const std = @import("std");
 const w = @import("win32.zig");
 const ui = @import("../ui/ui.zig");
@@ -21,12 +21,13 @@ const Window = @import("window.zig").Window;
 const surface_access = @import("surface_access.zig");
 const damage = @import("../ui/damage.zig");
 const present_mod = @import("surface_present.zig");
+const pace_mod = @import("surface_pace.zig");
 
 extern "user32" fn IsIconic(hwnd: w.HWND) callconv(.winapi) w.BOOL;
 
 /// Posted for a frame requested from outside the view.
 pub const WM_FRAME = w.WM_APP + 1;
-const tick_timer = 1;
+const tick_timer = pace_mod.tick_timer;
 /// A frame asked for later (`frameIn`).
 const later_timer: usize = 2;
 
@@ -58,7 +59,8 @@ pub const Surface = struct {
     scale: f32 = 1,
     last_frame_time: f64 = 0,
     start_time: f64,
-    ticking: bool = false,
+    /// What drives animation frames: the monitor's refresh, or a timer.
+    pace: pace_mod.Pace,
     frame_posted: bool = false,
     /// A frame is being built: a modal loop the view started (a file
     /// dialog, a message box) must not build another inside it.
@@ -77,7 +79,7 @@ pub const Surface = struct {
     pub fn create(window: *Window, view: ui.View, theme_override: ?Theme) !*Surface {
         const gpa = window.app.gpa;
         const self = try gpa.create(Surface);
-        self.* = .{ .gpa = gpa, .window = window, .text = .init(gpa), .ctx = undefined, .view = view, .theme_override = theme_override, .start_time = clock.now(), .cpu_damage = .init(gpa), .latency = .{ .gpa = gpa } };
+        self.* = .{ .gpa = gpa, .window = window, .text = .init(gpa), .ctx = undefined, .view = view, .theme_override = theme_override, .start_time = clock.now(), .pace = .init(gpa), .cpu_damage = .init(gpa), .latency = .{ .gpa = gpa } };
         self.ctx = .init(gpa, &self.text);
         self.ctx.host = window;
         return self;
@@ -88,6 +90,7 @@ pub const Surface = struct {
         // Going: the pictures need no copy in memory.
         self.text.images.sink = null;
         if (self.startup) |s| s.cancel();
+        self.pace.deinit();
         self.dropDirect3D();
         self.cpu_damage.deinit();
         self.instances.deinit(self.gpa);
@@ -121,19 +124,15 @@ pub const Surface = struct {
             }
         }
         const c = &self.ctx;
-        const now = clock.now();
-        const dt: f32 = if (self.last_frame_time > 0) @floatCast(@min(now - self.last_frame_time, 0.1)) else 1.0 / 60.0;
-        self.last_frame_time = now;
-        const r = frame_mod.run(c, self.view, &self.text, &self.instances, self.size, self.scale, self.theme(), dt, now - self.start_time);
+        const t = @import("../ui/pacing.zig").step(self.last_frame_time, self.pace.time() orelse clock.now());
+        self.last_frame_time = t.time;
+        const r = frame_mod.run(c, self.view, &self.text, &self.instances, self.size, self.scale, self.theme(), t.dt, t.time - self.start_time);
         self.window.afterFrame(self);
         self.stale = true;
         if (self.hwnd()) |h| _ = w.InvalidateRect(h, null, 0);
         self.updateCursor();
         const more = c.animating or r.hot_changed;
-        if (more and !self.ticking) if (self.hwnd()) |h| {
-            _ = w.SetTimer(h, tick_timer, 16, null);
-            self.ticking = true;
-        };
+        if (self.hwnd()) |h| self.pace.after(h, more, self.direct3d != null);
         // Something changes now and then: one frame, that much later.
         if (!more) if (c.frame_in) |s| if (self.hwnd()) |h| {
             _ = w.SetTimer(h, later_timer, @intFromFloat(@max(1, s * 1000)), null);
@@ -141,20 +140,21 @@ pub const Surface = struct {
         if (!c.animating) self.last_frame_time = 0;
     }
 
-    /// A frame no input asked for (the animation's timer, a request from
-    /// outside the view, one asked for later): held while the window is
+    /// A frame no input asked for (a refresh or the animation's timer, a
+    /// request from outside the view, one asked for later): held while the window is
     /// minimized, as browsers draw nothing for windows out of sight; it
     /// runs as the window is restored (`WM_SIZE`). Input still builds one.
     /// A hidden window still draws: runs with `--myzig-hidden` check it.
     fn pacedFrame(self: *Surface) void {
-        if (self.hwnd()) |h| if (IsIconic(h) != 0) {
-            if (self.ticking) {
-                _ = w.KillTimer(h, tick_timer);
-                self.ticking = false;
-            }
-            return;
-        };
+        if (self.hwnd()) |h| if (IsIconic(h) != 0) return self.pace.stop(h);
         self.frame();
+    }
+
+    /// A refresh, or the timer: a frame, unless one waits for room ahead
+    /// of the screen, when this one draws once it presented (not waiting
+    /// for both). The frame stops them once nothing animates.
+    fn tick(self: *Surface) void {
+        if (self.pending) self.frame_wanted = true else self.pacedFrame();
     }
 
     pub fn requestFrame(self: *Surface) void {
@@ -342,6 +342,7 @@ pub const Surface = struct {
     /// The window procedure's part for native UI; null for messages it
     /// leaves to the default.
     pub fn handle(self: *Surface, h: w.HWND, msg: u32, wp: w.WPARAM, lp: w.LPARAM) ?w.LRESULT {
+        self.pace.watch(h, msg);
         switch (msg) {
             surface_access.WM_GETOBJECT => return surface_access.getObject(self, h, wp, lp),
             w.WM_PAINT => self.paint(h),
@@ -353,15 +354,8 @@ pub const Surface = struct {
             w.WM_TIMER => if (wp == later_timer) {
                 _ = w.KillTimer(h, later_timer);
                 self.pacedFrame();
-            } else if (wp == tick_timer) {
-                // A frame waits for room ahead of the screen: this one
-                // draws once it presented.
-                if (self.pending) self.frame_wanted = true else self.pacedFrame();
-                if (!self.ctx.animating) {
-                    _ = w.KillTimer(h, tick_timer);
-                    self.ticking = false;
-                }
-            },
+            } else if (wp == tick_timer) self.tick(),
+            pace_mod.WM_VBLANK => if (self.pace.vblankMessage(h, wp)) self.tick(),
             WM_FRAME => {
                 self.frame_posted = false;
                 self.pacedFrame();
@@ -448,7 +442,7 @@ pub const Surface = struct {
                 return null;
             },
             w.WM_CHAR => self.char(@truncate(wp)),
-            else => return null,
+            else => return if (@import("../ui/ime.zig").hooks) |k| k.message(self, h, msg, wp, lp) else null,
         }
         return 0;
     }

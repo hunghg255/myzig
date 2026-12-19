@@ -13,6 +13,7 @@ const Context = @import("context.zig").Context;
 const none = @import("node.zig").none;
 const View = @import("ui.zig").View;
 const now = @import("clock.zig").now;
+const frame_log = @import("frame_log.zig");
 const cause_mod = @import("frame_cause.zig");
 const Cause = @import("frame_stats.zig").Cause;
 
@@ -99,6 +100,7 @@ pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.Array
         .nodes = c.nodes.items.len,
         .instances = instances.items.len,
     };
+    if (frame_log.enabled) frame_log.end(c, ts, instances.items);
     const hot_before = c.hot;
     commit(c, instances);
     c.finish();

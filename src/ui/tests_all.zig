@@ -112,9 +112,12 @@ test {
     _ = @import("textarea_view.zig");
     _ = @import("damage_test.zig");
     _ = @import("tests_paint_cull.zig");
+    _ = @import("tests_paint_glyphs.zig");
     _ = @import("tests_idle.zig");
     _ = @import("tests_text_shaping.zig");
     _ = @import("tests_text_rtl.zig");
+    _ = @import("tests_text_cjk.zig");
+    _ = @import("linebreak.zig");
     _ = @import("tests_editor.zig");
     _ = @import("tests_diff.zig");
     _ = @import("richtext/richtext.zig");
@@ -154,6 +157,8 @@ test {
     _ = @import("checkgroup.zig");
     _ = @import("access.zig");
     _ = @import("tests_access.zig");
+    _ = @import("tests_tree_json.zig");
+    _ = @import("frame_log.zig");
     _ = @import("tests_access_widgets.zig");
     _ = @import("shader/ir.zig");
     _ = @import("shader/lex.zig");
@@ -196,8 +201,10 @@ test {
     _ = @import("markdown/tests_spec_b.zig");
     _ = @import("markdown/tests_spec_gfm.zig");
     _ = @import("markdown/tests_parser.zig");
+    _ = @import("markdown/tests_restart.zig");
     _ = @import("markdown/tests_view.zig");
     _ = @import("markdown/tests_stream.zig");
+    _ = @import("markdown/tests_view_kept.zig");
     // CoreText's fast path, on macOS.
     if (!@import("text.zig").portable) _ = @import("shaper.zig");
     _ = @import("raster.zig");

@@ -45,7 +45,7 @@ The gallery's Text page and `examples/code-editor` show text areas too.
 | `lines` | null | grows with its text from `lines[0]` rows to `lines[1]`, past which it scrolls, as a message field does (in place of `height`) |
 | `size` | 14 | the text's size |
 | `mono` | false | the monospaced font |
-| `wrap` | true | wrap long lines; false scrolls them sideways, with a scroll bar |
+| `wrap` | true | wrap long lines, as [text](text.md#style) wraps (CJK between characters); false scrolls them sideways, with a scroll bar |
 | `placeholder` | `""` | shown while it is empty |
 | `read_only` | false | selectable and copyable, not editable |
 | `tab` | false | Tab types a tab, rather than moving the focus |

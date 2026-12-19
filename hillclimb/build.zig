@@ -30,6 +30,21 @@ pub fn build(b: *std.Build) void {
     run.addPassthruArgs();
     b.step("run", "Run the hill-climb benchmarks (headless)").dependOn(&run.step);
 
+    // Markdown streamed token by token (src/md_stream.zig).
+    const md = b.addExecutable(.{
+        .name = "md-stream",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/md_stream.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "myzig", .module = myzig }},
+        }),
+    });
+    b.installArtifact(md);
+    const md_run = b.addRunArtifact(md);
+    md_run.addPassthruArgs();
+    b.step("md-stream", "Stream a long Markdown reply token by token (headless)").dependOn(&md_run.step);
+
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
         .target = target,

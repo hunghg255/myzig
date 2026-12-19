@@ -230,6 +230,7 @@ pub fn view(c: *Context, rt: *RichText, box: types.Style, opts: Options) Result 
             }
         }.in;
         const bi = rt.sel.caret.block;
+        @import("../ime.zig").use();
         c.focused_text = .{
             .id = it.id,
             .text = c.alloc().dupe(u8, b.str()) catch "",

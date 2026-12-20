@@ -144,5 +144,3 @@ test "a selection or a screen reader builds every chunk" {
     t.settle(0.2);
     try testing.expect(t.containsText("Paragraph 200 says"));
 }
-
-

@@ -131,7 +131,9 @@ MIT License, Copyright (c) 2026 Anomaly; no code is copied:
   `packages/ui/src/context/marked-parser.tsx` (MIT License), so prices
   and shell variables stay text (`src/ui/markdown/math.zig`); tables
   laid out as a browser's automatic layout, the widest columns shrinking
-  first (`src/ui/markdown/table_layout.zig`).
+  first (`src/ui/markdown/table_layout.zig`); finding in a document,
+  counted over blocks not built and the current match's chunk built
+  (`src/ui/markdown/view_find.zig`).
 
 Its license is kept verbatim in
 [`third_party/licenses/rune-MIT.txt`](third_party/licenses/rune-MIT.txt).

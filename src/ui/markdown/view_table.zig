@@ -94,7 +94,7 @@ const Table = struct {
                 _ = c.open(.{ .width = .{ .px = w }, .padding = .xy(t.pad_x, t.pad_y), .align_items = al }, null);
                 const st = cellStyle(v, header, wrap);
                 const rd = v.rendered(cell);
-                const idx = v.textLeaf(rd.text, rd.spans, st, v.fg);
+                const idx = @import("view_find.zig").leaf(v, cell, 0, rd.text, rd.spans, st, v.fg).idx;
                 if (rd.links.len > 0) v.links(idx, rd, st);
                 c.end();
             }

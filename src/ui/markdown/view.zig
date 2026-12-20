@@ -24,6 +24,7 @@ const code = @import("view_code.zig");
 const table = @import("view_table.zig");
 const chunks = @import("view_chunks.zig");
 const alerts = @import("alerts.zig");
+const find_mod = @import("view_find.zig");
 const Context = ctx_mod.Context;
 const Color = types.Color;
 const TextStyle = types.TextStyle;
@@ -44,6 +45,11 @@ pub const Markdown = struct {
     seen: std.ArrayList(Seen) = .empty,
     /// Where the view's box was last frame: another place means it moved.
     last_y: f32 = 0,
+    /// Finding (`view_find.zig`): each block's first match, for the query
+    /// and document `find_key` names; the box holding the current match.
+    find_key: u64 = 0,
+    find_base: std.ArrayList(u32) = .empty,
+    find_box: u64 = 0,
 
     /// `stood`: last frame a box stood in for it, whose height is not its.
     /// `guess`: the height reckoned at width `guess_w`. `of`: the chunk's
@@ -57,6 +63,7 @@ pub const Markdown = struct {
     pub fn deinit(m: *Markdown) void {
         m.volatile_chunks.deinit(m.doc.gpa);
         m.seen.deinit(m.doc.gpa);
+        m.find_base.deinit(m.doc.gpa);
         m.doc.deinit();
     }
 
@@ -116,6 +123,12 @@ pub const Options = struct {
     /// their text) stands in for each, so a long document costs what its
     /// part in view costs. Off builds every block, every frame.
     virtualize: bool = true,
+    /// Text to find, its case ignored: its matches are marked, and counted
+    /// in `Result.matches` (`view_find.zig`).
+    find: []const u8 = "",
+    /// The match that is current, counted from 0 (past the last, it wraps):
+    /// marked brighter, its box in `Result.found`.
+    find_current: usize = 0,
     /// Reads an image's destination (a local file, as the app resolves
     /// it): it shows under its paragraph, which then leaves out its
     /// description. Null shows descriptions only.
@@ -138,6 +151,12 @@ pub const Result = struct {
     hovered_link: ?[]const u8 = null,
     /// The code a code block's Copy button put on the clipboard.
     copied: ?[]const u8 = null,
+    /// The matches of `Options.find` in the whole document.
+    matches: u32 = 0,
+    /// With a state, where the box holding the current match was last
+    /// frame (window coordinates): scroll it into view. Null until it was
+    /// laid out once.
+    found: ?types.Rect = null,
 };
 
 /// A view being built: shared by the blocks' builders.
@@ -160,6 +179,8 @@ pub const V = struct {
     images_pending: bool = false,
     /// The id of the view's box.
     box: u64 = 0,
+    /// Finding, when there is a query (`view_find.zig`).
+    find: ?find_mod.Find = null,
     result: Result = .{},
 
     pub fn gpa(v: *const V) std.mem.Allocator {
@@ -211,7 +232,7 @@ pub const V = struct {
         };
         // A paragraph of images alone shows them, not their descriptions.
         if (!any or !imagesOnly(r)) {
-            const idx = v.textLeaf(r.text, r.spans, style, color);
+            const idx = find_mod.leaf(v, i, 0, r.text, r.spans, style, color).idx;
             if (r.links.len > 0) v.links(idx, r, style);
         }
         for (shown) |s| if (s) |im| {
@@ -286,7 +307,7 @@ pub const V = struct {
             .code_block => code.block(v, i),
             .html_block => {
                 const content = v.d.cacheOf(i).content;
-                _ = v.textLeaf(content, &.{}, .{ .size = v.em * 0.9, .mono = true, .wrap = true, .leading = 1.3 }, v.pal.muted);
+                _ = find_mod.leaf(v, i, 0, content, &.{}, .{ .size = v.em * 0.9, .mono = true, .wrap = true, .leading = 1.3 }, v.pal.muted);
             },
             .quote => {
                 const alert = alerts.of(v.d, i);
@@ -312,7 +333,7 @@ pub const V = struct {
     fn alertColor(a: alerts.Alert, dark: bool) Color {
         const light = [_]u24{ 0x0969da, 0x1a7f37, 0x8250df, 0x9a6700, 0xcf222e };
         const night = [_]u24{ 0x4493f8, 0x3fb950, 0xab7df8, 0xd29922, 0xf85149 };
-        return Color.hex(if (dark) night[@intFromEnum(a)] else light[@intFromEnum(a)]);
+        return Color.hex(if (dark) night[@backingInt(a)] else light[@backingInt(a)]);
     }
 
     fn heading(v: *V, i: u32, level: u8) void {
@@ -388,6 +409,13 @@ pub fn markdown(c: *Context, source: []const u8, opts: Options) Result {
     var v: V = .{ .c = c, .d = d, .state = opts.state, .opts = opts, .pal = pal, .key = pal.key() ^ @as(u64, @intFromFloat(opts.size * 64)), .em = opts.size, .fg = c.theme.text };
     const root = c.open(.{ .width = .fill, .gap = opts.size * 0.8, .selectable = opts.selectable }, opts.key);
     v.box = c.node(root).id;
+    v.find = find_mod.prepare(&v);
+    if (v.find) |f| {
+        v.result.matches = f.total;
+        if (opts.state) |st| if (f.total > 0 and st.find_box != 0) {
+            v.result.found = c.rects.get(st.find_box);
+        };
+    }
     chunks.blocks(&v);
     c.end();
     return v.result;

@@ -124,6 +124,8 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 | `highlighter` | null | một `ui.MarkdownHighlighter` của riêng bạn |
 | `max_column_width` | 320 | cột của bảng rộng tối đa chừng này; chữ trong đó xuống dòng |
 | `max_table_cells` | 4096 | bảng hiện khoảng chừng này ô; một hàng cuối đếm phần còn lại |
+| `find` | "" | chữ cần tìm, không phân biệt hoa thường: các chỗ khớp được tô ([bên dưới](#finding)) |
+| `find_current` | 0 | chỗ khớp hiện tại, đếm từ 0; quá chỗ cuối thì quay vòng |
 | `virtualize` | true | khi có `state`, các block đã ổn định nằm xa cửa sổ thì không dựng ([bên dưới](#what-is-shown)) |
 | `key` | null | key của box chứa view |
 | `images` | null | một `ui.MarkdownImageReader` để hiện ảnh ([bên dưới](#what-is-shown)) |
@@ -142,7 +144,15 @@ Một `ui.MarkdownResult`:
 - `hovered_link`: link dưới con trỏ, như thanh trạng thái hiển thị.
 - `copied`: đoạn code mà nút Copy của code block vừa đưa vào clipboard (để hiện một toast báo việc đó), hoặc Markdown của một bảng bị cắt bớt.
 
+- `matches`: số chỗ `find` khớp trong cả tài liệu.
+- `found`: khi có state, vị trí ở frame trước của box chứa chỗ khớp hiện tại, theo tọa độ cửa sổ, để app scroll tới.
+
 Link không được tự mở. Mở bằng `myzig.shell.openUrl`, hoặc điều hướng trong app.
+
+<a id="finding"></a>
+### Tìm trong trang
+
+App giữ thanh tìm kiếm (một `ui.textField`, số đếm lấy từ `matches`) và đưa cho view `find` cùng `find_current`; Enter và Shift+Enter tăng giảm `find_current`. Đoạn văn, heading và ô bảng được tìm trên chữ đang hiển thị, code block và HTML block trên từng dòng của chúng. Mọi chỗ khớp đều được tô, chỗ hiện tại sáng hơn. Số chỗ khớp tính trên cả tài liệu, kể cả các chunk ngoài cửa sổ, và chunk chứa chỗ hiện tại luôn được dựng dù nó ở đâu, nên `found` có vị trí ngay khi nó đã được dàn trang một lần: scroll một khoảng bằng `found.y` trừ cạnh trên của viewport.
 
 <a id="code-blocks"></a>
 

@@ -145,9 +145,10 @@ pub fn block(v: *view.V, i: u32) void {
     const style: types.TextStyle = .{ .size = em * 0.9, .mono = true, .wrap = v.opts.wrap_code, .leading = 1.35 };
     _ = c.open(.{ .width = .fill }, null);
     defer c.end();
+    var found: u32 = 0;
     for (cv.lines.items, 0..) |ln, k| {
         c.next_key_int = k;
         const s = if (ln.b > ln.a) content[ln.a..ln.b] else " ";
-        _ = v.textLeaf(s, cv.spans.items[ln.sa..ln.sb], style, v.fg);
+        found += @import("view_find.zig").leaf(v, i, found, s, cv.spans.items[ln.sa..ln.sb], style, v.fg).n;
     }
 }

@@ -134,6 +134,8 @@ exactly.
 | `highlighter` | null | a `ui.MarkdownHighlighter` of your own |
 | `max_column_width` | 320 | a table's columns are at most this wide; their text wraps |
 | `max_table_cells` | 4096 | a table shows about this many cells; a last row counts the rest |
+| `find` | "" | text to find, its case ignored: matches marked ([below](#finding)) |
+| `find_current` | 0 | the current match, from 0; past the last it wraps |
 | `virtualize` | true | with a `state`, settled blocks well out of the window are not built ([below](#what-is-shown)) |
 | `key` | null | the key of the view's box |
 | `images` | null | a `ui.MarkdownImageReader` that shows images ([below](#what-is-shown)) |
@@ -156,9 +158,23 @@ A `ui.MarkdownResult`:
 - `hovered_link`: the link under the pointer, as a status bar shows it.
 - `copied`: the code a code block's Copy button put on the clipboard (for a
   toast saying so), or a cut-short table's Markdown.
+- `matches`: how many times `find` matches in the whole document.
+- `found`: with a state, where the box holding the current match was last
+  frame, in window coordinates, for the app to scroll it into view.
 
 Links are not opened for you. Open them with `myzig.shell.openUrl`, or
 route them within the app.
+
+### Finding
+
+The app keeps the find bar (a `ui.textField`, its count from `matches`)
+and gives the view `find` and `find_current`; Enter and Shift+Enter step
+`find_current`. Paragraphs, headings and table cells are searched in the
+text they show, code and HTML blocks in their lines. Every match is
+marked, the current one brighter. Matches are counted over the whole
+document, in chunks out of the window too, and the chunk holding the
+current one is built wherever it is, so `found` has its place once it
+was laid out: scroll by `found.y` less the viewport's top.
 
 ## Code blocks
 

@@ -25,11 +25,13 @@ pub const chunk_blocks = 32;
 /// its blocks: the look, the width and the document's version.
 pub fn look(v: *const view.V) u64 {
     const o = v.opts;
+    // Finding marks text: its query and current match.
+    const find = if (v.find) |f| memo_mod.hashOf(.{ f.query, f.current, f.total }) else 0;
     return memo_mod.hashOf(.{
         v.key,             v.c.theme.accent_text, v.c.theme.text,   o.leading,
         o.selectable,      o.wrap_code,           o.syntax,         o.max_column_width,
         o.max_table_cells, o.highlighter != null, o.images != null, v.c.size.w,
-        v.d.refs_rev,      v.d.generation,
+        v.d.refs_rev,      v.d.generation,        find,
     });
 }
 
@@ -154,7 +156,9 @@ const Window = struct {
         const h = if (seen.w == w.width and seen.h > 0) seen.h else seen.guess;
         const top = if (prev) |r| r.y else w.y;
         w.y = top + h + v.opts.size * 0.8;
-        if (top + h >= w.top and top <= w.bottom) {
+        // The current match's chunk is built wherever it is.
+        const finding = if (v.find) |f| f.total > 0 and f.block >= a and f.block < b else false;
+        if (finding or (top + h >= w.top and top <= w.bottom)) {
             seen.stood = false;
             c.next_key_int = null;
             return false;

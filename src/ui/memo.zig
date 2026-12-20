@@ -127,7 +127,10 @@ pub fn memo(c: *Context, style: types.Style, deps: anytype, ctx: anytype, compti
     // before it is built again.
     if (e.trial) e.need = @min(e.need + 1, 8);
     e.trial = false;
-    if (e.isl.built) e.isl.drop();
+    if (e.isl.built) {
+        @import("retained_prefix.zig").blank(c, &e.isl);
+        e.isl.drop();
+    }
     e.deps = h;
     e.known = true;
     const build = e.streak >= e.need;

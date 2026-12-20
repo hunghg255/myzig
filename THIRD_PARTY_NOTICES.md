@@ -120,7 +120,12 @@ MIT License, Copyright (c) 2026 Anomaly; no code is copied:
 - a growing table, code block or list parsed again from its last row,
   line or item (`src/ui/markdown/restart.zig`);
 - settled blocks kept in chunks of 32, and tables cut short past 4,096
-  cells (`src/ui/markdown/view_chunks.zig`, `view_table.zig`).
+  cells (`src/ui/markdown/view_chunks.zig`, `view_table.zig`);
+- and, as of commit [`8896e02`](https://github.com/anomalyco/rune/tree/8896e02b3eb0fb856babfd317324f0d61a3c4080):
+  failed scans for raw HTML's ends remembered, so text that never closes
+  them parses in linear time (`scan.Fails`); chunks well out of the
+  window not built, a box of their last height (or one reckoned without
+  shaping text) standing in (`view_chunks.zig`, `view_estimate.zig`).
 
 Its license is kept verbatim in
 [`third_party/licenses/rune-MIT.txt`](third_party/licenses/rune-MIT.txt).

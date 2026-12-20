@@ -38,6 +38,16 @@ pub const Markdown = struct {
     /// The chunks of blocks whose images were not read yet: they run
     /// every frame (`view_chunks.zig`).
     volatile_chunks: std.ArrayList(bool) = .empty,
+    /// Each chunk's height as it last showed, and at what width
+    /// (`view_chunks.zig`): what stands in for it out of view.
+    seen: std.ArrayList(Seen) = .empty,
+    /// Where the view's box was last frame: another place means it moved.
+    last_y: f32 = 0,
+
+    /// `stood`: last frame a box stood in for it, whose height is not its.
+    /// `guess`: the height reckoned at width `guess_w`. `of`: the chunk's
+    /// text, as `view_chunks.zig` tells it (another forgets the rest).
+    pub const Seen = struct { h: f32 = 0, w: f32 = 0, stood: bool = false, guess: f32 = 0, guess_w: f32 = 0, of: u64 = 0 };
 
     pub fn init(gpa: std.mem.Allocator) Markdown {
         return .{ .doc = .init(gpa, .{}) };
@@ -45,6 +55,7 @@ pub const Markdown = struct {
 
     pub fn deinit(m: *Markdown) void {
         m.volatile_chunks.deinit(m.doc.gpa);
+        m.seen.deinit(m.doc.gpa);
         m.doc.deinit();
     }
 
@@ -99,6 +110,11 @@ pub const Options = struct {
     max_table_cells: u32 = 4096,
     /// The key of the view's box, as `ui.key` gives.
     key: ?[]const u8 = null,
+    /// With a state, chunks of settled blocks well out of the window are
+    /// not built: a box of the height they last had (or one reckoned from
+    /// their text) stands in for each, so a long document costs what its
+    /// part in view costs. Off builds every block, every frame.
+    virtualize: bool = true,
     /// Reads an image's destination (a local file, as the app resolves
     /// it): it shows under its paragraph, which then leaves out its
     /// description. Null shows descriptions only.
@@ -141,6 +157,8 @@ pub const V = struct {
     in_memo: bool = false,
     /// An image shown was not read yet.
     images_pending: bool = false,
+    /// The id of the view's box.
+    box: u64 = 0,
     result: Result = .{},
 
     pub fn gpa(v: *const V) std.mem.Allocator {
@@ -355,7 +373,8 @@ pub fn markdown(c: *Context, source: []const u8, opts: Options) Result {
     if (opts.state != null and opts.stream != null) d.setStream(source, opts.stream.?) else d.set(source);
     const pal = render.Palette.of(c.theme);
     var v: V = .{ .c = c, .d = d, .state = opts.state, .opts = opts, .pal = pal, .key = pal.key() ^ @as(u64, @intFromFloat(opts.size * 64)), .em = opts.size, .fg = c.theme.text };
-    _ = c.open(.{ .width = .fill, .gap = opts.size * 0.8, .selectable = opts.selectable }, opts.key);
+    const root = c.open(.{ .width = .fill, .gap = opts.size * 0.8, .selectable = opts.selectable }, opts.key);
+    v.box = c.node(root).id;
     chunks.blocks(&v);
     c.end();
     return v.result;

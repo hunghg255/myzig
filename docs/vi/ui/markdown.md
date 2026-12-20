@@ -124,6 +124,7 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 | `highlighter` | null | một `ui.MarkdownHighlighter` của riêng bạn |
 | `max_column_width` | 320 | cột của bảng rộng tối đa chừng này; chữ trong đó xuống dòng |
 | `max_table_cells` | 4096 | bảng hiện khoảng chừng này ô; một hàng cuối đếm phần còn lại |
+| `virtualize` | true | khi có `state`, các block đã ổn định nằm xa cửa sổ thì không dựng ([bên dưới](#what-is-shown)) |
 | `key` | null | key của box chứa view |
 | `images` | null | một `ui.MarkdownImageReader` để hiện ảnh ([bên dưới](#what-is-shown)) |
 
@@ -190,6 +191,7 @@ Bộ tô màu của riêng bạn là một hàm thêm các `ui.Span` cho một d
 - Bảng, với cách căn của các cột. Bảng rộng hơn trang thì scroll ngang bằng Shift và con lăn, hoặc bằng thanh scroll của nó. Chỉ dùng con lăn thì trang được scroll.
 - Bảng vượt `max_table_cells` hiện các hàng đầu, rồi `… N more rows` và một nút Copy. Copy đưa Markdown của cả bảng vào clipboard.
 - Đường kẻ ngang. HTML block và HTML inline hiện như chữ, nên không có gì bị giấu trong đó.
+- Tài liệu dài (hơn 96 block cấp đầu, có `state`) chỉ dựng các block đã ổn định gần cửa sổ: cửa sổ, cộng một chiều cao cửa sổ phía trên và phía dưới. Mỗi nhóm 32 block xa hơn là một box cao bằng lần cuối nó hiện ở độ rộng này, hoặc bằng chiều cao ước từ chữ của nó. Khi đang chọn chữ hoặc có trình đọc màn hình, mọi block đều được dựng. Với 4.000 đoạn, frame đầu và lần đổi độ rộng chỉ mất một phần mười thời gian.
 
 **Ảnh** hiện phần mô tả (chữ thay thế), in nghiêng. Khi `images` của tùy chọn (một `ui.MarkdownImageReader`) đọc được ảnh:
 

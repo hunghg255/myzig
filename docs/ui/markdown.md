@@ -133,6 +133,7 @@ exactly.
 | `highlighter` | null | a `ui.MarkdownHighlighter` of your own |
 | `max_column_width` | 320 | a table's columns are at most this wide; their text wraps |
 | `max_table_cells` | 4096 | a table shows about this many cells; a last row counts the rest |
+| `virtualize` | true | with a `state`, settled blocks well out of the window are not built ([below](#what-is-shown)) |
 | `key` | null | the key of the view's box |
 | `images` | null | a `ui.MarkdownImageReader` that shows images ([below](#what-is-shown)) |
 
@@ -219,6 +220,12 @@ function, for a highlighter with state of its own.
   clipboard.
 - Thematic breaks. HTML blocks and inline HTML are shown as their text,
   so nothing hides in them.
+- A long document (more than 96 top-level blocks, with a `state`) builds
+  only the settled blocks near the window: the window, and a window's
+  height above and below. Each group of 32 blocks further away is a box
+  as tall as it last showed at this width, or as reckoned from its text.
+  A selection or a screen reader builds every block. At 4,000 paragraphs
+  the first frame and a change of width take a tenth of the time.
 
 **Images** show their description (their alternative text), in italics.
 When the options' `images` (a `ui.MarkdownImageReader`) reads them:

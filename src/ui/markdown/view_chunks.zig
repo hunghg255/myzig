@@ -16,6 +16,7 @@ const memo_mod = @import("../memo.zig");
 const Context = @import("../context.zig").Context;
 const view = @import("view.zig");
 const doc = @import("document.zig");
+const estimate = @import("view_estimate.zig");
 
 /// Top-level blocks per chunk (Rune keeps as many per chunk).
 pub const chunk_blocks = 32;
@@ -60,11 +61,14 @@ const Chunk = struct {
     }
 };
 
-/// The root's children: chunks of settled blocks kept, the rest built.
+/// The root's children: chunks of settled blocks kept, the rest built,
+/// and those well out of the window not built (`Options.virtualize`).
 pub fn blocks(v: *view.V) void {
     const d = v.d;
     const st = v.state orelse return v.children(0);
+    const c = v.c;
     const lk = look(v);
+    var win = Window.of(v, st);
     var it = d.children(0);
     var n: u32 = 0;
     var first: ?u32 = it.next();
@@ -82,7 +86,7 @@ pub fn blocks(v: *view.V) void {
         }
         first = next;
         if (count == chunk_blocks and settled(d, a, b)) {
-            const c = v.c;
+            if (win) |*w| if (w.skip(v, st, n, a, b, last)) continue;
             c.keyed(.{ d.block(a).start, @as(u32, 0x6d6b) });
             const ch: Chunk = .{ .v = v, .from = a, .to = b, .n = n };
             const vol: u64 = if (st.isVolatile(n)) c.frame else 0;
@@ -93,3 +97,70 @@ pub fn blocks(v: *view.V) void {
         }
     }
 }
+
+/// The part of the window chunks are built in: the window, and a window's
+/// height above and below it, so a scroll of less than that finds them
+/// built. Chunks are placed where they were last frame (as a memo, or as
+/// the box standing in for it: ids of their own, as a memo's id is its
+/// kept boxes'), or after the one before.
+const Window = struct {
+    top: f32,
+    bottom: f32,
+    /// The bottom of the chunk before, last frame, as the next is placed.
+    y: f32,
+    width: f32,
+
+    /// Null when every chunk is to be built: no state, too short to bother,
+    /// a selection that may run through any of them, a screen reader.
+    fn of(v: *view.V, st: *view.Markdown) ?Window {
+        const c = v.c;
+        if (!v.opts.virtualize or c.access.enabled) return null;
+        if (c.selection.anchor != null and c.selection.focus != null) return null;
+        // Two chunks or fewer: all of it is cheap.
+        if (v.d.len() < 3 * chunk_blocks) return null;
+        const box = c.rects.get(v.box);
+        const h = c.size.h;
+        // Not laid out yet: placed at the window's top, then again next frame.
+        const y0 = if (box) |r| r.y else 0;
+        if (box == null or y0 != st.last_y) c.animationFrame();
+        st.last_y = y0;
+        return .{ .top = -h, .bottom = 2 * h, .y = y0, .width = if (box) |r| r.w else c.size.w };
+    }
+
+    /// Whether chunk `n` (blocks `[a, b)`, `last` the last) stays out:
+    /// then a box of its height is there instead.
+    fn skip(w: *Window, v: *view.V, st: *view.Markdown, n: u32, a: u32, b: u32, last: u32) bool {
+        const c = v.c;
+        const gpa = v.gpa();
+        if (n >= st.seen.items.len) st.seen.appendNTimes(gpa, .{}, n + 1 - st.seen.items.len) catch return false;
+        const seen = &st.seen.items[n];
+        const start = v.d.block(a).start;
+        const text = memo_mod.hashOf(.{ v.d.generation, start, v.d.block(last).end });
+        if (seen.of != text) seen.* = .{ .of = text };
+        c.keyed(.{ start, @as(u32, 0x6d6b) });
+        const shown = c.rects.get(c.peekId(null));
+        c.keyed(.{ start, @as(u32, 0x7370) });
+        const stood = c.rects.get(c.peekId(null));
+        // Its height as it showed, at this width; else reckoned.
+        if (shown) |r| if (r.w == w.width and !seen.stood) {
+            seen.h = r.h;
+            seen.w = r.w;
+        };
+        const prev = if (seen.stood) stood orelse shown else shown orelse stood;
+        if (seen.guess_w != w.width) {
+            seen.guess = estimate.chunk(v, a, b, w.width);
+            seen.guess_w = w.width;
+        }
+        const h = if (seen.w == w.width and seen.h > 0) seen.h else seen.guess;
+        const top = if (prev) |r| r.y else w.y;
+        w.y = top + h + v.opts.size * 0.8;
+        if (top + h >= w.top and top <= w.bottom) {
+            seen.stood = false;
+            c.next_key_int = null;
+            return false;
+        }
+        seen.stood = true;
+        _ = c.leaf(.{ .width = .fill, .height = .{ .px = h } }, .none, null);
+        return true;
+    }
+};

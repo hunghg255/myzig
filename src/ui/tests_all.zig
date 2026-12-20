@@ -205,6 +205,7 @@ test {
     _ = @import("markdown/tests_spec_gfm.zig");
     _ = @import("markdown/tests_parser.zig");
     _ = @import("markdown/tests_adversarial.zig");
+    _ = @import("markdown/tests_view_window.zig");
     _ = @import("markdown/tests_restart.zig");
     _ = @import("markdown/tests_view.zig");
     _ = @import("markdown/tests_stream.zig");

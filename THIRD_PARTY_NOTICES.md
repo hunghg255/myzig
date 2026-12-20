@@ -133,7 +133,17 @@ MIT License, Copyright (c) 2026 Anomaly; no code is copied:
   laid out as a browser's automatic layout, the widest columns shrinking
   first (`src/ui/markdown/table_layout.zig`); finding in a document,
   counted over blocks not built and the current match's chunk built
-  (`src/ui/markdown/view_find.zig`).
+  (`src/ui/markdown/view_find.zig`);
+- the highlighter's finer parts and its fallback for languages without a
+  lexer, after the design of Pierre's Highlights in Rune's
+  `rune-highlights` (its fallback lexer, `auto.rs`, and Zed's capture
+  names falling back to their parents; Highlights' own lexers are a
+  WebAssembly module and none is copied) (`src/ui/markdown/highlight_code.zig`);
+- the app's own memory and CPU read from inside, after `procwatch`
+  (`src/ui/procstat.zig`), shown in a HUD after its live performance
+  monitor (`src/ui/perf_hud.zig`); values tuned while the app runs, after
+  `rune-knobs` (`src/ui/knobs.zig`); audit rules over the accessibility
+  tree, after `rune-runtime-a11y` (`src/ui/access_audit.zig`).
 
 Its license is kept verbatim in
 [`third_party/licenses/rune-MIT.txt`](third_party/licenses/rune-MIT.txt).

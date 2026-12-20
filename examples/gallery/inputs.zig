@@ -83,8 +83,8 @@ pub const Inputs = struct {
             ui.end(c);
             ui.row(c, .{ .gap = 12, .align_items = .center });
             ui.text(c, "Copies", .{ .color = th.muted });
-            _ = ui.stepper(c, &s.copies, .{ .min = 1, .max = 20 });
-            _ = ui.numberInput(c, &s.copies, &s.copies_text, .{ .min = 1, .max = 20 });
+            _ = ui.stepper(c, &s.copies, .{ .min = 1, .max = 20, .label = "Copies" });
+            _ = ui.numberInput(c, &s.copies, &s.copies_text, .{ .min = 1, .max = 20, .label = "Copies" });
             ui.end(c);
             ui.row(c, .{ .gap = 12, .align_items = .center });
             ui.text(c, "Disk", .{ .color = th.muted });
@@ -104,7 +104,7 @@ pub const Inputs = struct {
             ui.avatar(c, "Grace Hopper", .{});
             ui.avatar(c, "Linus", .{ .size = 24 });
             ui.end(c);
-            _ = ui.tokenField(c, &s.tokens, &tags, .{ .placeholder = "Add a tag", .width = 420 });
+            _ = ui.tokenField(c, &s.tokens, &tags, .{ .placeholder = "Add a tag", .label = "Tags", .width = 420 });
         }
         {
             card(c, "Dates, times and colors");
@@ -130,9 +130,9 @@ pub const Inputs = struct {
             defer ui.end(c);
             ui.row(c, .{ .gap = 12, .align_items = .center });
             defer ui.end(c);
-            _ = ui.select(c, &s.size, &sizes, &s.size_box, .{ .width = .{ .px = 160 } });
-            _ = ui.combobox(c, &s.font, &fonts, &s.font_box, .{ .placeholder = "Font", .width = .{ .px = 180 } });
-            _ = ui.autocomplete(c, &s.city, &cities, &s.city_box, .{ .placeholder = "City", .width = .{ .px = 180 } });
+            _ = ui.select(c, &s.size, &sizes, &s.size_box, .{ .width = .{ .px = 160 }, .label = "Size" });
+            _ = ui.combobox(c, &s.font, &fonts, &s.font_box, .{ .placeholder = "Font", .label = "Font", .width = .{ .px = 180 } });
+            _ = ui.autocomplete(c, &s.city, &cities, &s.city_box, .{ .placeholder = "City", .label = "City", .width = .{ .px = 180 } });
         }
         s.form(c);
     }

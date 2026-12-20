@@ -457,6 +457,16 @@ pub const Palette = themes.Palette;
 pub const ThemeSwitcher = themes.Switcher;
 pub const Inspector = @import("inspector.zig").Inspector;
 pub const inspector = @import("inspector.zig").inspector;
+/// Audit rules over what assistive technology sees (`Tester.audit`).
+pub const access_audit = @import("access_audit.zig");
+/// The app's own memory and CPU (`procstat.zig`).
+pub const procstat = @import("procstat.zig");
+/// A HUD of frames a second, frame costs, memory and CPU (`perf_hud.zig`).
+pub const PerfHud = @import("perf_hud.zig").PerfHud;
+pub const perfHud = @import("perf_hud.zig").perfHud;
+/// Values to tune while the app runs, and their panel (`knobs.zig`).
+pub const Knobs = @import("knobs.zig").Knobs;
+pub const knobsPanel = @import("knobs.zig").knobsPanel;
 pub const oklch = @import("oklch.zig").oklch;
 pub const toOklch = @import("oklch.zig").toOklch;
 pub const Handle = @import("handle.zig").Handle;

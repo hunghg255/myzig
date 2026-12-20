@@ -146,6 +146,31 @@ if (ui.button(c, "Save", .{}).clicked) {
 
 <a id="testing-it"></a>
 
+## Kiểm tra (audit)
+
+`t.audit(opts)` chạy các luật trên những gì công nghệ hỗ trợ thấy ở frame cuối, theo bộ audit của Rune và các luật của axe, và trả về các phát hiện (`ui.access_audit.Finding`: luật, mức độ, phần tử, khung của nó, chỗ sai). `t.expectAccessible(opts, warnings)` làm test thất bại khi có lỗi (và cả cảnh báo, nếu `warnings`), in từng cái ra:
+
+```zig
+try t.expectAccessible(.{ .ignore = &.{.small_target} }, true);
+
+var r = try t.audit(.{});
+defer r.deinit();
+try std.testing.expectEqual(@as(usize, 0), r.count(.unnamed));
+```
+
+| Luật | Mức độ | Phát hiện |
+|---|---|---|
+| `unnamed` | error | control không có gì để gọi tên |
+| `unlabeled_field` | warning | ô nhập chỉ có placeholder đặt tên |
+| `image_unnamed` | warning | ảnh không có mô tả |
+| `keyboard_unreachable` | error | control con trỏ bấm được nhưng bàn phím không focus được (trừ khi nằm trong nhóm di chuyển bằng phím mũi tên) |
+| `range` | error | giá trị nằm ngoài khoảng, hoặc khoảng rỗng |
+| `small_target` | warning | control nhỏ hơn 24 × 24 point (WCAG 2.5.8) |
+| `heading_order` | warning | heading nhảy cấp |
+| `contrast` | warning | chữ có độ tương phản dưới 4.5:1 so với nền, 3:1 khi chữ lớn (WCAG 1.4.3); chữ của control bị vô hiệu được miễn |
+
+Các trang của Gallery qua mọi luật trừ độ tương phản và kích thước mục tiêu, ở cả hai theme (`examples/gallery/audit.zig`).
+
 ## Test
 
 `ui.Tester` ([Testing](testing.md)) dựng cùng một cây. Một test có thể kiểm tra những gì công nghệ hỗ trợ thấy, và thao tác như nó. Bật mô tả, chạy một frame, rồi dựng cây:

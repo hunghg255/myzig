@@ -14,6 +14,8 @@ pub const SearchFieldOptions = struct {
     placeholder: []const u8 = "Search",
     width: types.Length = .{ .px = 220 },
     size: f32 = 14,
+    /// Names it for assistive technology; the placeholder when empty.
+    label: []const u8 = "",
 };
 
 pub const SearchResult = struct {
@@ -40,7 +42,7 @@ pub fn searchField(c: *Context, query: *TextBuffer, opts: SearchFieldOptions) Se
         query.clear();
         res.cleared = true;
     }
-    const r = textfield.textField(c, query, .{ .placeholder = opts.placeholder, .width = .fill, .size = opts.size, .bare = true });
+    const r = textfield.textField(c, query, .{ .placeholder = opts.placeholder, .width = .fill, .size = opts.size, .bare = true, .label = if (opts.label.len > 0) opts.label else opts.placeholder });
     res.changed = r.changed or res.cleared;
     res.submitted = r.submitted;
     res.focused = r.focused;
@@ -115,6 +117,8 @@ pub const Tokens = struct {
 
 pub const TokenFieldOptions = struct {
     placeholder: []const u8 = "",
+    /// Names it for assistive technology (a form's field names its own).
+    label: []const u8 = "",
     width: f32 = 300,
     /// At most this many suggestions show.
     max_suggestions: usize = 8,
@@ -202,7 +206,7 @@ pub fn tokenField(c: *Context, t: *Tokens, suggestions: []const []const u8, opts
                 removed = t.count - 1;
                 c.input.key = null;
             }
-            const r = textfield.textField(c, &t.query, .{ .placeholder = if (t.count == 0) opts.placeholder else "", .width = .fill, .size = 13, .bare = true });
+            const r = textfield.textField(c, &t.query, .{ .placeholder = if (t.count == 0) opts.placeholder else "", .width = .fill, .size = 13, .bare = true, .label = opts.label });
             c.end();
             focused = r.focused;
             const shown = tokenMatches(c, t, suggestions, opts.max_suggestions);

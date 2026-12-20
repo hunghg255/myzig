@@ -43,6 +43,8 @@ pub const AutocompleteState = struct {
 
 pub const FieldOptions = struct {
     placeholder: []const u8 = "",
+    /// Names it for assistive technology (a form's field names its own).
+    label: []const u8 = "",
     width: types.Length = .{ .px = 240 },
     size: f32 = 14,
 };
@@ -97,7 +99,7 @@ pub fn combobox(c: *Context, selected: *?usize, options: []const []const u8, s: 
             c.changed = true;
         } else if (listKeys(c, l, shown.len)) |pos| chosen = shown[pos];
     }
-    const r = textfield.textField(c, &s.buffer, .{ .placeholder = opts.placeholder, .width = opts.width, .size = opts.size });
+    const r = textfield.textField(c, &s.buffer, .{ .placeholder = opts.placeholder, .width = opts.width, .size = opts.size, .label = opts.label });
     var result: ComboboxResult = .{ .focused = r.focused };
     const rect = c.rects.get(field_id);
     if (r.focused and !s.was_focused) {
@@ -143,7 +145,7 @@ pub fn combobox(c: *Context, selected: *?usize, options: []const []const u8, s: 
     s.was_focused = c.focus == field_id;
     result.open = l.state.open;
     // The field keeps the focus for the option the arrows are on.
-    c.describe(field_id, .{ .role = .combo_box, .expanded = l.state.open, .active_descendant = if (l.state.open) l.highlight_id else 0 });
+    c.describe(field_id, .{ .role = .combo_box, .label = if (opts.label.len > 0) opts.label else null, .expanded = l.state.open, .active_descendant = if (l.state.open) l.highlight_id else 0 });
     return result;
 }
 
@@ -174,7 +176,7 @@ pub fn autocomplete(c: *Context, buffer: *TextBuffer, suggestions: []const []con
             c.changed = true;
         } else if (listKeys(c, l, before.len)) |pos| taken = before[pos];
     }
-    const r = textfield.textField(c, buffer, .{ .placeholder = opts.placeholder, .width = opts.width, .size = opts.size });
+    const r = textfield.textField(c, buffer, .{ .placeholder = opts.placeholder, .width = opts.width, .size = opts.size, .label = opts.label });
     var result: AutocompleteResult = .{ .focused = r.focused, .changed = r.changed, .submitted = r.submitted };
     const items = matches(c, suggestions, buffer.text());
     if (r.changed) {
@@ -209,7 +211,7 @@ pub fn autocomplete(c: *Context, buffer: *TextBuffer, suggestions: []const []con
     s.was_focused = c.focus == field_id;
     result.open = l.state.open;
     // The field keeps the focus for the option the arrows are on.
-    c.describe(field_id, .{ .role = .combo_box, .expanded = l.state.open, .active_descendant = if (l.state.open) l.highlight_id else 0 });
+    c.describe(field_id, .{ .role = .combo_box, .label = if (opts.label.len > 0) opts.label else null, .expanded = l.state.open, .active_descendant = if (l.state.open) l.highlight_id else 0 });
     return result;
 }
 

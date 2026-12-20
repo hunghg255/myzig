@@ -153,6 +153,11 @@ test {
     _ = @import("router_view.zig");
     _ = @import("tests_router.zig");
     _ = @import("tests_inspector.zig");
+    _ = @import("tests_perf_hud.zig");
+    _ = @import("tests_access_audit.zig");
+    _ = @import("access_audit.zig");
+    _ = @import("procstat.zig");
+    _ = @import("knobs.zig");
     _ = @import("oklch.zig");
     _ = @import("handle.zig");
     _ = @import("checkgroup.zig");

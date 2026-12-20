@@ -58,7 +58,7 @@ fn build(v: *view.V, cv: *CodeView, content: []const u8, lang: []const u8, from:
         cv.lines.clearRetainingCapacity();
         cv.spans.clearRetainingCapacity();
     }
-    const builtin = if (v.opts.syntax and v.opts.highlighter == null) hl.language(lang) else null;
+    const builtin = if (v.opts.syntax and v.opts.highlighter == null) hl.languageOrAuto(lang) else null;
     const colors = hl.Colors.of(v.pal.dark);
     while (true) {
         const e = std.mem.indexOfScalarPos(u8, content, at, '\n') orelse content.len;

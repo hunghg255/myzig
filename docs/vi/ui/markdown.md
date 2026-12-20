@@ -173,6 +173,17 @@ Một số ngôn ngữ được tô những thứ khác:
 - Markdown: heading, trích dẫn, danh sách, nhấn mạnh, code và link.
 - Diff: các dòng thêm, dòng xóa và dòng hunk.
 
+Trong code nó tô cả những phần nhỏ hơn:
+
+- escape trong chuỗi (`\n`, `\u{1F600}`), và nội suy: dấu mở/đóng của `${…}` trong JavaScript, `$x` của shell và Kotlin, `#{…}` của Ruby và f-string của Python, phần code ở giữa được tô theo ngôn ngữ của nó;
+- decorator và annotation (`@app.route`, `@Override`), chỉ thị (`#include`, `#[derive(…)]` của Rust), thành viên sau dấu chấm;
+- số hex, nhị phân, có dấu phân cách, số mũ và hậu tố (`0xFF_u8`, `1.5e-3`), nhưng không tô `0..10` thành một số;
+- lifetime của Rust (`'a`), raw string (`r#"…"#`) và macro (`println!`).
+
+Fence mang tên một ngôn ngữ chưa có lexer (`mojo`, `odin`, `prisma`) được tô bằng lexer dự phòng, theo lexer dự phòng của Pierre's Highlights: comment `//`, `#` và `--` ở những chỗ chỉ có thể là comment, block comment, mọi kiểu chuỗi, số, các từ khóa chung của đa số ngôn ngữ, lời gọi hàm và kiểu. Fence không có tên, hoặc mang tên của văn bản không phải code (`text`, `log`, `csv`, `output`), hiện không tô màu.
+
+Theme đặt các màu chi tiết trong `ui.SyntaxColors` (`escape`, `attribute`, `property`); để null thì chúng lấy lại màu `string`, `type` và `key`, như theme của editor lấy `string` khi thiếu `string.escape`.
+
 Nó tô từng dòng một, từ trạng thái mà dòng trước để lại (đang trong block comment, chuỗi nhiều dòng). Nhờ vậy một block đang stream về chỉ tô các dòng mới. Dòng dài hơn 4096 byte, như code đã minify, hiện không tô màu.
 
 ```zig

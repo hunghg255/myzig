@@ -197,6 +197,29 @@ Some languages color other things:
 - Markdown: its headings, quotes, lists, emphasis, code and links.
 - A diff: its added, removed and hunk lines.
 
+Within code it colors the finer parts too:
+
+- escapes in strings (`\n`, `\u{1F600}`), and interpolations: the marks
+  of JavaScript's `${…}`, shell's and Kotlin's `$x`, Ruby's `#{…}` and
+  Python's f-strings, with the code between colored in its language;
+- decorators and annotations (`@app.route`, `@Override`), directives
+  (`#include`, Rust's `#[derive(…)]`), members after a dot;
+- numbers with hex, binary, separators, exponents and suffixes
+  (`0xFF_u8`, `1.5e-3`), but not `0..10`;
+- Rust's lifetimes (`'a`), raw strings (`r#"…"#`) and macros (`println!`).
+
+A fence named for a language the highlighter has no lexer for (`mojo`,
+`odin`, `prisma`) gets the fallback's colors, after the fallback lexer of
+Pierre's Highlights: `//`, `#` and `--` comments where only a comment can
+start, block comments, every kind of string, numbers, the keywords most
+languages share, calls and types. A fence with no name, or named for text
+that isn't code (`text`, `log`, `csv`, `output`), shows plain.
+
+A theme sets the finer colors in `ui.SyntaxColors` (`escape`,
+`attribute`, `property`); one that leaves them null falls back to
+`string`, `type` and `key`, as an editor's theme falls back from
+`string.escape` to `string`.
+
 It works a line at a time, from the state the line before left (inside a
 block comment, a multiline string). So a block streaming in highlights
 only its new lines. A line longer than 4096 bytes, such as minified code,

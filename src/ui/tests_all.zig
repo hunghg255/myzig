@@ -198,6 +198,8 @@ test {
     _ = @import("markdown/highlight.zig");
     _ = @import("markdown/highlight_langs.zig");
     _ = @import("markdown/highlight_markup.zig");
+    _ = @import("markdown/highlight_code.zig");
+    _ = @import("markdown/tests_highlight.zig");
     _ = @import("textarea_decor.zig");
     _ = @import("textarea_rows.zig");
     _ = @import("markdown/tests_spec_a.zig");

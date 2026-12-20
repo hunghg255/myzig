@@ -169,7 +169,7 @@ try std.testing.expectEqual(@as(usize, 0), r.count(.unnamed));
 | `heading_order` | warning | heading nhảy cấp |
 | `contrast` | warning | chữ có độ tương phản dưới 4.5:1 so với nền, 3:1 khi chữ lớn (WCAG 1.4.3); chữ của control bị vô hiệu được miễn |
 
-Các trang của Gallery qua mọi luật trừ độ tương phản và kích thước mục tiêu, ở cả hai theme (`examples/gallery/audit.zig`).
+Các trang của Gallery qua mọi luật trừ kích thước mục tiêu, ở cả hai theme (`examples/gallery/audit.zig`).
 
 ## Test
 

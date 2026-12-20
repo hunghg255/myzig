@@ -19,6 +19,7 @@
 //! Errors keep people out; warnings make it harder.
 const std = @import("std");
 const types = @import("types.zig");
+const oklch = @import("oklch.zig");
 const access = @import("access.zig");
 const Tree = @import("access_tree.zig").Tree;
 const ctx_mod = @import("context.zig");
@@ -66,22 +67,9 @@ fn blank(s: []const u8) bool {
 }
 
 /// WCAG's relative luminance of an sRGB color.
-pub fn luminance(c: Color) f64 {
-    const ch = struct {
-        fn lin(v: f32) f64 {
-            const x: f64 = std.math.clamp(v, 0, 1);
-            return if (x <= 0.04045) x / 12.92 else std.math.pow(f64, (x + 0.055) / 1.055, 2.4);
-        }
-    };
-    return 0.2126 * ch.lin(c.r) + 0.7152 * ch.lin(c.g) + 0.0722 * ch.lin(c.b);
-}
-
+pub const luminance = oklch.luminance;
 /// WCAG's contrast ratio of two opaque colors: 1 to 21.
-pub fn contrast(a: Color, b: Color) f64 {
-    const la = luminance(a);
-    const lb = luminance(b);
-    return (@max(la, lb) + 0.05) / (@min(la, lb) + 0.05);
-}
+pub const contrast = oklch.contrast;
 
 /// `top` over `under`, by its alpha.
 fn over(top: Color, under: Color) Color {

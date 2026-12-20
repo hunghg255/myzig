@@ -469,6 +469,8 @@ pub const Knobs = @import("knobs.zig").Knobs;
 pub const knobsPanel = @import("knobs.zig").knobsPanel;
 pub const oklch = @import("oklch.zig").oklch;
 pub const toOklch = @import("oklch.zig").toOklch;
+pub const legible = @import("oklch.zig").legible;
+pub const contrast = @import("oklch.zig").contrast;
 pub const Handle = @import("handle.zig").Handle;
 pub const checkboxGroup = @import("checkgroup.zig").checkboxGroup;
 

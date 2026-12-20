@@ -194,9 +194,13 @@ test "themes: every palette reads, light and dark" {
                 try testing.expect(contrast(th.text, th.background) > 7);
                 try testing.expect(contrast(th.text, th.surface) > 7);
                 try testing.expect(contrast(th.text, th.surface_hover) > 7);
-                try testing.expect(contrast(th.muted, th.surface) > 3.5);
-                try testing.expect(contrast(th.accent, th.accent_text) > 3.5);
-                try testing.expect(contrast(th.accentInk(), th.surface) > 3);
+                // Text of every color the palette gives it, on every ground,
+                // at WCAG's 4.5:1.
+                for ([_]ui.Color{ th.background, th.surface, th.surface_hover }) |ground| {
+                    for ([_]ui.Color{ th.muted, th.danger, th.success, th.warning, th.accentInk() }) |ink|
+                        try testing.expect(contrast(ink, ground) >= 4.5);
+                }
+                try testing.expect(contrast(th.accent, th.accent_text) >= 4.5);
                 try testing.expect(contrast(th.accent_hover, th.accent_text) > 3);
                 try testing.expect(contrast(th.surface_hover, th.surface) > 1.05);
                 // The dark's translucent borders are flattened: colors mix.

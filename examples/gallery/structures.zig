@@ -202,18 +202,7 @@ pub const Structures = struct {
     }
 };
 
-/// A saturated color of `hue` degrees.
+/// A saturated color of `hue` degrees, dark enough under white text.
 fn hueColor(hue: f32) ui.Color {
-    const h = hue / 60;
-    const x = 1 - @abs(@mod(h, 2) - 1);
-    const rgb: [3]f32 = switch (@as(u32, @intFromFloat(h))) {
-        0 => .{ 1, x, 0 },
-        1 => .{ x, 1, 0 },
-        2 => .{ 0, 1, x },
-        3 => .{ 0, x, 1 },
-        4 => .{ x, 0, 1 },
-        else => .{ 1, 0, x },
-    };
-    const l = 0.25;
-    return .{ .r = 0.2 + rgb[0] * 0.6 - l * 0.2, .g = 0.2 + rgb[1] * 0.6 - l * 0.2, .b = 0.2 + rgb[2] * 0.6 - l * 0.2 };
+    return ui.oklch(0.52, 0.15, hue);
 }

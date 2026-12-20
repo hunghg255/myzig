@@ -192,7 +192,7 @@ try std.testing.expectEqual(@as(usize, 0), r.count(.unnamed));
 | `heading_order` | warning | headings that skip a level |
 | `contrast` | warning | text under 4.5:1 against what is under it, 3:1 when large (WCAG 1.4.3); disabled controls' text is exempt |
 
-The Gallery's pages pass every rule but contrast and target size in both
+The Gallery's pages pass every rule but target size in both
 themes (`examples/gallery/audit.zig`).
 
 ## Testing it

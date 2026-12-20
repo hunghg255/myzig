@@ -1,8 +1,7 @@
 //! The Gallery's pages through the accessibility audit (`Tester.audit`):
-//! every control named and reachable by the keyboard, in both themes.
-//! Contrast is left out here: the palette's muted text on cards, avatars'
-//! initials and alerts' titles come under 4.5:1 and are the palette's to
-//! change.
+//! every control named and reachable by the keyboard, and every text at
+//! 4.5:1, in both themes. Target size is left out: several of its
+//! compact controls are drawn under 24 points.
 const std = @import("std");
 const ui = @import("myzig").ui;
 const Basics = @import("basics.zig").Basics;
@@ -27,7 +26,7 @@ fn auditPage(state: anytype, comptime build: anytype, name: []const u8, dark: bo
     try t.init(std.testing.allocator, .init(&wrapped, Wrapped.view), .{ .width = 1100, .height = 6000, .dark = dark });
     defer t.deinit();
     t.settle(0.5);
-    var r = try t.audit(.{ .ignore = &.{ .small_target, .contrast } });
+    var r = try t.audit(.{ .ignore = &.{.small_target} });
     defer r.deinit();
     for (r.findings) |f| std.debug.print("AUDIT {s}{s}: {f}\n", .{ name, if (dark) " (dark)" else "", f });
     return r.findings.len;

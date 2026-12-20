@@ -1,5 +1,6 @@
 //! Inline notices with optional trailing actions, without moving focus.
 const types = @import("types.zig");
+const oklch = @import("oklch.zig");
 const widgets = @import("widgets.zig");
 const Context = @import("context.zig").Context;
 
@@ -42,7 +43,10 @@ pub fn alert(c: *Context, title: []const u8, description: []const u8, opts: Opti
         .warning, .danger => "exclamationmark.triangle",
     }, .{ .size = 18, .frame = 20, .color = color });
     widgets.column(c, .{ .width = .fill, .min_width = 0, .gap = 4 });
-    widgets.text(c, title, .{ .weight = .semibold, .color = color, .wrap = true });
+    const th = c.theme;
+    const tint = color.alpha(if (th.dark) 0.12 else 0.05);
+    const under = [_]types.Color{ th.surface.mix(color, tint.a), th.background.mix(color, tint.a) };
+    widgets.text(c, title, .{ .weight = .semibold, .color = oklch.legible(color, &under, 4.6), .wrap = true });
     if (description.len > 0) widgets.text(c, description, .{ .size = 13, .wrap = true });
     c.end();
     return .{ .c = c };

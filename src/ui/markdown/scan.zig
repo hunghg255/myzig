@@ -308,7 +308,7 @@ fn tagName(s: []const u8, i: usize) usize {
 }
 
 /// Attributes from `i`; returns where they end.
-fn attributes(s: []const u8, i: usize) usize {
+fn attributes(s: []const u8, i: usize, f: *Fails) usize {
     var j = i;
     while (true) {
         const ws = skipSpaces(s, j);
@@ -325,7 +325,7 @@ fn attributes(s: []const u8, i: usize) usize {
             if (v >= s.len) return j;
             if (s[v] == '"' or s[v] == '\'') {
                 const q = s[v];
-                const close = std.mem.indexOfScalarPos(u8, s, v + 1, q) orelse return j;
+                const close = Fails.find(&f.quote[@intFromBool(q == '\'')], s, v + 1, &.{q}) orelse return j;
                 j = close + 1;
             } else {
                 const from = v;
@@ -337,12 +337,41 @@ fn attributes(s: []const u8, i: usize) usize {
     }
 }
 
+/// Where a search for a closer found none, from that offset on: one
+/// starting there or later finds none either, and is not made. Without it,
+/// every `<!--` of a line full of them (or `<?`, `<![CDATA[`, `<!X`, an
+/// open quote) would scan to its end: quadratic in the line.
+pub const Fails = struct {
+    pi: usize = never,
+    comment: usize = never,
+    cdata: usize = never,
+    decl: usize = never,
+    quote: [2]usize = .{ never, never },
+
+    const never = std.math.maxInt(usize);
+
+    /// `needle` searched for in `s` from `from`, unless known missing there.
+    fn find(slot: *usize, s: []const u8, from: usize, needle: []const u8) ?usize {
+        if (from >= slot.*) return null;
+        return std.mem.indexOfPos(u8, s, from, needle) orelse {
+            slot.* = from;
+            return null;
+        };
+    }
+};
+
 /// A raw HTML tag at `s[i]` (a `<`): its end.
 pub fn htmlTag(s: []const u8, i: usize) ?usize {
+    var f: Fails = .{};
+    return htmlTagIn(s, i, &f);
+}
+
+/// As `htmlTag`, with what earlier searches of `s` found missing.
+pub fn htmlTagIn(s: []const u8, i: usize, f: *Fails) ?usize {
     if (i + 1 >= s.len) return null;
     const c = s[i + 1];
     if (std.ascii.isAlphabetic(c)) {
-        var j = attributes(s, tagName(s, i + 1));
+        var j = attributes(s, tagName(s, i + 1), f);
         j = skipSpaces(s, j);
         if (j < s.len and s[j] == '/') j += 1;
         if (j < s.len and s[j] == '>') return j + 1;
@@ -356,7 +385,7 @@ pub fn htmlTag(s: []const u8, i: usize) ?usize {
         return null;
     }
     if (c == '?') {
-        const e = std.mem.indexOfPos(u8, s, i + 2, "?>") orelse return null;
+        const e = Fails.find(&f.pi, s, i + 2, "?>") orelse return null;
         return e + 2;
     }
     if (c == '!') {
@@ -364,15 +393,15 @@ pub fn htmlTag(s: []const u8, i: usize) ?usize {
         if (std.mem.startsWith(u8, rest, "--")) {
             if (std.mem.startsWith(u8, rest[2..], ">")) return i + 5;
             if (std.mem.startsWith(u8, rest[2..], "->")) return i + 6;
-            const e = std.mem.indexOfPos(u8, s, i + 4, "-->") orelse return null;
+            const e = Fails.find(&f.comment, s, i + 4, "-->") orelse return null;
             return e + 3;
         }
         if (std.mem.startsWith(u8, rest, "[CDATA[")) {
-            const e = std.mem.indexOfPos(u8, s, i + 9, "]]>") orelse return null;
+            const e = Fails.find(&f.cdata, s, i + 9, "]]>") orelse return null;
             return e + 3;
         }
         if (rest.len > 0 and std.ascii.isAlphabetic(rest[0])) {
-            const e = std.mem.indexOfScalarPos(u8, s, i + 2, '>') orelse return null;
+            const e = Fails.find(&f.decl, s, i + 2, ">") orelse return null;
             return e + 1;
         }
     }

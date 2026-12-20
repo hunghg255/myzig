@@ -127,7 +127,7 @@ pub fn angle(p: *Parser) void {
         p.pos = al.end;
         return;
     }
-    if (scan.htmlTag(s, p.pos)) |e| {
+    if (scan.htmlTagIn(s, p.pos, &p.fails)) |e| {
         const r = p.str(s[p.pos..e]);
         const i = p.newNode(.{ .kind = .html, .a = r[0], .b = r[1] });
         p.appendChild(0, i);

@@ -108,6 +108,8 @@ pub const Parser = struct {
     top: u32 = none,
     brackets: std.ArrayList(Bracket) = .empty,
     uses_refs: bool = false,
+    /// Closers searches of this text found missing (`scan.Fails`).
+    fails: scan.Fails = .{},
     /// While healing: where the text added to the source starts, and the
     /// openers left unclosed.
     heal_from: usize = std.math.maxInt(usize),
@@ -129,6 +131,7 @@ pub const Parser = struct {
     fn reset(p: *Parser, s: []const u8) void {
         p.s = s;
         p.pos = 0;
+        p.fails = .{};
         p.nodes.clearRetainingCapacity();
         p.buf.clearRetainingCapacity();
         p.delims.clearRetainingCapacity();

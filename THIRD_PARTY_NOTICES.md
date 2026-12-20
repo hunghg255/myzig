@@ -125,10 +125,22 @@ MIT License, Copyright (c) 2026 Anomaly; no code is copied:
   failed scans for raw HTML's ends remembered, so text that never closes
   them parses in linear time (`scan.Fails`); chunks well out of the
   window not built, a box of their last height (or one reckoned without
-  shaping text) standing in (`view_chunks.zig`, `view_estimate.zig`).
+  shaping text) standing in (`view_chunks.zig`, `view_estimate.zig`);
+  math's delimiters by the rules Rune reads from
+  [OpenCode](https://github.com/anomalyco/opencode)'s
+  `packages/ui/src/context/marked-parser.tsx` (MIT License), so prices
+  and shell variables stay text (`src/ui/markdown/math.zig`).
 
 Its license is kept verbatim in
 [`third_party/licenses/rune-MIT.txt`](third_party/licenses/rune-MIT.txt).
+
+## HTML named character references
+
+`src/ui/markdown/entities.zig` is generated from the named character
+references of the [WHATWG HTML Living Standard](https://html.spec.whatwg.org/multipage/named-characters.html)
+(as Python's `html.entities.html5` holds them), Copyright © WHATWG (Apple,
+Google, Mozilla, Microsoft), licensed under a
+[Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/).
 
 ## sonner and vaul
 

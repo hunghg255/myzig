@@ -80,9 +80,10 @@ const Style = struct {
     strike: bool = false,
     link: bool = false,
     image: bool = false,
+    math: bool = false,
 
     fn plain(s: Style) bool {
-        return !(s.bold or s.italic or s.code or s.strike or s.link or s.image);
+        return !(s.bold or s.italic or s.code or s.strike or s.link or s.image or s.math);
     }
 };
 
@@ -107,7 +108,7 @@ const R = struct {
             .weight = if (st.bold) .bold else null,
             .italic = st.italic or st.image,
             .mono = st.code,
-            .background = if (st.code) r.pal.code_bg else null,
+            .background = if (st.code or st.math) r.pal.code_bg else null,
             .underline = st.link,
             .strike = st.strike,
         };
@@ -139,6 +140,15 @@ const R = struct {
                     var s = st;
                     s.code = true;
                     r.put(r.x.text(j), s);
+                },
+                // Its TeX as text (`tex.zig`), on a tint as code is.
+                .math, .math_display => {
+                    var s = st;
+                    s.math = true;
+                    var t: std.ArrayList(u8) = .empty;
+                    defer t.deinit(r.gpa);
+                    @import("tex.zig").toUnicode(r.gpa, r.x.text(j), &t);
+                    r.put(t.items, s);
                 },
                 .emph, .strong, .strike => {
                     var s = st;

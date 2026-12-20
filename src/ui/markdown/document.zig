@@ -32,7 +32,9 @@ pub const Kind = enum(u8) {
     table_cell,
 };
 
-pub const Task = enum(u8) { none, unchecked, checked };
+/// A task list item's box: `[ ]`, `[x]`, or `[~]`, under way (as models
+/// write their to-do lists).
+pub const Task = enum(u8) { none, unchecked, checked, partial };
 pub const Align = enum(u8) { none, left, center, right };
 
 /// A line of a leaf block's content: `pad` spaces (from a tab partly
@@ -146,8 +148,13 @@ pub const Extensions = packed struct {
     /// models write steps right under a line of text ("Then:\n2. Run
     /// it"). CommonMark lets only 1 do it; off, the specs' examples hold.
     any_number_interrupts: bool = false,
+    /// GitHub's alerts: `> [!NOTE]` and its kin (`alerts.zig`).
+    alerts: bool = true,
+    /// Math: `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, and display equations
+    /// alone on their lines, by OpenCode's rules (`math.zig`).
+    math: bool = true,
 
-    pub const commonmark: Extensions = .{ .tables = false, .task_lists = false, .strikethrough = false, .autolinks = false, .tagfilter = false };
+    pub const commonmark: Extensions = .{ .tables = false, .task_lists = false, .strikethrough = false, .autolinks = false, .tagfilter = false, .alerts = false, .math = false };
     pub const gfm: Extensions = .{};
 };
 
@@ -447,7 +454,9 @@ pub const Document = struct {
     /// The content of leaf block `i`: its lines joined by newlines.
     pub fn contentInto(d: *const Document, i: u32, out: *std.ArrayList(u8), gpa: std.mem.Allocator) !void {
         const b = d.blocks.items[i];
-        for (d.segs.items[b.seg_a..b.seg_b], 0..) |sg, k| {
+        // An alert's marker line is its title (`alerts.zig`).
+        const from = b.seg_a + @intFromBool(@import("alerts.zig").marked(d, i));
+        for (d.segs.items[from..b.seg_b], 0..) |sg, k| {
             if (k > 0 and !sg.cell) try out.append(gpa, '\n');
             try out.appendNTimes(gpa, ' ', sg.pad);
             const s = d.src.items[sg.start..sg.end];

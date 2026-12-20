@@ -1,6 +1,7 @@
 //! A document as HTML, as cmark writes it: what the CommonMark spec's
 //! examples are checked against, and a way to copy Markdown as HTML.
 const std = @import("std");
+const alerts = @import("alerts.zig");
 const doc = @import("document.zig");
 const inl = @import("inlines.zig");
 const Document = doc.Document;
@@ -63,6 +64,8 @@ const W = struct {
         switch (b.kind) {
             .root => w.children(i, false),
             .paragraph => {
+                // An alert's marker line alone: its title says it all.
+                if (b.seg_b - b.seg_a == 1 and alerts.marked(d, i)) return;
                 if (!tight) {
                     w.cr();
                     w.put("<p>");
@@ -98,7 +101,18 @@ const W = struct {
                 w.lines(i, false);
                 w.cr();
             },
-            .quote => {
+            .quote => if (alerts.of(d, i)) |a| {
+                // As GitHub writes them, without its icons.
+                w.cr();
+                w.put("<div class=\"markdown-alert markdown-alert-");
+                w.put(@tagName(a));
+                w.put("\">\n<p class=\"markdown-alert-title\">");
+                w.put(a.title());
+                w.put("</p>\n");
+                w.children(i, false);
+                w.cr();
+                w.put("</div>\n");
+            } else {
                 w.cr();
                 w.put("<blockquote>\n");
                 w.children(i, false);
@@ -125,6 +139,7 @@ const W = struct {
                     .none => {},
                     .unchecked => w.put("<input disabled=\"\" type=\"checkbox\"> "),
                     .checked => w.put("<input checked=\"\" disabled=\"\" type=\"checkbox\"> "),
+                    .partial => w.put("<input aria-checked=\"mixed\" disabled=\"\" type=\"checkbox\"> "),
                 }
                 w.children(i, tight);
                 w.put("</li>\n");
@@ -204,6 +219,12 @@ const W = struct {
                     w.put("</code>");
                 },
                 .html => if (plain) w.esc(x.text(j)) else w.raw(x.text(j)),
+                // As comrak (GitHub's) writes math: its TeX, for a script to set.
+                .math, .math_display => if (plain) w.esc(x.text(j)) else {
+                    w.put(if (n.kind == .math) "<span data-math-style=\"inline\">" else "<span data-math-style=\"display\">");
+                    w.esc(x.text(j));
+                    w.put("</span>");
+                },
                 .emph, .strong, .strike => {
                     const tag = switch (n.kind) {
                         .emph => "em",

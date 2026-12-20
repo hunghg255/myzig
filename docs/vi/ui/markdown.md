@@ -2,7 +2,7 @@
 
 # Markdown
 
-`ui.markdown` hiển thị Markdown bằng font và màu của cửa sổ: CommonMark cùng bảng, task list, gạch ngang và autolink của GitHub.
+`ui.markdown` hiển thị Markdown bằng font và màu của cửa sổ: CommonMark cùng bảng, task list, gạch ngang, autolink và alert của GitHub, và công thức toán.
 
 - Chữ chọn được, và link báo về khi được bấm.
 - Code block được tô màu cú pháp, dùng font monospace, có nút Copy.
@@ -128,7 +128,7 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 | `key` | null | key của box chứa view |
 | `images` | null | một `ui.MarkdownImageReader` để hiện ảnh ([bên dưới](#what-is-shown)) |
 
-`ui.MarkdownExtensions` có `tables`, `task_lists`, `strikethrough`, `autolinks` và `tagfilter`, mặc định bật hết (`.gfm`). `.commonmark` tắt hết, cho CommonMark chuẩn. `tagfilter` là của GitHub: khi xuất ra HTML, tài liệu escape các thẻ thô mà trình duyệt đọc tới tận thẻ đóng (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
+`ui.MarkdownExtensions` có `tables`, `task_lists`, `strikethrough`, `autolinks`, `tagfilter`, `alerts` và `math`, mặc định bật hết (`.gfm`). `.commonmark` tắt hết, cho CommonMark chuẩn. `tagfilter` là của GitHub: khi xuất ra HTML, tài liệu escape các thẻ thô mà trình duyệt đọc tới tận thẻ đóng (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
 
 `any_number_interrupts`, mặc định tắt, cho một danh sách có số bắt đầu từ số bất kỳ ngắt một đoạn văn. Model hay viết các bước như vậy: `Then:` rồi `2. Run it` ở dòng kế. CommonMark chỉ cho `1.` làm vậy.
 
@@ -191,6 +191,10 @@ Bộ tô màu của riêng bạn là một hàm thêm các `ui.Span` cho một d
 - Bảng, với cách căn của các cột. Bảng rộng hơn trang thì scroll ngang bằng Shift và con lăn, hoặc bằng thanh scroll của nó. Chỉ dùng con lăn thì trang được scroll.
 - Bảng vượt `max_table_cells` hiện các hàng đầu, rồi `… N more rows` và một nút Copy. Copy đưa Markdown của cả bảng vào clipboard.
 - Đường kẻ ngang. HTML block và HTML inline hiện như chữ, nên không có gì bị giấu trong đó.
+- Task `[ ]`, `[x]`, và `[~]` cho việc đang làm, như cách model viết to-do (một ô có vạch ngang; xuất HTML là `aria-checked="mixed"`).
+- Alert của GitHub: trích dẫn có dòng đầu chỉ gồm `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` hoặc `[!CAUTION]` hiện tiêu đề đó với màu của GitHub.
+- Công thức toán, theo luật của OpenCode để giá tiền và biến shell vẫn là chữ (`$0.60 to $12.50`, `$HOME/$USER`): `$…$`, `$$…$$`, `\(…\)` và `\[…\]` trong một dòng, và công thức nằm giữa hai dòng chỉ có `$$` (hoặc `\[` và `\]`), các dòng bên trong không bị hiểu là Markdown. Vì không có bộ dàn trang TeX, công thức hiện dưới dạng Unicode gần giống: `x^2 \geq 0` thành `x² ≥ 0`, `\frac{a}{b}` thành `a/b`, `\mathbb{R}` thành `ℝ`. Xuất HTML thì theo dạng `<span data-math-style="…">` của comrak, giữ nguyên TeX; công thức riêng dòng là code block `language-math`, để script dàn trang.
+- Đủ 2.125 tên entity của HTML.
 - Tài liệu dài (hơn 96 block cấp đầu, có `state`) chỉ dựng các block đã ổn định gần cửa sổ: cửa sổ, cộng một chiều cao cửa sổ phía trên và phía dưới. Mỗi nhóm 32 block xa hơn là một box cao bằng lần cuối nó hiện ở độ rộng này, hoặc bằng chiều cao ước từ chữ của nó. Khi đang chọn chữ hoặc có trình đọc màn hình, mọi block đều được dựng. Với 4.000 đoạn, frame đầu và lần đổi độ rộng chỉ mất một phần mười thời gian.
 
 **Ảnh** hiện phần mô tả (chữ thay thế), in nghiêng. Khi `images` của tùy chọn (một `ui.MarkdownImageReader`) đọc được ảnh:

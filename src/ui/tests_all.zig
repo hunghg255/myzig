@@ -206,6 +206,11 @@ test {
     _ = @import("markdown/tests_parser.zig");
     _ = @import("markdown/tests_adversarial.zig");
     _ = @import("markdown/tests_view_window.zig");
+    _ = @import("markdown/tests_extras.zig");
+    _ = @import("markdown/alerts.zig");
+    _ = @import("markdown/entities.zig");
+    _ = @import("markdown/math.zig");
+    _ = @import("markdown/tex.zig");
     _ = @import("markdown/tests_restart.zig");
     _ = @import("markdown/tests_view.zig");
     _ = @import("markdown/tests_stream.zig");

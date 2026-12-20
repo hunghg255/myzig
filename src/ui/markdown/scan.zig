@@ -73,31 +73,6 @@ pub fn cpAt(s: []const u8, i: usize) u21 {
     return utf8.decode(s[i .. i + n]) catch s[i];
 }
 
-const Entity = struct { name: []const u8, value: []const u8 };
-
-/// The named entities read: those of prose, and the spec's examples. Others stay text.
-const entities = [_]Entity{
-    .{ .name = "amp", .value = "&" },           .{ .name = "lt", .value = "<" },                   .{ .name = "gt", .value = ">" },
-    .{ .name = "quot", .value = "\"" },         .{ .name = "apos", .value = "'" },                 .{ .name = "nbsp", .value = "\u{a0}" },
-    .{ .name = "copy", .value = "©" },          .{ .name = "reg", .value = "®" },                  .{ .name = "trade", .value = "™" },
-    .{ .name = "hellip", .value = "…" },        .{ .name = "mdash", .value = "—" },                .{ .name = "ndash", .value = "–" },
-    .{ .name = "lsquo", .value = "‘" },         .{ .name = "rsquo", .value = "’" },                .{ .name = "ldquo", .value = "“" },
-    .{ .name = "rdquo", .value = "”" },         .{ .name = "laquo", .value = "«" },                .{ .name = "raquo", .value = "»" },
-    .{ .name = "middot", .value = "·" },        .{ .name = "bull", .value = "•" },                 .{ .name = "deg", .value = "°" },
-    .{ .name = "plusmn", .value = "±" },        .{ .name = "times", .value = "×" },                .{ .name = "divide", .value = "÷" },
-    .{ .name = "frac12", .value = "½" },        .{ .name = "frac14", .value = "¼" },               .{ .name = "frac34", .value = "¾" },
-    .{ .name = "para", .value = "¶" },          .{ .name = "sect", .value = "§" },                 .{ .name = "cent", .value = "¢" },
-    .{ .name = "pound", .value = "£" },         .{ .name = "yen", .value = "¥" },                  .{ .name = "euro", .value = "€" },
-    .{ .name = "auml", .value = "ä" },          .{ .name = "ouml", .value = "ö" },                 .{ .name = "uuml", .value = "ü" },
-    .{ .name = "Auml", .value = "Ä" },          .{ .name = "Ouml", .value = "Ö" },                 .{ .name = "Uuml", .value = "Ü" },
-    .{ .name = "szlig", .value = "ß" },         .{ .name = "eacute", .value = "é" },               .{ .name = "egrave", .value = "è" },
-    .{ .name = "agrave", .value = "à" },        .{ .name = "ccedil", .value = "ç" },               .{ .name = "ntilde", .value = "ñ" },
-    .{ .name = "larr", .value = "←" },          .{ .name = "rarr", .value = "→" },                 .{ .name = "uarr", .value = "↑" },
-    .{ .name = "darr", .value = "↓" },          .{ .name = "harr", .value = "↔" },                 .{ .name = "AElig", .value = "Æ" },
-    .{ .name = "Dcaron", .value = "Ď" },        .{ .name = "HilbertSpace", .value = "ℋ" },         .{ .name = "DifferentialD", .value = "ⅆ" },
-    .{ .name = "ClockwiseContourIntegral", .value = "∲" }, .{ .name = "ngE", .value = "≧̸" }, .{ .name = "ouml", .value = "ö" },
-};
-
 /// The entity or numeric character reference at `s[i]` (an `&`): its
 /// length and its text, written into `buf`.
 pub fn entity(s: []const u8, i: usize, buf: *[8]u8) ?struct { len: usize, text: []const u8 } {
@@ -121,8 +96,8 @@ pub fn entity(s: []const u8, i: usize, buf: *[8]u8) ?struct { len: usize, text: 
     while (j < s.len and j - i <= 32 and std.ascii.isAlphanumeric(s[j])) j += 1;
     if (j >= s.len or s[j] != ';' or j == i + 1) return null;
     const name = s[i + 1 .. j];
-    for (entities) |e| if (std.mem.eql(u8, e.name, name)) return .{ .len = j + 1 - i, .text = e.value };
-    return null;
+    const value = @import("entities.zig").lookup(name) orelse return null;
+    return .{ .len = j + 1 - i, .text = value };
 }
 
 /// `s` with its backslash escapes and entities resolved, appended to `out`.

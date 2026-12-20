@@ -7,11 +7,13 @@ const std = @import("std");
 const scan = @import("scan.zig");
 const links = @import("inline_links.zig");
 const heal = @import("heal.zig");
+const math = @import("math.zig");
 const Document = @import("document.zig").Document;
 
 pub const none = std.math.maxInt(u32);
 
-pub const Kind = enum(u8) { text, softbreak, hardbreak, code, emph, strong, strike, link, image, html };
+/// `math` and `math_display` hold their TeX, as written (`math.zig`).
+pub const Kind = enum(u8) { text, softbreak, hardbreak, code, emph, strong, strike, link, image, html, math, math_display };
 
 pub const Inline = struct {
     kind: Kind,
@@ -110,6 +112,7 @@ pub const Parser = struct {
     uses_refs: bool = false,
     /// Closers searches of this text found missing (`scan.Fails`).
     fails: scan.Fails = .{},
+    math_seen: math.Seen = .{},
     /// While healing: where the text added to the source starts, and the
     /// openers left unclosed.
     heal_from: usize = std.math.maxInt(usize),
@@ -132,6 +135,7 @@ pub const Parser = struct {
         p.s = s;
         p.pos = 0;
         p.fails = .{};
+        p.math_seen = .{};
         p.nodes.clearRetainingCapacity();
         p.buf.clearRetainingCapacity();
         p.delims.clearRetainingCapacity();
@@ -211,6 +215,7 @@ pub const Parser = struct {
         return switch (c) {
             '\n', '\\', '`', '*', '_', '[', ']', '!', '<', '&' => true,
             '~' => p.ext().strikethrough,
+            '$' => p.ext().math,
             '@' => p.ext().autolinks,
             'w', 'h', 'f' => p.ext().autolinks and @import("autolink.zig").boundary(p.s, at),
             else => false,
@@ -226,7 +231,7 @@ pub const Parser = struct {
         const c = s[p.pos];
         switch (c) {
             '\n' => p.newline(),
-            '\\' => {
+            '\\' => if (p.mathAt()) {} else {
                 p.pos += 1;
                 if (p.pos < s.len and s[p.pos] == '\n') {
                     _ = p.add(.hardbreak);
@@ -238,6 +243,12 @@ pub const Parser = struct {
                 } else _ = p.addText("\\");
             },
             '`' => p.codeSpan(),
+            '$' => if (p.mathAt()) {} else {
+                // A run of `$` that opens nothing is text, all of it.
+                const start = p.pos;
+                while (p.pos < s.len and s[p.pos] == '$') p.pos += 1;
+                _ = p.addText(s[start..p.pos]);
+            },
             '*', '_' => p.delimRun(c),
             '~' => if (p.ext().strikethrough) p.delimRun(c) else p.textRun(),
             '[' => {
@@ -291,6 +302,18 @@ pub const Parser = struct {
         }
         _ = p.add(if (hard) .hardbreak else .softbreak);
         p.skipSpaces();
+    }
+
+    /// Math at the `$` or `\` here (`math.zig`): its node, and true.
+    fn mathAt(p: *Parser) bool {
+        if (!p.ext().math) return false;
+        const f = math.at(p.s, p.pos, &p.math_seen) orelse return false;
+        const a: u32 = @intCast(p.buf.items.len);
+        p.buf.appendSlice(p.gpa, p.s[f.a..f.b]) catch @panic("OOM");
+        const i = p.newNode(.{ .kind = if (f.display) .math_display else .math, .a = a, .b = @intCast(p.buf.items.len) });
+        p.appendChild(0, i);
+        p.pos = f.end;
+        return true;
     }
 
     fn codeSpan(p: *Parser) void {

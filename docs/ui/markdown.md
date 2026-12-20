@@ -1,7 +1,8 @@
 # Markdown
 
 `ui.markdown` shows Markdown in the window's fonts and colors: CommonMark
-with GitHub's tables, task lists, strikethrough and autolinks.
+with GitHub's tables, task lists, strikethrough, autolinks and alerts, and
+math.
 
 - Its text is selectable, and links report their clicks.
 - Code blocks are highlighted, in the monospaced font, with a Copy button.
@@ -138,8 +139,8 @@ exactly.
 | `images` | null | a `ui.MarkdownImageReader` that shows images ([below](#what-is-shown)) |
 
 `ui.MarkdownExtensions` has `tables`, `task_lists`, `strikethrough`,
-`autolinks` and `tagfilter`, all on by default (`.gfm`). `.commonmark`
-turns them all off, for strict CommonMark.
+`autolinks`, `tagfilter`, `alerts` and `math`, all on by default
+(`.gfm`). `.commonmark` turns them all off, for strict CommonMark.
 
 `any_number_interrupts`, off by default, lets an ordered list at any
 number interrupt a paragraph. Models write steps that way: `Then:` and
@@ -220,6 +221,20 @@ function, for a highlighter with state of its own.
   clipboard.
 - Thematic breaks. HTML blocks and inline HTML are shown as their text,
   so nothing hides in them.
+- Task items `[ ]`, `[x]`, and `[~]` for one under way, as models write
+  to-do lists (a box with a bar; as HTML, `aria-checked="mixed"`).
+- GitHub's alerts: a quote whose first line is `[!NOTE]`, `[!TIP]`,
+  `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` alone shows that title
+  and GitHub's color.
+- Math, by OpenCode's rules, so prices and shell variables stay text
+  (`$0.60 to $12.50`, `$HOME/$USER`): `$…$`, `$$…$$`, `\(…\)` and
+  `\[…\]` in a line, and an equation between `$$` (or `\[` and `\]`)
+  alone on their lines, whose lines are not Markdown. With no TeX
+  typesetter, math shows as its Unicode likeness: `x^2 \geq 0` as
+  `x² ≥ 0`, `\frac{a}{b}` as `a/b`, `\mathbb{R}` as `ℝ`. As HTML it is
+  comrak's `<span data-math-style="…">` with its TeX, and an equation a
+  `language-math` code block, for a script to set.
+- All 2,125 named character references HTML knows.
 - A long document (more than 96 top-level blocks, with a `state`) builds
   only the settled blocks near the window: the window, and a window's
   height above and below. Each group of 32 blocks further away is a box

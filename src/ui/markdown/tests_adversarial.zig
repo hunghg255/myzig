@@ -47,6 +47,13 @@ pub const cases = [_]Case{
     .{ .name = "mixed html starts", .unit = "<!-- <? <![CDATA[ <!A " },
     .{ .name = "code then comment", .unit = "`<!--` " },
     .{ .name = "link label runs", .unit = "[a]: " },
+    .{ .name = "dollars", .unit = "$a " },
+    .{ .name = "dollar pairs, blocked", .unit = "$a$b " },
+    .{ .name = "double dollars", .unit = "$$a " },
+    .{ .name = "math parens", .unit = "\\(a " },
+    .{ .name = "math brackets", .unit = "\\[a " },
+    .{ .name = "math in emphasis", .unit = "*$a " },
+    .{ .name = "alert markers", .unit = "> [!NOTE]\n" },
     // Lines.
     .{ .name = "reference definitions", .unit = "[a]: /u\n" },
     .{ .name = "fences opening", .unit = "```\na\n" },
@@ -58,6 +65,7 @@ pub const cases = [_]Case{
     .{ .name = "wide table rows", .unit = "|a|a|a|a|a|a|a|a|\n", .prefix = "|a|a|a|a|a|a|a|a|\n|-|-|-|-|-|-|-|-|\n" },
     .{ .name = "lazy paragraph", .unit = "a\n" },
     .{ .name = "hard breaks", .unit = "a  \n" },
+    .{ .name = "display equations opening", .unit = "$$\na\n" },
 };
 
 /// Parses `unit` repeated `n` times, every block's inlines too; the work

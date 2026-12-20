@@ -113,6 +113,8 @@ pub fn resolveDefs(p: *Parser, i: u32) bool {
     if (blk.seg_b == blk.seg_a) return false;
     const first = d.src.items[d.segs.items[blk.seg_a].start..d.segs.items[blk.seg_a].end];
     if (first.len == 0 or first[0] != '[') return true;
+    // An alert's marker is its title, not a definition.
+    if (@import("alerts.zig").marked(d, i)) return true;
     var content: std.ArrayList(u8) = .empty;
     defer content.deinit(d.gpa);
     d.contentInto(i, &content, d.gpa) catch @panic("OOM");

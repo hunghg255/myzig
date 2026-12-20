@@ -23,6 +23,7 @@ const render = @import("render.zig");
 const code = @import("view_code.zig");
 const table = @import("view_table.zig");
 const chunks = @import("view_chunks.zig");
+const alerts = @import("alerts.zig");
 const Context = ctx_mod.Context;
 const Color = types.Color;
 const TextStyle = types.TextStyle;
@@ -279,7 +280,7 @@ pub const V = struct {
         // as text is appended.
         c.next_key_int = b.start;
         switch (b.kind) {
-            .paragraph => v.paragraph(i, v.body(), v.fg),
+            .paragraph => if (!alerts.marked(v.d, i) or v.d.cacheOf(i).content.len > 0) v.paragraph(i, v.body(), v.fg),
             .heading => v.heading(i, b.level),
             .thematic_break => _ = c.leaf(.{ .width = .fill, .height = .{ .px = 1 }, .background = v.pal.border }, .none, null),
             .code_block => code.block(v, i),
@@ -288,11 +289,14 @@ pub const V = struct {
                 _ = v.textLeaf(content, &.{}, .{ .size = v.em * 0.9, .mono = true, .wrap = true, .leading = 1.3 }, v.pal.muted);
             },
             .quote => {
+                const alert = alerts.of(v.d, i);
+                const ink = if (alert) |a| alertColor(a, v.pal.dark) else v.pal.border;
                 _ = c.open(.{ .direction = .row, .width = .fill, .gap = v.em * 0.75, .align_items = .stretch }, null);
-                _ = c.leaf(.{ .width = .{ .px = 3 }, .radius = 1.5, .background = v.pal.border }, .none, null);
+                _ = c.leaf(.{ .width = .{ .px = 3 }, .radius = 1.5, .background = ink }, .none, null);
                 _ = c.open(.{ .grow = 1, .gap = v.em * 0.6 }, null);
+                if (alert) |a| _ = v.textLeaf(a.title(), &.{}, .{ .size = v.em, .weight = .semibold }, ink);
                 const saved = v.fg;
-                v.fg = v.pal.muted;
+                if (alert == null) v.fg = v.pal.muted;
                 v.children(i);
                 v.fg = saved;
                 c.end();
@@ -302,6 +306,13 @@ pub const V = struct {
             .table => table.block(v, i),
             .root, .item, .table_row, .table_cell => {},
         }
+    }
+
+    /// GitHub's colors for alerts.
+    fn alertColor(a: alerts.Alert, dark: bool) Color {
+        const light = [_]u24{ 0x0969da, 0x1a7f37, 0x8250df, 0x9a6700, 0xcf222e };
+        const night = [_]u24{ 0x4493f8, 0x3fb950, 0xab7df8, 0xd29922, 0xf85149 };
+        return Color.hex(if (dark) night[@intFromEnum(a)] else light[@intFromEnum(a)]);
     }
 
     fn heading(v: *V, i: u32, level: u8) void {
@@ -346,6 +357,8 @@ pub const V = struct {
             const s = @round(v.em * 0.95);
             _ = c.open(.{ .width = .{ .px = s }, .height = .{ .px = s }, .radius = 3, .border = if (on) v.pal.accent else v.pal.border, .background = if (on) v.pal.accent else null, .align_items = .center, .justify = .center }, null);
             if (on) _ = c.leaf(.{}, .{ .text = .{ .str = "✓", .style = .{ .size = s * 0.75, .weight = .bold }, .color = c.theme.accent_text } }, null);
+            // Under way: a bar across, as a mixed checkbox shows.
+            if (task == .partial) _ = c.leaf(.{ .width = .{ .px = @round(s * 0.5) }, .height = .{ .px = 2 }, .radius = 1, .background = v.pal.accent }, .none, null);
             c.end();
             return;
         }

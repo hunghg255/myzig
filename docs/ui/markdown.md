@@ -213,9 +213,10 @@ function, for a highlighter with state of its own.
 - Block quotes, ordered and bullet lists, nested, tight and loose, and task
   lists with their checkboxes.
 - Fenced and indented code blocks.
-- Tables, with their columns' alignment. A table wider than the page
-  scrolls sideways with Shift and the wheel, or its bar. The wheel alone
-  scrolls the page.
+- Tables, with their columns' alignment, laid out as a browser does:
+  too wide for the page, the widest columns wrap first, down to their
+  longest words. Wider than that, a table scrolls sideways with Shift
+  and the wheel, or its bar. The wheel alone scrolls the page.
 - A table past `max_table_cells` shows its first rows, then `… N more
   rows` and a Copy button. Copy puts the whole table's Markdown on the
   clipboard.

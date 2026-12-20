@@ -63,6 +63,8 @@ pub const Rendered = struct {
     /// Its width on one line, as a table cell measures it; negative
     /// until measured.
     width: f32 = -1,
+    /// The width of its longest word: as narrow as it can wrap to.
+    fit: f32 = -1,
 
     pub fn deinit(r: *Rendered, gpa: std.mem.Allocator) void {
         gpa.free(r.text);

@@ -188,7 +188,7 @@ Bộ tô màu của riêng bạn là một hàm thêm các `ui.Span` cho một d
 - Link và ảnh theo đích hoặc theo tham chiếu, và autolink. Với `autolinks`, có thêm `www.` và URL trần như GitHub.
 - Trích dẫn, danh sách có thứ tự và gạch đầu dòng, lồng nhau, sát và thưa, và task list với checkbox.
 - Code block dạng fence và dạng thụt lề.
-- Bảng, với cách căn của các cột. Bảng rộng hơn trang thì scroll ngang bằng Shift và con lăn, hoặc bằng thanh scroll của nó. Chỉ dùng con lăn thì trang được scroll.
+- Bảng, với cách căn của các cột, dàn như trình duyệt: rộng hơn trang thì các cột rộng nhất xuống dòng trước, hẹp tới từ dài nhất của chúng. Vẫn rộng hơn nữa thì bảng scroll ngang bằng Shift và con lăn, hoặc bằng thanh scroll của nó. Chỉ dùng con lăn thì trang được scroll.
 - Bảng vượt `max_table_cells` hiện các hàng đầu, rồi `… N more rows` và một nút Copy. Copy đưa Markdown của cả bảng vào clipboard.
 - Đường kẻ ngang. HTML block và HTML inline hiện như chữ, nên không có gì bị giấu trong đó.
 - Task `[ ]`, `[x]`, và `[~]` cho việc đang làm, như cách model viết to-do (một ô có vạch ngang; xuất HTML là `aria-checked="mixed"`).

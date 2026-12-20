@@ -129,7 +129,9 @@ MIT License, Copyright (c) 2026 Anomaly; no code is copied:
   math's delimiters by the rules Rune reads from
   [OpenCode](https://github.com/anomalyco/opencode)'s
   `packages/ui/src/context/marked-parser.tsx` (MIT License), so prices
-  and shell variables stay text (`src/ui/markdown/math.zig`).
+  and shell variables stay text (`src/ui/markdown/math.zig`); tables
+  laid out as a browser's automatic layout, the widest columns shrinking
+  first (`src/ui/markdown/table_layout.zig`).
 
 Its license is kept verbatim in
 [`third_party/licenses/rune-MIT.txt`](third_party/licenses/rune-MIT.txt).

@@ -211,6 +211,7 @@ test {
     _ = @import("markdown/entities.zig");
     _ = @import("markdown/math.zig");
     _ = @import("markdown/tex.zig");
+    _ = @import("markdown/table_layout.zig");
     _ = @import("markdown/tests_restart.zig");
     _ = @import("markdown/tests_view.zig");
     _ = @import("markdown/tests_stream.zig");

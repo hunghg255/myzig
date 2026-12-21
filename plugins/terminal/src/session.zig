@@ -14,6 +14,12 @@ const Theme = @import("theme.zig").Theme;
 const waker = @import("waker.zig");
 const encode = @import("encode.zig");
 
+/// The waiter's and writer's stack. glibc puts a thread's static TLS on its
+/// stack, and std.Thread's signal stack alone is 256 KB of it in safe
+/// builds: a 256 KB stack fails `pthread_create` with EINVAL there.
+/// Windows commits the whole stack, so it keeps the small one.
+const small_stack: usize = if (builtin.os.tag == .windows) 256 << 10 else 1 << 20;
+
 /// `.notify`: a program asked for a desktop notification (OSC 9, OSC
 /// 777), whose text `notification` gives.
 pub const Event = enum { output, title, bell, exit, notify };
@@ -211,8 +217,8 @@ pub const Terminal = struct {
         // Stacks of their own size: Windows commits a thread's whole stack,
         // and the default (16 MB) made each terminal cost 48 MB.
         t.reader = try std.Thread.spawn(.{ .stack_size = 1 << 20 }, readLoop, .{t});
-        t.waiter = try std.Thread.spawn(.{ .stack_size = 256 << 10 }, waitLoop, .{t});
-        t.writer = try std.Thread.spawn(.{ .stack_size = 256 << 10 }, writeLoop, .{t});
+        t.waiter = try std.Thread.spawn(.{ .stack_size = small_stack }, waitLoop, .{t});
+        t.writer = try std.Thread.spawn(.{ .stack_size = small_stack }, writeLoop, .{t});
     }
 
     fn readLoop(t: *Terminal) void {

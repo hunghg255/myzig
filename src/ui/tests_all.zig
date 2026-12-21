@@ -221,6 +221,7 @@ test {
     _ = @import("markdown/table_layout.zig");
     _ = @import("markdown/view_find.zig");
     _ = @import("markdown/tests_view_find.zig");
+    _ = @import("markdown/tests_source_map.zig");
     _ = @import("markdown/tests_restart.zig");
     _ = @import("markdown/tests_view.zig");
     _ = @import("markdown/tests_stream.zig");

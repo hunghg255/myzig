@@ -53,12 +53,20 @@ pub const Link = struct {
     pending: bool,
 };
 
+/// Bytes [ra, rb) of the rendered text and the inline they came from:
+/// its bytes [sa, sb) in the block's content, `pad` of them markers before
+/// its text. A `leaf` is text, code, math or a break; otherwise it is
+/// emphasis, a link or an image around leaves.
+pub const Piece = struct { ra: u32, rb: u32, sa: u32, sb: u32, pad: u8 = 0, leaf: bool };
+
 pub const Rendered = struct {
     text: []u8 = &.{},
     spans: []Span = &.{},
     links: []Link = &.{},
     /// The images: their destinations, and their descriptions in `text`.
     images: []Link = &.{},
+    /// Where its text came from in the block's content (`source_map.zig`).
+    src: []Piece = &.{},
     key: u64 = 0,
     /// Its width on one line, as a table cell measures it; negative
     /// until measured.
@@ -71,6 +79,7 @@ pub const Rendered = struct {
         gpa.free(r.spans);
         gpa.free(r.links);
         gpa.free(r.images);
+        gpa.free(r.src);
         r.* = .{};
     }
 };
@@ -97,6 +106,13 @@ const R = struct {
     spans: std.ArrayList(Span) = .empty,
     links: std.ArrayList(Link) = .empty,
     images: std.ArrayList(Link) = .empty,
+    src: std.ArrayList(Piece) = .empty,
+
+    /// Notes that the text from `ra` came from inline `j`.
+    fn note(r: *R, j: u32, ra: usize, leaf: bool) void {
+        const n = r.x.nodes[j];
+        r.src.append(r.gpa, .{ .ra = @intCast(ra), .rb = @intCast(r.text.items.len), .sa = n.sa, .sb = n.sb, .pad = n.pad, .leaf = leaf }) catch @panic("OOM");
+    }
 
     fn put(r: *R, s: []const u8, st: Style) void {
         if (s.len == 0) return;
@@ -132,6 +148,7 @@ const R = struct {
         var j = from;
         while (j < to) {
             const n = r.x.nodes[j];
+            const ra = r.text.items.len;
             switch (n.kind) {
                 .text => r.put(r.x.text(j), st),
                 // Raw HTML shows as text, so that nothing hides in it.
@@ -178,6 +195,10 @@ const R = struct {
                     r.images.append(r.gpa, .{ .start = @intCast(a), .end = @intCast(r.text.items.len), .url = r.x.text(j), .pending = n.pending }) catch @panic("OOM");
                 },
             }
+            r.note(j, ra, switch (n.kind) {
+                .emph, .strong, .strike, .link, .image => false,
+                else => true,
+            });
             j = n.next;
         }
     }
@@ -192,6 +213,7 @@ pub fn render(gpa: std.mem.Allocator, x: *const inl.Inlines, pal: Palette) Rende
         .spans = r.spans.toOwnedSlice(gpa) catch @panic("OOM"),
         .links = r.links.toOwnedSlice(gpa) catch @panic("OOM"),
         .images = r.images.toOwnedSlice(gpa) catch @panic("OOM"),
+        .src = r.src.toOwnedSlice(gpa) catch @panic("OOM"),
         .key = pal.key(),
     };
 }

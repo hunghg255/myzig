@@ -73,7 +73,8 @@ pub fn closeBracket(p: *Parser) void {
         _ = p.addText("]");
         return;
     }
-    const link = p.newNode(.{ .kind = if (opener.image) .image else .link });
+    // From its `[` (or `![`) to the end of what was read.
+    const link = p.newNode(.{ .kind = if (opener.image) .image else .link, .sa = p.n(opener.node).sa, .sb = @intCast(p.pos), .spanned = true });
     if (def) |df| {
         const r = p.str(df.dest);
         const t = p.str(df.title);

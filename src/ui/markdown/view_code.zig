@@ -149,6 +149,8 @@ pub fn block(v: *view.V, i: u32) void {
     for (cv.lines.items, 0..) |ln, k| {
         c.next_key_int = k;
         const s = if (ln.b > ln.a) content[ln.a..ln.b] else " ";
-        found += @import("view_find.zig").leaf(v, i, found, s, cv.spans.items[ln.sa..ln.sb], style, v.fg).n;
+        const lf = @import("view_find.zig").leaf(v, i, found, s, cv.spans.items[ln.sa..ln.sb], style, v.fg);
+        found += lf.n;
+        v.mapLeaf(lf.idx, .{ .d = v.d, .i = i, .kind = .code, .base = ln.a, .len = ln.b -| ln.a });
     }
 }

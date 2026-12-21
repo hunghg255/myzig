@@ -25,6 +25,7 @@ const table = @import("view_table.zig");
 const chunks = @import("view_chunks.zig");
 const alerts = @import("alerts.zig");
 const find_mod = @import("view_find.zig");
+const source_map = @import("source_map.zig");
 const Context = ctx_mod.Context;
 const Color = types.Color;
 const TextStyle = types.TextStyle;
@@ -104,6 +105,10 @@ pub const Options = struct {
     size: f32 = 14,
     leading: f32 = 1.45,
     selectable: bool = true,
+    /// Copy (⌘C) takes a selection made in it as the Markdown it was
+    /// written in, `**` and all, rather than the text shown
+    /// (`source_map.zig`). `ui.selectionSource` gives it either way.
+    copy_markdown: bool = false,
     /// Code blocks wrap their long lines, rather than clipping them.
     wrap_code: bool = true,
     /// Colors code blocks in the languages the highlighter knows.
@@ -214,6 +219,16 @@ pub const V = struct {
         g.destroy(r);
     }
 
+    /// Notes how text box `idx` maps to the source, while there is a
+    /// selection to copy (`source_map.zig`).
+    pub fn mapLeaf(v: *V, idx: u32, leaf: source_map.Leaf) void {
+        const c = v.c;
+        if (!c.selection.active()) return;
+        const l = c.alloc().create(source_map.Leaf) catch return;
+        l.* = leaf;
+        c.selection.sources.put(c.gpa, c.node(idx).id, .{ .source = v.d.src.items, .ctx = l, .map = source_map.map, .copy = v.opts.copy_markdown }) catch {};
+    }
+
     /// A box of text with spans; its index.
     pub fn textLeaf(v: *V, str: []const u8, spans: []const Span, style: TextStyle, color: Color) u32 {
         const width: types.Length = if (style.wrap) .fill else .auto;
@@ -233,6 +248,7 @@ pub const V = struct {
         // A paragraph of images alone shows them, not their descriptions.
         if (!any or !imagesOnly(r)) {
             const idx = find_mod.leaf(v, i, 0, r.text, r.spans, style, color).idx;
+            v.mapLeaf(idx, .{ .d = v.d, .i = i, .kind = .inline_text, .r = r });
             if (r.links.len > 0) v.links(idx, r, style);
         }
         for (shown) |s| if (s) |im| {
@@ -307,7 +323,8 @@ pub const V = struct {
             .code_block => code.block(v, i),
             .html_block => {
                 const content = v.d.cacheOf(i).content;
-                _ = find_mod.leaf(v, i, 0, content, &.{}, .{ .size = v.em * 0.9, .mono = true, .wrap = true, .leading = 1.3 }, v.pal.muted);
+                const idx = find_mod.leaf(v, i, 0, content, &.{}, .{ .size = v.em * 0.9, .mono = true, .wrap = true, .leading = 1.3 }, v.pal.muted).idx;
+                v.mapLeaf(idx, .{ .d = v.d, .i = i, .kind = .code, .len = @intCast(content.len) });
             },
             .quote => {
                 const alert = alerts.of(v.d, i);
@@ -357,7 +374,7 @@ pub const V = struct {
         while (it.next()) |item| : (n += 1) {
             c.next_key_int = v.d.block(item).start;
             _ = c.open(.{ .direction = .row, .width = .fill, .gap = v.em * 0.35 }, null);
-            v.marker(b, v.d.block(item).task, n);
+            v.marker(b, item, n);
             _ = c.open(.{ .grow = 1, .gap = gap }, null);
             v.children(item);
             c.end();
@@ -367,8 +384,10 @@ pub const V = struct {
         c.end();
     }
 
-    fn marker(v: *V, list_b: doc.Block, task: doc.Task, n: u32) void {
+    fn marker(v: *V, list_b: doc.Block, item: u32, n: u32) void {
         const c = v.c;
+        const task = v.d.block(item).task;
+        const leaf: source_map.Leaf = .{ .d = v.d, .i = item, .kind = .marker };
         const lh = @ceil(c.text.font(v.body()).lineHeight() * v.opts.leading);
         const w = if (list_b.ordered) v.em * 1.7 else v.em * 1.1;
         _ = c.open(.{ .direction = .row, .width = .{ .px = w }, .height = .{ .px = lh }, .align_items = .center, .justify = .end }, null);
@@ -377,18 +396,18 @@ pub const V = struct {
             const on = task == .checked;
             const s = @round(v.em * 0.95);
             _ = c.open(.{ .width = .{ .px = s }, .height = .{ .px = s }, .radius = 3, .border = if (on) v.pal.accent else v.pal.border, .background = if (on) v.pal.accent else null, .align_items = .center, .justify = .center }, null);
-            if (on) _ = c.leaf(.{}, .{ .text = .{ .str = "✓", .style = .{ .size = s * 0.75, .weight = .bold }, .color = c.theme.accent_text } }, null);
+            if (on) v.mapLeaf(c.leaf(.{}, .{ .text = .{ .str = "✓", .style = .{ .size = s * 0.75, .weight = .bold }, .color = c.theme.accent_text } }, null), leaf);
             // Under way: a bar across, as a mixed checkbox shows.
             if (task == .partial) _ = c.leaf(.{ .width = .{ .px = @round(s * 0.5) }, .height = .{ .px = 2 }, .radius = 1, .background = v.pal.accent }, .none, null);
             c.end();
             return;
         }
         if (list_b.ordered) {
-            _ = c.leaf(.{}, .{ .text = .{ .str = c.print("{d}{c}", .{ n, list_b.marker }), .style = .{ .size = v.em }, .color = v.pal.muted } }, null);
+            v.mapLeaf(c.leaf(.{}, .{ .text = .{ .str = c.print("{d}{c}", .{ n, list_b.marker }), .style = .{ .size = v.em }, .color = v.pal.muted } }, null), leaf);
             return;
         }
         const bullets = [_][]const u8{ "•", "◦", "▪" };
-        _ = c.leaf(.{}, .{ .text = .{ .str = bullets[(v.depth - 1) % 3], .style = .{ .size = v.em }, .color = v.pal.muted } }, null);
+        v.mapLeaf(c.leaf(.{}, .{ .text = .{ .str = bullets[(v.depth - 1) % 3], .style = .{ .size = v.em }, .color = v.pal.muted } }, null), leaf);
     }
 };
 

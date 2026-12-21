@@ -95,6 +95,7 @@ const Table = struct {
                 const st = cellStyle(v, header, wrap);
                 const rd = v.rendered(cell);
                 const idx = @import("view_find.zig").leaf(v, cell, 0, rd.text, rd.spans, st, v.fg).idx;
+                v.mapLeaf(idx, .{ .d = v.d, .i = cell, .kind = .cell, .r = rd });
                 if (rd.links.len > 0) v.links(idx, rd, st);
                 c.end();
             }

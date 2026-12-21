@@ -129,6 +129,7 @@ exactly.
 | `size` | 14 | the size of body text; headings, code and spacing scale with it |
 | `leading` | 1.45 | line height, in sizes |
 | `selectable` | true | text can be selected and copied |
+| `copy_markdown` | false | Copy takes a selection as the Markdown it was written in ([below](#copying-as-markdown)) |
 | `wrap_code` | true | code blocks wrap long lines rather than clipping them |
 | `syntax` | true | color code blocks in the languages the highlighter knows |
 | `highlighter` | null | a `ui.MarkdownHighlighter` of your own |
@@ -149,6 +150,33 @@ number interrupt a paragraph. Models write steps that way: `Then:` and
 `2. Run it` on the next line. CommonMark lets only `1.` do it. `tagfilter` is GitHub's: as
 HTML, the document escapes the raw tags a browser reads to their end
 (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
+
+## Copying as Markdown
+
+Each text the view draws knows where it came from in the source. With
+`copy_markdown`, Copy (⌘C) puts the Markdown between the selection's
+ends on the clipboard instead of the text shown, as a chat app's reply
+pasted into an editor wants:
+
+- Inside a paragraph an end maps through the inline it falls in: text
+  byte for byte, code spans and math inside their markers, escapes and
+  entities as written (`\*`, `&amp;`).
+- Emphasis, a link, an image, a code span or math wholly selected brings
+  its markers: `**bold**`, `[docs](https://…)`. Part of one is its text.
+- An end at the start of a block takes its line from the start: a
+  heading's `#`, an item's `-` or `1.`, a quote's `>`. One at its end
+  takes the rest of the block, a fenced block's closing fence too.
+- A list's bullet or number as an end is the item's line.
+
+`ui.selectionSource(c)` gives the same, with or without the option, for a
+"Copy as Markdown" command; null when an end is outside the view (or out
+of view in a long, [virtualized](#what-is-shown) document) — Copy then
+takes the text shown.
+
+```zig
+// ⇧⌘C: Copy as Markdown, whatever `copy_markdown` says.
+if (c.shortcut(.{ .key = 'c', .cmd = true, .shift = true })) if (ui.selectionSource(c)) |s| c.clipboard.write(c.clipboard.ctx, s);
+```
 
 ## What it returns
 

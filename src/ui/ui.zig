@@ -124,6 +124,11 @@ pub const FollowGlide = @import("follow_glide.zig").FollowGlide;
 /// The rows chosen in a list or a table (`ListOptions.choice`,
 /// `TableState.selection`): `selection_set.zig`.
 pub const Selection = @import("selection_set.zig").Selection;
+/// The page's selection as the source its texts show (Markdown's), when
+/// both its ends are in one: for a "Copy as Markdown" command.
+pub fn selectionSource(c: *Context) ?[]const u8 {
+    return c.selection.sourceText(false);
+}
 pub const SelectionKey = @import("selection_set.zig").Key;
 pub const ListChoice = @import("selection_set.zig").Choice;
 pub const ListResult = @import("list_select.zig").Result;

@@ -119,6 +119,7 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 | `size` | 14 | cỡ chữ thân bài; heading, code và khoảng cách co giãn theo nó |
 | `leading` | 1.45 | chiều cao dòng, tính theo cỡ chữ |
 | `selectable` | true | chữ chọn và copy được |
+| `copy_markdown` | false | Copy lấy vùng chọn dưới dạng Markdown gốc ([bên dưới](#copying-as-markdown)) |
 | `wrap_code` | true | code block xuống dòng với dòng dài thay vì cắt bớt |
 | `syntax` | true | tô màu code block với các ngôn ngữ mà bộ tô màu biết |
 | `highlighter` | null | một `ui.MarkdownHighlighter` của riêng bạn |
@@ -135,6 +136,24 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 `any_number_interrupts`, mặc định tắt, cho một danh sách có số bắt đầu từ số bất kỳ ngắt một đoạn văn. Model hay viết các bước như vậy: `Then:` rồi `2. Run it` ở dòng kế. CommonMark chỉ cho `1.` làm vậy.
 
 <a id="what-it-returns"></a>
+
+<a id="copying-as-markdown"></a>
+
+## Copy dưới dạng Markdown
+
+Mỗi đoạn chữ view vẽ ra đều biết nó đến từ đâu trong source. Với `copy_markdown`, Copy (⌘C) đưa vào clipboard phần Markdown nằm giữa hai đầu vùng chọn thay cho chữ đang hiện, như khi dán câu trả lời của một app chat vào editor:
+
+- Trong một đoạn văn, mỗi đầu được ánh xạ qua inline chứa nó: chữ thường khớp từng byte, code span và math tính bên trong dấu của chúng, escape và entity giữ như khi viết (`\*`, `&amp;`).
+- Emphasis, link, ảnh, code span hay math được chọn trọn vẹn thì kèm dấu của nó: `**bold**`, `[docs](https://…)`. Chọn một phần thì chỉ lấy chữ.
+- Một đầu nằm ở đầu block thì lấy cả dòng từ đầu: dấu `#` của heading, `-` hay `1.` của item, `>` của trích dẫn. Một đầu ở cuối block thì lấy phần còn lại của block, kể cả fence đóng của code block.
+- Bullet hay số thứ tự của danh sách làm một đầu thì là dòng của item đó.
+
+`ui.selectionSource(c)` trả về cùng kết quả, có hay không có tùy chọn, cho một lệnh "Copy as Markdown"; trả về null khi một đầu nằm ngoài view (hoặc ngoài cửa sổ trong một tài liệu dài được [ảo hoá](#what-is-shown)) — khi đó Copy lấy chữ đang hiện.
+
+```zig
+// ⇧⌘C: Copy dưới dạng Markdown, bất kể `copy_markdown`.
+if (c.shortcut(.{ .key = 'c', .cmd = true, .shift = true })) if (ui.selectionSource(c)) |s| c.clipboard.write(c.clipboard.ctx, s);
+```
 
 ## Giá trị trả về
 

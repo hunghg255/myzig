@@ -11,6 +11,17 @@ const text_mod = @import("text.zig");
 
 pub const Point = struct { id: u64, at: usize };
 
+/// How a selectable text's bytes map to a source it shows (Markdown's,
+/// `markdown/source_map.zig`): `map(ctx, at, end, other)` is byte `at` (as
+/// the selection's start, or its `end`) in `source`; `other` is the other
+/// end when it is in the same text. `copy`: Copy takes the source.
+pub const Source = struct {
+    source: []const u8,
+    ctx: *const anyopaque,
+    map: *const fn (ctx: *const anyopaque, at: usize, end: bool, other: ?usize) usize,
+    copy: bool = false,
+};
+
 pub const Selection = struct {
     anchor: ?Point = null,
     focus: ?Point = null,
@@ -39,8 +50,12 @@ pub const Selection = struct {
     /// button, a pill over the text), if any: texts before it in the tree
     /// are under it, and the pointer is not on them.
     cover: ?u32 = null,
+    /// This frame's texts that map to a source, by id (set while a
+    /// selection is made).
+    sources: std.AutoHashMapUnmanaged(u64, Source) = .empty,
 
     pub fn deinit(s: *Selection, gpa: std.mem.Allocator) void {
+        s.sources.deinit(gpa);
         s.order.deinit(gpa);
         s.next_order.deinit(gpa);
         s.text.deinit(gpa);
@@ -51,6 +66,36 @@ pub const Selection = struct {
         s.anchor = null;
         s.focus = null;
         s.text.clearRetainingCapacity();
+    }
+
+    /// Whether there is a selection a text can map: texts call
+    /// `Context.mapSource` only then.
+    pub fn active(s: *const Selection) bool {
+        return s.anchor != null and s.focus != null;
+    }
+
+    /// The selection's ends in reading order, or null.
+    pub fn ends(s: *const Selection) ?[2]Point {
+        var lo = s.anchor orelse return null;
+        var hi = s.focus orelse return null;
+        if (s.before(hi, lo)) std.mem.swap(Point, &lo, &hi);
+        return .{ lo, hi };
+    }
+
+    /// The source between the selection's ends, when both are in texts
+    /// mapping to the same one (`Source`); null otherwise. `copying`: only
+    /// if they ask Copy to take it.
+    pub fn sourceText(s: *const Selection, copying: bool) ?[]const u8 {
+        const e = s.ends() orelse return null;
+        const a = s.sources.get(e[0].id) orelse return null;
+        const b = s.sources.get(e[1].id) orelse return null;
+        if (a.source.ptr != b.source.ptr or a.source.len != b.source.len) return null;
+        if (copying and !(a.copy and b.copy)) return null;
+        const same = e[0].id == e[1].id;
+        const lo = a.map(a.ctx, e[0].at, false, if (same) e[1].at else null);
+        const hi = b.map(b.ctx, e[1].at, true, if (same) e[0].at else null);
+        if (hi <= lo or hi > a.source.len) return null;
+        return a.source[lo..hi];
     }
 
     fn before(s: *const Selection, a: Point, b: Point) bool {

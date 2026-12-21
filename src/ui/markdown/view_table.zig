@@ -1,15 +1,19 @@
 //! Tables: a grid of cells whose columns are as wide as their widest
 //! text, up to `Options.max_column_width` (wider text wraps), aligned as
 //! the delimiter row says, the header row shaded and bold, rows striped.
-//! Wider than the page, it scrolls sideways (Shift and the wheel, or its
-//! bar); the wheel alone scrolls the page over it.
+//! Too wide for the page, the widest columns wrap first, down to their
+//! longest words (`table_layout.zig`, a browser's automatic layout); only
+//! then is it wider than the page, and scrolls sideways (Shift and the
+//! wheel, or its bar); the wheel alone scrolls the page over it.
 //!
 //! A table growing as a reply streams measures each cell once (its width
 //! is kept with its rendered text), and its settled rows are kept in
 //! groups by `ui.memo` (`view_chunks.zig`): a token costs its last row.
 //! Past `Options.max_table_cells` cells, the rows left are summed up in a
 //! last row whose Copy button copies the whole table's Markdown.
+const std = @import("std");
 const types = @import("../types.zig");
+const table_layout = @import("table_layout.zig");
 const text_mod = @import("../text.zig");
 const memo_mod = @import("../memo.zig");
 const widgets = @import("../widgets.zig");
@@ -38,11 +42,25 @@ fn natural(v: *view.V, cell: u32, header: bool) f32 {
     return r.width;
 }
 
+/// The width of a cell's longest word, measured once.
+fn narrowest(v: *view.V, cell: u32, header: bool) f32 {
+    const r = v.rendered(cell);
+    if (r.fit >= 0) return r.fit;
+    const st = cellStyle(v, header, false);
+    var w: f32 = 0;
+    var words = std.mem.tokenizeAny(u8, r.text, " \t\n");
+    while (words.next()) |word| w = @max(w, v.c.text.width(word, st));
+    r.fit = @ceil(w);
+    return r.fit;
+}
+
 const Table = struct {
     v: *view.V,
     aligns: []const @import("document.zig").Align,
     columns: usize,
+    /// Each column's width, and whether its text wraps at it.
     widths: [64]f32 = @splat(0),
+    wraps: [64]bool = @splat(false),
     pad_x: f32,
     pad_y: f32,
 
@@ -66,8 +84,8 @@ const Table = struct {
             var k: usize = 0;
             while (cells.next()) |cell| : (k += 1) {
                 if (k >= t.columns) break;
-                const wrap = t.widths[k] > v.opts.max_column_width;
-                const w = @min(t.widths[k], v.opts.max_column_width) + 2 * t.pad_x;
+                const wrap = t.wraps[k];
+                const w = t.widths[k] + 2 * t.pad_x;
                 const al: types.Align = switch (t.aligns[k]) {
                     .none, .left => .start,
                     .center => .center,
@@ -76,7 +94,8 @@ const Table = struct {
                 _ = c.open(.{ .width = .{ .px = w }, .padding = .xy(t.pad_x, t.pad_y), .align_items = al }, null);
                 const st = cellStyle(v, header, wrap);
                 const rd = v.rendered(cell);
-                const idx = v.textLeaf(rd.text, rd.spans, st, v.fg);
+                const idx = @import("view_find.zig").leaf(v, cell, 0, rd.text, rd.spans, st, v.fg).idx;
+                v.mapLeaf(idx, .{ .d = v.d, .i = cell, .kind = .cell, .r = rd });
                 if (rd.links.len > 0) v.links(idx, rd, st);
                 c.end();
             }
@@ -106,6 +125,8 @@ pub fn block(v: *view.V, i: u32) void {
     var t: Table = .{ .v = v, .aligns = aligns, .columns = @min(aligns.len, 64), .pad_x = v.em * 0.6, .pad_y = v.em * 0.35 };
     // The rows shown: as many as `max_table_cells` holds, at least one.
     const max_rows = @max(1, v.opts.max_table_cells / @max(1, @as(u32, @intCast(t.columns))));
+    var natural_w: [64]f32 = @splat(0);
+    var fit_w: [64]f32 = @splat(0);
     var shown: u32 = 0;
     var end = i + 1;
     var more: usize = 0;
@@ -120,14 +141,29 @@ pub fn block(v: *view.V, i: u32) void {
         var cells = d.children(r);
         var k: usize = 0;
         while (cells.next()) |cell| : (k += 1) if (k < t.columns) {
-            t.widths[k] = @max(t.widths[k], natural(v, cell, d.block(r).header));
+            const header = d.block(r).header;
+            natural_w[k] = @max(natural_w[k], natural(v, cell, header));
+            fit_w[k] = @max(fit_w[k], narrowest(v, cell, header));
         };
     }
-    var total: f32 = 0;
-    for (t.widths[0..t.columns]) |w| total += @min(w, v.opts.max_column_width) + 2 * t.pad_x;
     // Cut short, the rows not shown are summed up under it.
     if (more > 0) _ = c.open(.{ .width = .fill, .gap = v.em * 0.4 }, null);
     defer if (more > 0) moreRows(v, i, more);
+    // Fitted to the width its box had (the page's, the first time).
+    const box_id = c.peekId(null);
+    const avail = if (c.rects.get(box_id)) |rc| rc.w else blk: {
+        c.animationFrame();
+        break :blk if (c.rects.get(v.box)) |rc| rc.w else c.size.w;
+    };
+    const cols = t.columns;
+    for (natural_w[0..cols]) |*w| w.* = @min(w.*, v.opts.max_column_width);
+    table_layout.widths(natural_w[0..cols], fit_w[0..cols], avail - 2 - @as(f32, @floatFromInt(cols)) * 2 * t.pad_x, t.widths[0..cols]);
+    var total: f32 = 0;
+    for (t.widths[0..cols], natural_w[0..cols], 0..) |w, nat, k| {
+        t.widths[k] = @ceil(w);
+        t.wraps[k] = t.widths[k] < nat;
+        total += t.widths[k] + 2 * t.pad_x;
+    }
     _ = c.open(.{ .direction = .row, .width = .fill, .scroll = true, .wheel_with_shift = true }, null);
     defer c.end();
     // As wide as its columns, never squeezed to the page's width.
@@ -135,7 +171,7 @@ pub fn block(v: *view.V, i: u32) void {
     defer c.end();
     // Settled rows in groups kept by memos, unless a memo keeps the table.
     const keep = v.state != null and !v.in_memo;
-    const lk = if (keep) memo_mod.hashOf(.{ chunks.look(v), t.widths }) else 0;
+    const lk = if (keep) memo_mod.hashOf(.{ chunks.look(v), t.widths, t.wraps }) else 0;
     var r = i + 1;
     var row_i: usize = 0;
     while (r < end) {

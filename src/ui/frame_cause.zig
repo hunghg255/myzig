@@ -43,7 +43,7 @@ pub fn of(c: *const Context, size: types.Size, scale: f32, theme: *const Theme, 
             c.focus != s.focus or c.active != s.active or c.bar_drag != null or
             c.access.press != 0 or c.access.expand != 0,
         .resize = size.w != c.size.w or size.h != c.size.h or scale != c.scale or
-            c.text.zoom != s.zoom or !same(theme, &c.theme),
+            c.text.zoom != s.zoom or !std.meta.eql(theme.*, c.theme),
         .redraw = s.wanted,
         .hot = c.hot != s.hot or c.hot_path.items.len != s.hot_len,
         .animation = s.animating,
@@ -53,6 +53,8 @@ pub fn of(c: *const Context, size: types.Size, scale: f32, theme: *const Theme, 
 
 /// Byte for byte: a copy is the same, and a field written again may
 /// differ only where it changed (a frame too many, never one too few).
+/// Not for a value passed in anew each frame: its padding is whatever
+/// was there (a theme, after its `dark`, compared by its fields).
 fn same(a: anytype, b: @TypeOf(a)) bool {
     return std.mem.eql(u8, std.mem.asBytes(a), std.mem.asBytes(b));
 }

@@ -80,6 +80,7 @@ const hover = ui.oklch(0.55, 0.19, 255);
 - Các màu cùng độ sáng trông sáng như nhau. Bảng màu gồm nhiều sắc độ ở cùng độ sáng và độ bão hòa sẽ đều nhau, và màu hover của accent là cùng sắc độ nhưng tối hơn một chút.
 - Màu mà sRGB không hiển thị được sẽ giảm độ bão hòa, giữ nguyên độ sáng và sắc độ.
 - `ui.toOklch(color)` chuyển ngược lại, trả về `[3]f32`.
+- `ui.legible(fg, &.{ bg1, bg2 }, 4.5)` là `fg` được làm tối hoặc sáng hơn theo độ sáng Oklch, giữ nguyên sắc độ, cho đến khi đạt tỉ lệ đó trên mọi nền; trả về chính `fg` nếu đã đạt. `ui.contrast(a, b)` là tỉ lệ tương phản WCAG của hai màu.
 
 <a id="state-not-selectors"></a>
 
@@ -144,6 +145,8 @@ _ = try app.newWindow(.{ .title = "Player", .theme = mine, .content = .{ .view =
 ![Nút, switch và slider theo theme của một bảng màu.](../../images/ui/controls.png)
 
 `ui.Palette` là một trong các theme của [shadcn/ui](https://ui.shadcn.com): một nền xám có màu chính riêng, hoặc lấy một trong các accent làm màu chính.
+
+Mọi màu chữ nó đưa ra đều đạt tỉ lệ 4.5:1 của WCAG trên nền trang, card và hàng đang hover, ở cả sáng lẫn tối: xám muted, danger, success, warning, màu chữ accent và chữ trên màu chính. Chỗ nào giá trị của shadcn chưa đủ, độ sáng Oklch của nó được dịch vừa đủ, giữ nguyên sắc độ.
 
 | | |
 |---|---|

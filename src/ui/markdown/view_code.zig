@@ -58,7 +58,7 @@ fn build(v: *view.V, cv: *CodeView, content: []const u8, lang: []const u8, from:
         cv.lines.clearRetainingCapacity();
         cv.spans.clearRetainingCapacity();
     }
-    const builtin = if (v.opts.syntax and v.opts.highlighter == null) hl.language(lang) else null;
+    const builtin = if (v.opts.syntax and v.opts.highlighter == null) hl.languageOrAuto(lang) else null;
     const colors = hl.Colors.of(v.pal.dark);
     while (true) {
         const e = std.mem.indexOfScalarPos(u8, content, at, '\n') orelse content.len;
@@ -113,7 +113,6 @@ pub fn block(v: *view.V, i: u32) void {
     const b = d.block(i).*;
     const content = d.cacheOf(i).content;
     const lang = d.language(i);
-    const cv = codeView(v, i, content, lang);
     const em = v.em;
     _ = c.open(.{ .width = .fill, .background = v.pal.block_bg, .border = v.pal.border, .radius = 8, .padding = .all(em * 0.75), .gap = em * 0.4, .clip = true }, null);
     defer c.end();
@@ -128,12 +127,30 @@ pub fn block(v: *view.V, i: u32) void {
         }
         c.end();
     }
+    // A display equation: its TeX as text (`tex.zig`), centered; Copy
+    // gives the TeX.
+    if (std.ascii.eqlIgnoreCase(lang, "math")) {
+        var out: std.ArrayList(u8) = .empty;
+        @import("tex.zig").toUnicode(c.alloc(), content, &out);
+        _ = c.open(.{ .width = .fill, .align_items = .center, .padding = .{ .top = em * 0.2, .bottom = em * 0.2 } }, null);
+        var lines = std.mem.splitScalar(u8, out.items, '\n');
+        while (lines.next()) |ln| {
+            const t = std.mem.trim(u8, ln, " \t");
+            if (t.len > 0) _ = v.textLeaf(t, &.{}, .{ .size = em * 1.1, .wrap = true, .leading = 1.4 }, v.fg);
+        }
+        c.end();
+        return;
+    }
+    const cv = codeView(v, i, content, lang);
     const style: types.TextStyle = .{ .size = em * 0.9, .mono = true, .wrap = v.opts.wrap_code, .leading = 1.35 };
     _ = c.open(.{ .width = .fill }, null);
     defer c.end();
+    var found: u32 = 0;
     for (cv.lines.items, 0..) |ln, k| {
         c.next_key_int = k;
         const s = if (ln.b > ln.a) content[ln.a..ln.b] else " ";
-        _ = v.textLeaf(s, cv.spans.items[ln.sa..ln.sb], style, v.fg);
+        const lf = @import("view_find.zig").leaf(v, i, found, s, cv.spans.items[ln.sa..ln.sb], style, v.fg);
+        found += lf.n;
+        v.mapLeaf(lf.idx, .{ .d = v.d, .i = i, .kind = .code, .base = ln.a, .len = ln.b -| ln.a });
     }
 }

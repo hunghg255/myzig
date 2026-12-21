@@ -192,6 +192,29 @@ if (c.time - app.count.changed < Counter.ease) c.animationFrame();
 and paint in milliseconds, the passes, the boxes and the instances. The
 [inspector](inspector.md) graphs them for the last 60 frames.
 
+### The HUD
+
+`ui.perfHud(c, &s.hud)`, last in the view (after the inspector and the knobs panel), shows over the window what
+the inspector shows beside it, in every build: frames a second, the last
+90 frames' costs, and the app's memory (what the system counts against
+it: macOS's physical footprint, Windows's private bytes, Linux's
+anonymous resident memory), its resident memory and peak, CPU, threads
+and open files, read once a second (`ui.procstat.usage()`).
+Ctrl+Alt+Cmd+P on macOS, Ctrl+Alt+Shift+P elsewhere, shows and hides it.
+Hidden it costs a key check.
+
+### Knobs
+
+`s.knobs.number("spring.stiffness", 300, .{ .min = 50, .max = 1000 })`
+reads a value where a constant was; `choice` and `toggle` read labels and
+switches. `ui.knobsPanel(c, &s.knobs)`, last in the view, opens on
+Ctrl+Alt+Cmd+K (Ctrl+Alt+Shift+K) at the window's right: the knobs by
+group (what comes before the first dot), a filter, a slider, segments or
+a switch each, Reset, and Copy, which puts the values that differ from
+their defaults on the clipboard to write back into the code. As the
+inspector, the panel is in debug builds only; elsewhere a knob is its
+default.
+
 ### The frame log
 
 ```sh

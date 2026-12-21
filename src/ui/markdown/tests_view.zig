@@ -200,7 +200,8 @@ test "a table wider than the page scrolls sideways, and the wheel scrolls the pa
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(testing.allocator);
     try buf.appendSlice(testing.allocator, "| Scenario | bm-ui | antd | ratio |\n|---|---|---|---|\n");
-    for (0..30) |_| try buf.appendSlice(testing.allocator, "| Mount 200 Input / Button / Tag | 13,9 / 10,8 / 3,7 | 85,2 / 30,3 / 12,3 | 0,2-0,4x (faster) |\n");
+    // Words too long to wrap the table to the page.
+    for (0..30) |_| try buf.appendSlice(testing.allocator, "| Mount-200-Input/Button/Tag | 13,9/10,8/3,7 | 85,2/30,3/12,3 | 0,2-0,4x(faster) |\n");
     var p = page(buf.items);
     defer p.state.deinit();
     var t: ui.Tester = undefined;
@@ -219,6 +220,23 @@ test "a table wider than the page scrolls sideways, and the wheel scrolls the pa
     t.scroll(100, 200, -120);
     t.ctx.input.shift = false;
     try testing.expect(t.findText("ratio").?.x < ratio.x - 1);
+}
+
+test "a table too wide for the page wraps its widest columns first" {
+    const src = "| # | Name | What it does |\n|---|---|---|\n| 1 | parser | Reads the reply as it streams in and keeps the blocks before its end as they were |\n| 2 | view | Shows the blocks |\n";
+    var p = page(src);
+    defer p.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 420, .height = 400 });
+    defer t.deinit();
+    t.frame();
+    // Every column on the page; the long one wraps, the short ones do not.
+    const what = t.findText("What it does").?;
+    try testing.expect(what.x + what.w <= 420);
+    try testing.expect(t.findText("parser").?.h < 30);
+    const long = boxWith(&t, "Reads the reply").?;
+    try testing.expect(long.x + long.w <= 420);
+    try testing.expect(long.h >= 2 * t.findText("parser").?.h - 0.5);
 }
 
 test "a code line longer than max_highlight_line shows plain" {

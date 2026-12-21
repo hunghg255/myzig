@@ -53,22 +53,33 @@ pub const Link = struct {
     pending: bool,
 };
 
+/// Bytes [ra, rb) of the rendered text and the inline they came from:
+/// its bytes [sa, sb) in the block's content, `pad` of them markers before
+/// its text. A `leaf` is text, code, math or a break; otherwise it is
+/// emphasis, a link or an image around leaves.
+pub const Piece = struct { ra: u32, rb: u32, sa: u32, sb: u32, pad: u8 = 0, leaf: bool };
+
 pub const Rendered = struct {
     text: []u8 = &.{},
     spans: []Span = &.{},
     links: []Link = &.{},
     /// The images: their destinations, and their descriptions in `text`.
     images: []Link = &.{},
+    /// Where its text came from in the block's content (`source_map.zig`).
+    src: []Piece = &.{},
     key: u64 = 0,
     /// Its width on one line, as a table cell measures it; negative
     /// until measured.
     width: f32 = -1,
+    /// The width of its longest word: as narrow as it can wrap to.
+    fit: f32 = -1,
 
     pub fn deinit(r: *Rendered, gpa: std.mem.Allocator) void {
         gpa.free(r.text);
         gpa.free(r.spans);
         gpa.free(r.links);
         gpa.free(r.images);
+        gpa.free(r.src);
         r.* = .{};
     }
 };
@@ -80,9 +91,10 @@ const Style = struct {
     strike: bool = false,
     link: bool = false,
     image: bool = false,
+    math: bool = false,
 
     fn plain(s: Style) bool {
-        return !(s.bold or s.italic or s.code or s.strike or s.link or s.image);
+        return !(s.bold or s.italic or s.code or s.strike or s.link or s.image or s.math);
     }
 };
 
@@ -94,6 +106,13 @@ const R = struct {
     spans: std.ArrayList(Span) = .empty,
     links: std.ArrayList(Link) = .empty,
     images: std.ArrayList(Link) = .empty,
+    src: std.ArrayList(Piece) = .empty,
+
+    /// Notes that the text from `ra` came from inline `j`.
+    fn note(r: *R, j: u32, ra: usize, leaf: bool) void {
+        const n = r.x.nodes[j];
+        r.src.append(r.gpa, .{ .ra = @intCast(ra), .rb = @intCast(r.text.items.len), .sa = n.sa, .sb = n.sb, .pad = n.pad, .leaf = leaf }) catch @panic("OOM");
+    }
 
     fn put(r: *R, s: []const u8, st: Style) void {
         if (s.len == 0) return;
@@ -107,7 +126,7 @@ const R = struct {
             .weight = if (st.bold) .bold else null,
             .italic = st.italic or st.image,
             .mono = st.code,
-            .background = if (st.code) r.pal.code_bg else null,
+            .background = if (st.code or st.math) r.pal.code_bg else null,
             .underline = st.link,
             .strike = st.strike,
         };
@@ -129,6 +148,7 @@ const R = struct {
         var j = from;
         while (j < to) {
             const n = r.x.nodes[j];
+            const ra = r.text.items.len;
             switch (n.kind) {
                 .text => r.put(r.x.text(j), st),
                 // Raw HTML shows as text, so that nothing hides in it.
@@ -139,6 +159,15 @@ const R = struct {
                     var s = st;
                     s.code = true;
                     r.put(r.x.text(j), s);
+                },
+                // Its TeX as text (`tex.zig`), on a tint as code is.
+                .math, .math_display => {
+                    var s = st;
+                    s.math = true;
+                    var t: std.ArrayList(u8) = .empty;
+                    defer t.deinit(r.gpa);
+                    @import("tex.zig").toUnicode(r.gpa, r.x.text(j), &t);
+                    r.put(t.items, s);
                 },
                 .emph, .strong, .strike => {
                     var s = st;
@@ -166,6 +195,10 @@ const R = struct {
                     r.images.append(r.gpa, .{ .start = @intCast(a), .end = @intCast(r.text.items.len), .url = r.x.text(j), .pending = n.pending }) catch @panic("OOM");
                 },
             }
+            r.note(j, ra, switch (n.kind) {
+                .emph, .strong, .strike, .link, .image => false,
+                else => true,
+            });
             j = n.next;
         }
     }
@@ -180,6 +213,7 @@ pub fn render(gpa: std.mem.Allocator, x: *const inl.Inlines, pal: Palette) Rende
         .spans = r.spans.toOwnedSlice(gpa) catch @panic("OOM"),
         .links = r.links.toOwnedSlice(gpa) catch @panic("OOM"),
         .images = r.images.toOwnedSlice(gpa) catch @panic("OOM"),
+        .src = r.src.toOwnedSlice(gpa) catch @panic("OOM"),
         .key = pal.key(),
     };
 }

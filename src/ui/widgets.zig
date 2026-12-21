@@ -3,6 +3,7 @@
 //! boxes, styled from the theme and animated toward its state.
 const std = @import("std");
 const types = @import("types.zig");
+const oklch = @import("oklch.zig");
 const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
 const Interaction = ctx_mod.Interaction;
@@ -519,12 +520,17 @@ pub fn kbd(c: *Context, str: []const u8) void {
     const th = c.theme;
     _ = c.open(.{ .padding = .xy(5, 1), .radius = 4, .background = th.text.alpha(0.06), .border = th.text.alpha(0.12), .min_width = 18, .align_items = .center }, null);
     defer c.end();
-    text(c, str, .{ .size = 10.5, .weight = .medium, .color = th.muted });
+    // The cap's shade under the muted gray, on a card or the page.
+    const caps = [_]Color{ th.surface.mix(th.text, 0.06), th.background.mix(th.text, 0.06) };
+    text(c, str, .{ .size = 10.5, .weight = .medium, .color = oklch.legible(th.muted, &caps, 4.6) });
 }
 
 /// A small rounded label.
 pub fn badge(c: *Context, str: []const u8, color: Color) void {
     _ = c.open(.{ .padding = .xy(8, 2), .radius = 10, .background = color.alpha(0.15) }, null);
     defer c.end();
-    text(c, str, .{ .size = 11, .weight = .semibold, .color = color });
+    // Its tint on a card or the page, under the color as text.
+    const th = c.theme;
+    const tints = [_]Color{ th.surface.mix(color, 0.15), th.background.mix(color, 0.15) };
+    text(c, str, .{ .size = 11, .weight = .semibold, .color = oklch.legible(color, &tints, 4.6) });
 }

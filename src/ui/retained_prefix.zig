@@ -85,7 +85,20 @@ pub fn restart(c: *Context, root: Node) void {
 fn keepOrDrop(c: *Context, isl: *Island, live: *std.ArrayList(*Island)) void {
     if (isl.built and !isl.once and isl.seen + isl.linger >= c.frame) {
         live.append(c.alloc(), isl) catch @panic("OOM");
-    } else isl.drop();
+    } else {
+        blank(c, isl);
+        isl.drop();
+    }
+}
+
+/// Empties the boxes an island let go of: their room stays among the
+/// kept boxes until taken back, and their texts were in its memory.
+pub fn blank(c: *Context, isl: *const Island) void {
+    if (!isl.built or isl.base + isl.len > c.nodes.items.len) return;
+    for (c.nodes.items[isl.base..][0..isl.len]) |*n| {
+        n.content = .none;
+        n.interactive = false;
+    }
 }
 
 /// Moves an island's boxes to start at `to`, from wherever they are.

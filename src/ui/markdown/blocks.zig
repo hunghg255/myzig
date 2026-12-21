@@ -5,6 +5,7 @@
 //! appended in document order, so a block is closed (its `next` known)
 //! before anything after it is added.
 const std = @import("std");
+const math = @import("math.zig");
 const doc = @import("document.zig");
 const bs = @import("block_scan.zig");
 const scan = @import("scan.zig");
@@ -190,7 +191,11 @@ pub const Parser = struct {
             }
             return .no;
         }
-        if (p.indent <= 3 and p.peek(p.first_nonspace) == cb.p.fence_char and bs.fenceClose(p.line, p.first_nonspace, cb.p.fence_char) >= cb.p.fence_len) return .closed;
+        // A display equation's: closed alone on a line, or by a blank one.
+        if (cb.p.fence_char == '$' or cb.p.fence_char == '\\') {
+            if (p.blank) return .no;
+            if (p.indent <= 3 and math.fenceCloses(p.line, p.first_nonspace, cb.p.fence_char)) return .closed;
+        } else if (p.indent <= 3 and p.peek(p.first_nonspace) == cb.p.fence_char and bs.fenceClose(p.line, p.first_nonspace, cb.p.fence_char) >= cb.p.fence_len) return .closed;
         var i = cb.p.fence_offset;
         while (i > 0 and spaceOrTab(p.peek(p.offset))) : (i -= 1) p.advance(1, true);
         return .yes;
@@ -227,6 +232,20 @@ pub const Parser = struct {
                 p.advance(fns + level - p.offset, false);
                 container = p.addChild(container, .heading, fns);
                 p.b(container).level = level;
+            } else if (!indented and p.d.ext.math and math.fenceOpen(p.line, fns) != 0) {
+                // A display equation: a code block of language `math`.
+                const close = math.fenceOpen(p.line, fns);
+                const fence_offset = fns - p.offset;
+                container = p.addChild(container, .code_block, fns);
+                const cb = p.b(container);
+                cb.fenced = true;
+                cb.p.fence_char = close;
+                cb.p.fence_offset = @intCast(fence_offset);
+                const from: u32 = @intCast(p.d.strings.items.len);
+                p.d.strings.appendSlice(p.d.gpa, "math") catch @panic("OOM");
+                cb.info = .{ from, @intCast(p.d.strings.items.len) };
+                p.advance(p.line.len - p.offset, false);
+                p.skip_line = true;
             } else if (!indented and bs.fenceStart(p.line, fns) > 0) {
                 const n = bs.fenceStart(p.line, fns);
                 const fence_offset = fns - p.offset;
@@ -302,13 +321,17 @@ pub const Parser = struct {
         const it = p.b(container);
         it.p.marker_offset = @intCast(indent);
         it.p.padding = @intCast(padding);
-        // A task list item: [ ] or [x] then a space.
+        // A task list item: [ ], [x] or [~] then a space.
         if (p.d.ext.task_lists) {
             const r = p.line[p.offset..];
             if (r.len >= 4 and r[0] == '[' and r[2] == ']' and spaceOrTab(r[3]) and std.mem.trim(u8, r[4..], " \t").len > 0) {
                 const t = r[1];
-                if (t == ' ' or t == 'x' or t == 'X') {
-                    it.task = if (t == ' ') .unchecked else .checked;
+                if (t == ' ' or t == 'x' or t == 'X' or t == '~') {
+                    it.task = switch (t) {
+                        ' ' => .unchecked,
+                        '~' => .partial,
+                        else => .checked,
+                    };
                     p.advance(3, false);
                 }
             }

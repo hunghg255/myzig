@@ -47,7 +47,8 @@ pub const Theme = struct {
     pub fn accentInk(t: Theme) Color {
         const a = lightness(t.accent);
         const s = lightness(t.surface);
-        return if (@abs(a - s) < 0.45) t.accent.mix(t.text, 0.55) else t.accent;
+        const ink = if (@abs(a - s) < 0.45) t.accent.mix(t.text, 0.55) else t.accent;
+        return @import("oklch.zig").legible(ink, &.{ t.surface, t.background, t.surface_hover }, 4.6);
     }
 
     fn lightness(c: Color) f32 {

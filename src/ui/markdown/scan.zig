@@ -73,31 +73,6 @@ pub fn cpAt(s: []const u8, i: usize) u21 {
     return utf8.decode(s[i .. i + n]) catch s[i];
 }
 
-const Entity = struct { name: []const u8, value: []const u8 };
-
-/// The named entities read: those of prose, and the spec's examples. Others stay text.
-const entities = [_]Entity{
-    .{ .name = "amp", .value = "&" },           .{ .name = "lt", .value = "<" },                   .{ .name = "gt", .value = ">" },
-    .{ .name = "quot", .value = "\"" },         .{ .name = "apos", .value = "'" },                 .{ .name = "nbsp", .value = "\u{a0}" },
-    .{ .name = "copy", .value = "©" },          .{ .name = "reg", .value = "®" },                  .{ .name = "trade", .value = "™" },
-    .{ .name = "hellip", .value = "…" },        .{ .name = "mdash", .value = "—" },                .{ .name = "ndash", .value = "–" },
-    .{ .name = "lsquo", .value = "‘" },         .{ .name = "rsquo", .value = "’" },                .{ .name = "ldquo", .value = "“" },
-    .{ .name = "rdquo", .value = "”" },         .{ .name = "laquo", .value = "«" },                .{ .name = "raquo", .value = "»" },
-    .{ .name = "middot", .value = "·" },        .{ .name = "bull", .value = "•" },                 .{ .name = "deg", .value = "°" },
-    .{ .name = "plusmn", .value = "±" },        .{ .name = "times", .value = "×" },                .{ .name = "divide", .value = "÷" },
-    .{ .name = "frac12", .value = "½" },        .{ .name = "frac14", .value = "¼" },               .{ .name = "frac34", .value = "¾" },
-    .{ .name = "para", .value = "¶" },          .{ .name = "sect", .value = "§" },                 .{ .name = "cent", .value = "¢" },
-    .{ .name = "pound", .value = "£" },         .{ .name = "yen", .value = "¥" },                  .{ .name = "euro", .value = "€" },
-    .{ .name = "auml", .value = "ä" },          .{ .name = "ouml", .value = "ö" },                 .{ .name = "uuml", .value = "ü" },
-    .{ .name = "Auml", .value = "Ä" },          .{ .name = "Ouml", .value = "Ö" },                 .{ .name = "Uuml", .value = "Ü" },
-    .{ .name = "szlig", .value = "ß" },         .{ .name = "eacute", .value = "é" },               .{ .name = "egrave", .value = "è" },
-    .{ .name = "agrave", .value = "à" },        .{ .name = "ccedil", .value = "ç" },               .{ .name = "ntilde", .value = "ñ" },
-    .{ .name = "larr", .value = "←" },          .{ .name = "rarr", .value = "→" },                 .{ .name = "uarr", .value = "↑" },
-    .{ .name = "darr", .value = "↓" },          .{ .name = "harr", .value = "↔" },                 .{ .name = "AElig", .value = "Æ" },
-    .{ .name = "Dcaron", .value = "Ď" },        .{ .name = "HilbertSpace", .value = "ℋ" },         .{ .name = "DifferentialD", .value = "ⅆ" },
-    .{ .name = "ClockwiseContourIntegral", .value = "∲" }, .{ .name = "ngE", .value = "≧̸" }, .{ .name = "ouml", .value = "ö" },
-};
-
 /// The entity or numeric character reference at `s[i]` (an `&`): its
 /// length and its text, written into `buf`.
 pub fn entity(s: []const u8, i: usize, buf: *[8]u8) ?struct { len: usize, text: []const u8 } {
@@ -121,8 +96,8 @@ pub fn entity(s: []const u8, i: usize, buf: *[8]u8) ?struct { len: usize, text: 
     while (j < s.len and j - i <= 32 and std.ascii.isAlphanumeric(s[j])) j += 1;
     if (j >= s.len or s[j] != ';' or j == i + 1) return null;
     const name = s[i + 1 .. j];
-    for (entities) |e| if (std.mem.eql(u8, e.name, name)) return .{ .len = j + 1 - i, .text = e.value };
-    return null;
+    const value = @import("entities.zig").lookup(name) orelse return null;
+    return .{ .len = j + 1 - i, .text = value };
 }
 
 /// `s` with its backslash escapes and entities resolved, appended to `out`.
@@ -308,7 +283,7 @@ fn tagName(s: []const u8, i: usize) usize {
 }
 
 /// Attributes from `i`; returns where they end.
-fn attributes(s: []const u8, i: usize) usize {
+fn attributes(s: []const u8, i: usize, f: *Fails) usize {
     var j = i;
     while (true) {
         const ws = skipSpaces(s, j);
@@ -325,7 +300,7 @@ fn attributes(s: []const u8, i: usize) usize {
             if (v >= s.len) return j;
             if (s[v] == '"' or s[v] == '\'') {
                 const q = s[v];
-                const close = std.mem.indexOfScalarPos(u8, s, v + 1, q) orelse return j;
+                const close = Fails.find(&f.quote[@intFromBool(q == '\'')], s, v + 1, &.{q}) orelse return j;
                 j = close + 1;
             } else {
                 const from = v;
@@ -337,12 +312,41 @@ fn attributes(s: []const u8, i: usize) usize {
     }
 }
 
+/// Where a search for a closer found none, from that offset on: one
+/// starting there or later finds none either, and is not made. Without it,
+/// every `<!--` of a line full of them (or `<?`, `<![CDATA[`, `<!X`, an
+/// open quote) would scan to its end: quadratic in the line.
+pub const Fails = struct {
+    pi: usize = never,
+    comment: usize = never,
+    cdata: usize = never,
+    decl: usize = never,
+    quote: [2]usize = .{ never, never },
+
+    const never = std.math.maxInt(usize);
+
+    /// `needle` searched for in `s` from `from`, unless known missing there.
+    fn find(slot: *usize, s: []const u8, from: usize, needle: []const u8) ?usize {
+        if (from >= slot.*) return null;
+        return std.mem.indexOfPos(u8, s, from, needle) orelse {
+            slot.* = from;
+            return null;
+        };
+    }
+};
+
 /// A raw HTML tag at `s[i]` (a `<`): its end.
 pub fn htmlTag(s: []const u8, i: usize) ?usize {
+    var f: Fails = .{};
+    return htmlTagIn(s, i, &f);
+}
+
+/// As `htmlTag`, with what earlier searches of `s` found missing.
+pub fn htmlTagIn(s: []const u8, i: usize, f: *Fails) ?usize {
     if (i + 1 >= s.len) return null;
     const c = s[i + 1];
     if (std.ascii.isAlphabetic(c)) {
-        var j = attributes(s, tagName(s, i + 1));
+        var j = attributes(s, tagName(s, i + 1), f);
         j = skipSpaces(s, j);
         if (j < s.len and s[j] == '/') j += 1;
         if (j < s.len and s[j] == '>') return j + 1;
@@ -356,7 +360,7 @@ pub fn htmlTag(s: []const u8, i: usize) ?usize {
         return null;
     }
     if (c == '?') {
-        const e = std.mem.indexOfPos(u8, s, i + 2, "?>") orelse return null;
+        const e = Fails.find(&f.pi, s, i + 2, "?>") orelse return null;
         return e + 2;
     }
     if (c == '!') {
@@ -364,15 +368,15 @@ pub fn htmlTag(s: []const u8, i: usize) ?usize {
         if (std.mem.startsWith(u8, rest, "--")) {
             if (std.mem.startsWith(u8, rest[2..], ">")) return i + 5;
             if (std.mem.startsWith(u8, rest[2..], "->")) return i + 6;
-            const e = std.mem.indexOfPos(u8, s, i + 4, "-->") orelse return null;
+            const e = Fails.find(&f.comment, s, i + 4, "-->") orelse return null;
             return e + 3;
         }
         if (std.mem.startsWith(u8, rest, "[CDATA[")) {
-            const e = std.mem.indexOfPos(u8, s, i + 9, "]]>") orelse return null;
+            const e = Fails.find(&f.cdata, s, i + 9, "]]>") orelse return null;
             return e + 3;
         }
         if (rest.len > 0 and std.ascii.isAlphabetic(rest[0])) {
-            const e = std.mem.indexOfScalarPos(u8, s, i + 2, '>') orelse return null;
+            const e = Fails.find(&f.decl, s, i + 2, ">") orelse return null;
             return e + 1;
         }
     }

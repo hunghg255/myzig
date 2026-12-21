@@ -58,6 +58,8 @@ const Gallery = struct {
     overlays: Overlays = .{},
     text: TextPages,
     drawing: Drawing = .{},
+    /// Frames, memory and CPU over the window: Ctrl+Alt+Shift+P (⌃⌥⌘P).
+    hud: ui.PerfHud = .{},
     motion: MotionPage = .{},
     board: Board,
 
@@ -114,6 +116,7 @@ const Gallery = struct {
         g.overlays.toastLayer(c);
         g.board.preview(c);
         g.feedback.layers(c);
+        ui.perfHud(c, &g.hud);
     }
 
     fn sidebar(g: *Gallery, c: *ui.Context) void {
@@ -165,4 +168,8 @@ pub fn main(init: std.process.Init) !void {
         .content = .{ .view = .init(g, Gallery.view) },
     });
     try app.run();
+}
+
+test {
+    _ = @import("audit.zig");
 }

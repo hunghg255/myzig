@@ -23,6 +23,9 @@ const render = @import("render.zig");
 const code = @import("view_code.zig");
 const table = @import("view_table.zig");
 const chunks = @import("view_chunks.zig");
+const alerts = @import("alerts.zig");
+const find_mod = @import("view_find.zig");
+const source_map = @import("source_map.zig");
 const Context = ctx_mod.Context;
 const Color = types.Color;
 const TextStyle = types.TextStyle;
@@ -38,6 +41,21 @@ pub const Markdown = struct {
     /// The chunks of blocks whose images were not read yet: they run
     /// every frame (`view_chunks.zig`).
     volatile_chunks: std.ArrayList(bool) = .empty,
+    /// Each chunk's height as it last showed, and at what width
+    /// (`view_chunks.zig`): what stands in for it out of view.
+    seen: std.ArrayList(Seen) = .empty,
+    /// Where the view's box was last frame: another place means it moved.
+    last_y: f32 = 0,
+    /// Finding (`view_find.zig`): each block's first match, for the query
+    /// and document `find_key` names; the box holding the current match.
+    find_key: u64 = 0,
+    find_base: std.ArrayList(u32) = .empty,
+    find_box: u64 = 0,
+
+    /// `stood`: last frame a box stood in for it, whose height is not its.
+    /// `guess`: the height reckoned at width `guess_w`. `of`: the chunk's
+    /// text, as `view_chunks.zig` tells it (another forgets the rest).
+    pub const Seen = struct { h: f32 = 0, w: f32 = 0, stood: bool = false, guess: f32 = 0, guess_w: f32 = 0, of: u64 = 0 };
 
     pub fn init(gpa: std.mem.Allocator) Markdown {
         return .{ .doc = .init(gpa, .{}) };
@@ -45,6 +63,8 @@ pub const Markdown = struct {
 
     pub fn deinit(m: *Markdown) void {
         m.volatile_chunks.deinit(m.doc.gpa);
+        m.seen.deinit(m.doc.gpa);
+        m.find_base.deinit(m.doc.gpa);
         m.doc.deinit();
     }
 
@@ -85,6 +105,10 @@ pub const Options = struct {
     size: f32 = 14,
     leading: f32 = 1.45,
     selectable: bool = true,
+    /// Copy (⌘C) takes a selection made in it as the Markdown it was
+    /// written in, `**` and all, rather than the text shown
+    /// (`source_map.zig`). `ui.selectionSource` gives it either way.
+    copy_markdown: bool = false,
     /// Code blocks wrap their long lines, rather than clipping them.
     wrap_code: bool = true,
     /// Colors code blocks in the languages the highlighter knows.
@@ -99,6 +123,17 @@ pub const Options = struct {
     max_table_cells: u32 = 4096,
     /// The key of the view's box, as `ui.key` gives.
     key: ?[]const u8 = null,
+    /// With a state, chunks of settled blocks well out of the window are
+    /// not built: a box of the height they last had (or one reckoned from
+    /// their text) stands in for each, so a long document costs what its
+    /// part in view costs. Off builds every block, every frame.
+    virtualize: bool = true,
+    /// Text to find, its case ignored: its matches are marked, and counted
+    /// in `Result.matches` (`view_find.zig`).
+    find: []const u8 = "",
+    /// The match that is current, counted from 0 (past the last, it wraps):
+    /// marked brighter, its box in `Result.found`.
+    find_current: usize = 0,
     /// Reads an image's destination (a local file, as the app resolves
     /// it): it shows under its paragraph, which then leaves out its
     /// description. Null shows descriptions only.
@@ -121,6 +156,12 @@ pub const Result = struct {
     hovered_link: ?[]const u8 = null,
     /// The code a code block's Copy button put on the clipboard.
     copied: ?[]const u8 = null,
+    /// The matches of `Options.find` in the whole document.
+    matches: u32 = 0,
+    /// With a state, where the box holding the current match was last
+    /// frame (window coordinates): scroll it into view. Null until it was
+    /// laid out once.
+    found: ?types.Rect = null,
 };
 
 /// A view being built: shared by the blocks' builders.
@@ -141,6 +182,10 @@ pub const V = struct {
     in_memo: bool = false,
     /// An image shown was not read yet.
     images_pending: bool = false,
+    /// The id of the view's box.
+    box: u64 = 0,
+    /// Finding, when there is a query (`view_find.zig`).
+    find: ?find_mod.Find = null,
     result: Result = .{},
 
     pub fn gpa(v: *const V) std.mem.Allocator {
@@ -174,6 +219,16 @@ pub const V = struct {
         g.destroy(r);
     }
 
+    /// Notes how text box `idx` maps to the source, while there is a
+    /// selection to copy (`source_map.zig`).
+    pub fn mapLeaf(v: *V, idx: u32, leaf: source_map.Leaf) void {
+        const c = v.c;
+        if (!c.selection.active()) return;
+        const l = c.alloc().create(source_map.Leaf) catch return;
+        l.* = leaf;
+        c.selection.sources.put(c.gpa, c.node(idx).id, .{ .source = v.d.src.items, .ctx = l, .map = source_map.map, .copy = v.opts.copy_markdown }) catch {};
+    }
+
     /// A box of text with spans; its index.
     pub fn textLeaf(v: *V, str: []const u8, spans: []const Span, style: TextStyle, color: Color) u32 {
         const width: types.Length = if (style.wrap) .fill else .auto;
@@ -192,7 +247,8 @@ pub const V = struct {
         };
         // A paragraph of images alone shows them, not their descriptions.
         if (!any or !imagesOnly(r)) {
-            const idx = v.textLeaf(r.text, r.spans, style, color);
+            const idx = find_mod.leaf(v, i, 0, r.text, r.spans, style, color).idx;
+            v.mapLeaf(idx, .{ .d = v.d, .i = i, .kind = .inline_text, .r = r });
             if (r.links.len > 0) v.links(idx, r, style);
         }
         for (shown) |s| if (s) |im| {
@@ -261,20 +317,24 @@ pub const V = struct {
         // as text is appended.
         c.next_key_int = b.start;
         switch (b.kind) {
-            .paragraph => v.paragraph(i, v.body(), v.fg),
+            .paragraph => if (!alerts.marked(v.d, i) or v.d.cacheOf(i).content.len > 0) v.paragraph(i, v.body(), v.fg),
             .heading => v.heading(i, b.level),
             .thematic_break => _ = c.leaf(.{ .width = .fill, .height = .{ .px = 1 }, .background = v.pal.border }, .none, null),
             .code_block => code.block(v, i),
             .html_block => {
                 const content = v.d.cacheOf(i).content;
-                _ = v.textLeaf(content, &.{}, .{ .size = v.em * 0.9, .mono = true, .wrap = true, .leading = 1.3 }, v.pal.muted);
+                const idx = find_mod.leaf(v, i, 0, content, &.{}, .{ .size = v.em * 0.9, .mono = true, .wrap = true, .leading = 1.3 }, v.pal.muted).idx;
+                v.mapLeaf(idx, .{ .d = v.d, .i = i, .kind = .code, .len = @intCast(content.len) });
             },
             .quote => {
+                const alert = alerts.of(v.d, i);
+                const ink = if (alert) |a| alertColor(a, v.pal.dark) else v.pal.border;
                 _ = c.open(.{ .direction = .row, .width = .fill, .gap = v.em * 0.75, .align_items = .stretch }, null);
-                _ = c.leaf(.{ .width = .{ .px = 3 }, .radius = 1.5, .background = v.pal.border }, .none, null);
+                _ = c.leaf(.{ .width = .{ .px = 3 }, .radius = 1.5, .background = ink }, .none, null);
                 _ = c.open(.{ .grow = 1, .gap = v.em * 0.6 }, null);
+                if (alert) |a| _ = v.textLeaf(a.title(), &.{}, .{ .size = v.em, .weight = .semibold }, ink);
                 const saved = v.fg;
-                v.fg = v.pal.muted;
+                if (alert == null) v.fg = v.pal.muted;
                 v.children(i);
                 v.fg = saved;
                 c.end();
@@ -284,6 +344,13 @@ pub const V = struct {
             .table => table.block(v, i),
             .root, .item, .table_row, .table_cell => {},
         }
+    }
+
+    /// GitHub's colors for alerts.
+    fn alertColor(a: alerts.Alert, dark: bool) Color {
+        const light = [_]u24{ 0x0969da, 0x1a7f37, 0x8250df, 0x9a6700, 0xcf222e };
+        const night = [_]u24{ 0x4493f8, 0x3fb950, 0xab7df8, 0xd29922, 0xf85149 };
+        return Color.hex(if (dark) night[@backingInt(a)] else light[@backingInt(a)]);
     }
 
     fn heading(v: *V, i: u32, level: u8) void {
@@ -307,7 +374,7 @@ pub const V = struct {
         while (it.next()) |item| : (n += 1) {
             c.next_key_int = v.d.block(item).start;
             _ = c.open(.{ .direction = .row, .width = .fill, .gap = v.em * 0.35 }, null);
-            v.marker(b, v.d.block(item).task, n);
+            v.marker(b, item, n);
             _ = c.open(.{ .grow = 1, .gap = gap }, null);
             v.children(item);
             c.end();
@@ -317,8 +384,10 @@ pub const V = struct {
         c.end();
     }
 
-    fn marker(v: *V, list_b: doc.Block, task: doc.Task, n: u32) void {
+    fn marker(v: *V, list_b: doc.Block, item: u32, n: u32) void {
         const c = v.c;
+        const task = v.d.block(item).task;
+        const leaf: source_map.Leaf = .{ .d = v.d, .i = item, .kind = .marker };
         const lh = @ceil(c.text.font(v.body()).lineHeight() * v.opts.leading);
         const w = if (list_b.ordered) v.em * 1.7 else v.em * 1.1;
         _ = c.open(.{ .direction = .row, .width = .{ .px = w }, .height = .{ .px = lh }, .align_items = .center, .justify = .end }, null);
@@ -327,16 +396,18 @@ pub const V = struct {
             const on = task == .checked;
             const s = @round(v.em * 0.95);
             _ = c.open(.{ .width = .{ .px = s }, .height = .{ .px = s }, .radius = 3, .border = if (on) v.pal.accent else v.pal.border, .background = if (on) v.pal.accent else null, .align_items = .center, .justify = .center }, null);
-            if (on) _ = c.leaf(.{}, .{ .text = .{ .str = "✓", .style = .{ .size = s * 0.75, .weight = .bold }, .color = c.theme.accent_text } }, null);
+            if (on) v.mapLeaf(c.leaf(.{}, .{ .text = .{ .str = "✓", .style = .{ .size = s * 0.75, .weight = .bold }, .color = c.theme.accent_text } }, null), leaf);
+            // Under way: a bar across, as a mixed checkbox shows.
+            if (task == .partial) _ = c.leaf(.{ .width = .{ .px = @round(s * 0.5) }, .height = .{ .px = 2 }, .radius = 1, .background = v.pal.accent }, .none, null);
             c.end();
             return;
         }
         if (list_b.ordered) {
-            _ = c.leaf(.{}, .{ .text = .{ .str = c.print("{d}{c}", .{ n, list_b.marker }), .style = .{ .size = v.em }, .color = v.pal.muted } }, null);
+            v.mapLeaf(c.leaf(.{}, .{ .text = .{ .str = c.print("{d}{c}", .{ n, list_b.marker }), .style = .{ .size = v.em }, .color = v.pal.muted } }, null), leaf);
             return;
         }
         const bullets = [_][]const u8{ "•", "◦", "▪" };
-        _ = c.leaf(.{}, .{ .text = .{ .str = bullets[(v.depth - 1) % 3], .style = .{ .size = v.em }, .color = v.pal.muted } }, null);
+        v.mapLeaf(c.leaf(.{}, .{ .text = .{ .str = bullets[(v.depth - 1) % 3], .style = .{ .size = v.em }, .color = v.pal.muted } }, null), leaf);
     }
 };
 
@@ -355,7 +426,15 @@ pub fn markdown(c: *Context, source: []const u8, opts: Options) Result {
     if (opts.state != null and opts.stream != null) d.setStream(source, opts.stream.?) else d.set(source);
     const pal = render.Palette.of(c.theme);
     var v: V = .{ .c = c, .d = d, .state = opts.state, .opts = opts, .pal = pal, .key = pal.key() ^ @as(u64, @intFromFloat(opts.size * 64)), .em = opts.size, .fg = c.theme.text };
-    _ = c.open(.{ .width = .fill, .gap = opts.size * 0.8, .selectable = opts.selectable }, opts.key);
+    const root = c.open(.{ .width = .fill, .gap = opts.size * 0.8, .selectable = opts.selectable }, opts.key);
+    v.box = c.node(root).id;
+    v.find = find_mod.prepare(&v);
+    if (v.find) |f| {
+        v.result.matches = f.total;
+        if (opts.state) |st| if (f.total > 0 and st.find_box != 0) {
+            v.result.found = c.rects.get(st.find_box);
+        };
+    }
     chunks.blocks(&v);
     c.end();
     return v.result;

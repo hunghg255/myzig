@@ -68,6 +68,8 @@ pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.Array
     var passes: u32 = 0;
     while (true) : (passes += 1) {
         if (c.tracks) |t| t.uses.clearRetainingCapacity();
+        // Each pass's texts map anew (their memory is the pass's).
+        c.selection.sources.clearRetainingCapacity();
         view.build(view.ptr, c);
         if (passes == 0) if (tab) |back| if (!c.shortcut_taken) {
             if (c.moveFocus(back)) c.shortcut_taken = true;
@@ -79,8 +81,10 @@ pub fn full(c: *Context, view: View, ts: *text.TextSystem, instances: *std.Array
     }
     c.linkOverlays();
 
-    // Copy with no field's selection to take: the page's selection.
-    if (c.copy_requested and !c.copy_done and c.selection.text.items.len > 0) c.clipboard.write(c.clipboard.ctx, c.selection.text.items);
+    // Copy with no field's selection to take: the page's selection, as
+    // the source it shows where its texts ask (Markdown's).
+    if (c.copy_requested and !c.copy_done and c.selection.text.items.len > 0)
+        c.clipboard.write(c.clipboard.ctx, c.selection.sourceText(true) orelse c.selection.text.items);
 
     const t1 = now();
     if (frame_log.enabled) frame_log.mark(1);

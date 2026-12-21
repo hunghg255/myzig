@@ -124,6 +124,11 @@ pub const FollowGlide = @import("follow_glide.zig").FollowGlide;
 /// The rows chosen in a list or a table (`ListOptions.choice`,
 /// `TableState.selection`): `selection_set.zig`.
 pub const Selection = @import("selection_set.zig").Selection;
+/// The page's selection as the source its texts show (Markdown's), when
+/// both its ends are in one: for a "Copy as Markdown" command.
+pub fn selectionSource(c: *Context) ?[]const u8 {
+    return c.selection.sourceText(false);
+}
 pub const SelectionKey = @import("selection_set.zig").Key;
 pub const ListChoice = @import("selection_set.zig").Choice;
 pub const ListResult = @import("list_select.zig").Result;
@@ -457,8 +462,20 @@ pub const Palette = themes.Palette;
 pub const ThemeSwitcher = themes.Switcher;
 pub const Inspector = @import("inspector.zig").Inspector;
 pub const inspector = @import("inspector.zig").inspector;
+/// Audit rules over what assistive technology sees (`Tester.audit`).
+pub const access_audit = @import("access_audit.zig");
+/// The app's own memory and CPU (`procstat.zig`).
+pub const procstat = @import("procstat.zig");
+/// A HUD of frames a second, frame costs, memory and CPU (`perf_hud.zig`).
+pub const PerfHud = @import("perf_hud.zig").PerfHud;
+pub const perfHud = @import("perf_hud.zig").perfHud;
+/// Values to tune while the app runs, and their panel (`knobs.zig`).
+pub const Knobs = @import("knobs.zig").Knobs;
+pub const knobsPanel = @import("knobs.zig").knobsPanel;
 pub const oklch = @import("oklch.zig").oklch;
 pub const toOklch = @import("oklch.zig").toOklch;
+pub const legible = @import("oklch.zig").legible;
+pub const contrast = @import("oklch.zig").contrast;
 pub const Handle = @import("handle.zig").Handle;
 pub const checkboxGroup = @import("checkgroup.zig").checkboxGroup;
 

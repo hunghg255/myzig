@@ -29,10 +29,26 @@ pub const Language = struct {
     /// Tags and attributes (HTML, XML, Vue), Markdown's marks, or a
     /// diff's lines, rather than code (`highlight_markup.zig`).
     mode: enum { code, markup, markdown, diff } = .code,
+    /// More line comments than `line_comment` (the fallback's `#`, `--`).
+    more_comments: []const []const u8 = &.{},
+    /// Backslash escapes in strings (`\n`, `\x41`, `\u{1F600}`).
+    escapes: bool = true,
+    /// What a string interpolates: `${x}` (JavaScript's backticks), `$x`
+    /// and `${x}` (shell, Kotlin, Dart), `#{x}` (Ruby, Elixir); `{x}`,
+    /// Python's f-strings', comes of their prefix.
+    interp: enum { none, dollar_brace, dollar, hash_brace, brace } = .none,
+    /// `@name` decorators and annotations (Python, TypeScript, Java).
+    decorators: bool = false,
+    /// `#include`, `#define` and `#[attr]` at a line's start.
+    preproc: bool = false,
+    /// Rust's lifetimes (`'a`), raw strings (`r#"…"#`) and macros (`name!`).
+    rustlike: bool = false,
+    /// Every heuristic at once: the fallback for languages without one.
+    auto: bool = false,
 };
 
 /// A language's block comment delimiters, if it has block comments.
-fn blockOf(lang: *const Language) ?[2][]const u8 {
+pub fn blockOf(lang: *const Language) ?[2][]const u8 {
     if (lang.block) |b| return b;
     return if (lang.block_comment) .{ "/*", "*/" } else null;
 }
@@ -44,6 +60,8 @@ const zig: Language = .{
     .sigil = '@',
 };
 const js: Language = .{
+    .interp = .dollar_brace,
+    .decorators = true,
     .keywords = &.{ "const", "let", "var", "function", "return", "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "new", "delete", "typeof", "instanceof", "in", "of", "class", "extends", "super", "this", "import", "export", "from", "as", "async", "await", "yield", "try", "catch", "finally", "throw", "interface", "type", "enum", "implements", "private", "public", "protected", "readonly", "static", "declare", "namespace", "keyof", "satisfies" },
     .constants = &.{ "true", "false", "null", "undefined", "NaN", "Infinity", "string", "number", "boolean", "any", "unknown", "never", "void", "object" },
     .line_comment = "//",
@@ -58,6 +76,7 @@ const go: Language = .{
     .multiline = '`',
 };
 const python: Language = .{
+    .decorators = true,
     .keywords = &.{ "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield", "match", "case" },
     .constants = &.{ "True", "False", "None", "self", "int", "str", "float", "bool", "list", "dict", "set", "tuple" },
     .line_comment = "#",
@@ -65,6 +84,7 @@ const python: Language = .{
 };
 const json: Language = .{ .keywords = &.{}, .constants = &.{ "true", "false", "null" }, .quotes = "\"", .keys = true };
 const shell: Language = .{
+    .interp = .dollar,
     .keywords = &.{ "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until", "case", "esac", "function", "return", "export", "local", "readonly", "source", "alias", "unset", "set" },
     .constants = &.{ "true", "false" },
     .line_comment = "#",
@@ -75,13 +95,25 @@ const shell: Language = .{
 pub fn language(name: []const u8) ?*const Language {
     const Entry = struct { []const u8, *const Language };
     const names = [_]Entry{
-        .{ "zig", &zig },        .{ "js", &js },       .{ "javascript", &js }, .{ "jsx", &js },     .{ "ts", &js },     .{ "typescript", &js },
-        .{ "tsx", &js },         .{ "mjs", &js },      .{ "go", &go },         .{ "golang", &go },  .{ "py", &python }, .{ "python", &python },
-        .{ "json", &json },      .{ "jsonc", &json },  .{ "sh", &shell },      .{ "bash", &shell }, .{ "zsh", &shell }, .{ "shell", &shell },
+        .{ "zig", &zig },       .{ "js", &js },      .{ "javascript", &js }, .{ "jsx", &js },     .{ "ts", &js },     .{ "typescript", &js },
+        .{ "tsx", &js },        .{ "mjs", &js },     .{ "go", &go },         .{ "golang", &go },  .{ "py", &python }, .{ "python", &python },
+        .{ "json", &json },     .{ "jsonc", &json }, .{ "sh", &shell },      .{ "bash", &shell }, .{ "zsh", &shell }, .{ "shell", &shell },
         .{ "console", &shell },
     };
     for (names) |e| if (std.ascii.eqlIgnoreCase(e[0], name)) return e[1];
     return @import("highlight_langs.zig").language(name);
+}
+
+/// The language of a fence's info string: its own, the fallback's
+/// (`highlight_langs.auto`) for any other name of code, or none for no
+/// name and for text that isn't code (`text`, `log`, `csv`, `output`).
+pub fn languageOrAuto(name_in: []const u8) ?*const Language {
+    const name = std.mem.trim(u8, name_in, " \t");
+    if (name.len == 0) return null;
+    if (language(name)) |l| return l;
+    const plain = [_][]const u8{ "text", "txt", "plain", "plaintext", "log", "logs", "csv", "tsv", "raw", "none", "output", "out", "ansi", "stdout", "stderr", "terminal", "math", "latex-output", "nohighlight", "no-highlight" };
+    for (plain) |p| if (std.ascii.eqlIgnoreCase(p, name)) return null;
+    return &@import("highlight_langs.zig").auto;
 }
 
 pub const Colors = struct {
@@ -92,6 +124,23 @@ pub const Colors = struct {
     function: Color,
     type: Color,
     key: Color,
+    /// The parts that fall back to another's color when not given, as a
+    /// theme's `string.escape` falls back to `string`: escapes in strings
+    /// and the marks of interpolation, decorators and directives, and
+    /// members after a dot.
+    escape: ?Color = null,
+    attribute: ?Color = null,
+    property: ?Color = null,
+
+    pub fn escapeColor(c: Colors) Color {
+        return c.escape orelse c.string;
+    }
+    pub fn attributeColor(c: Colors) Color {
+        return c.attribute orelse c.type;
+    }
+    pub fn propertyColor(c: Colors) Color {
+        return c.property orelse c.key;
+    }
 
     pub fn of(dark: bool) Colors {
         return if (dark) .{
@@ -102,6 +151,9 @@ pub const Colors = struct {
             .function = .hex(0x61afef),
             .type = .hex(0xe5c07b),
             .key = .hex(0xe06c75),
+            .escape = .hex(0x56b6c2),
+            .attribute = .hex(0xe5c07b),
+            .property = .hex(0xe06c75),
         } else .{
             .keyword = .hex(0xa626a4),
             .string = .hex(0x50a14f),
@@ -110,6 +162,9 @@ pub const Colors = struct {
             .function = .hex(0x4078f2),
             .type = .hex(0xc18401),
             .key = .hex(0xe45649),
+            .escape = .hex(0x0184bc),
+            .attribute = .hex(0xc18401),
+            .property = .hex(0xe45649),
         };
     }
 };
@@ -132,20 +187,12 @@ pub const State = enum(u8) {
     markup_style,
     markup_style_comment,
     md_fence,
+    /// Rust's raw strings going on, closed by `"` and that many `#`s.
+    raw0,
+    raw1,
+    raw2,
+    raw3,
 };
-
-fn identStart(c: u8) bool {
-    return std.ascii.isAlphabetic(c) or c == '_' or c >= 0x80;
-}
-
-fn identChar(c: u8) bool {
-    return std.ascii.isAlphanumeric(c) or c == '_' or c >= 0x80;
-}
-
-fn contains(list: []const []const u8, w: []const u8) bool {
-    for (list) |k| if (std.mem.eql(u8, k, w)) return true;
-    return false;
-}
 
 pub const H = struct {
     gpa: std.mem.Allocator,
@@ -161,135 +208,11 @@ pub const H = struct {
 
 /// Highlights one line, its spans offset by `base`; returns the state it leaves.
 pub fn line(gpa: std.mem.Allocator, lang: *const Language, s: []const u8, state_in: State, base: usize, colors: Colors, out: *std.ArrayList(Span)) State {
-    switch (lang.mode) {
-        .code => {},
-        else => return @import("highlight_markup.zig").line(gpa, lang, s, state_in, base, colors, out),
-    }
     var h: H = .{ .gpa = gpa, .out = out, .base = base, .colors = colors };
-    var i: usize = 0;
-    var state = state_in;
-    const block = blockOf(lang);
-    // What the line before left open.
-    switch (state) {
-        .none => {},
-        .comment => {
-            const close = if (block) |b| b[1] else "*/";
-            const e = std.mem.indexOf(u8, s, close) orelse {
-                h.span(0, s.len, colors.comment, true);
-                return state;
-            };
-            h.span(0, e + close.len, colors.comment, true);
-            i = e + close.len;
-            state = .none;
-        },
-        // A state of markup's, given to code: begun afresh.
-        else => if (state != .backtick and state != .triple_double and state != .triple_single) {
-            state = .none;
-        },
-        .backtick, .triple_double, .triple_single => {
-            const close: []const u8 = switch (state) {
-                .backtick => "`",
-                .triple_double => "\"\"\"",
-                else => "'''",
-            };
-            const e = std.mem.indexOf(u8, s, close) orelse {
-                h.span(0, s.len, colors.string, false);
-                return state;
-            };
-            h.span(0, e + close.len, colors.string, false);
-            i = e + close.len;
-            state = .none;
-        },
-    }
-    while (i < s.len) {
-        const c = s[i];
-        const rest = s[i..];
-        if (lang.line_comment.len > 0 and std.mem.startsWith(u8, rest, lang.line_comment) and (lang.line_comment[0] != '#' or i == 0 or s[i - 1] == ' ' or s[i - 1] == '\t')) {
-            h.span(i, s.len, colors.comment, true);
-            return state;
-        }
-        if (block) |b| if (std.mem.startsWith(u8, rest, b[0])) {
-            const e = std.mem.indexOfPos(u8, s, i + b[0].len, b[1]) orelse {
-                h.span(i, s.len, colors.comment, true);
-                return .comment;
-            };
-            h.span(i, e + b[1].len, colors.comment, true);
-            i = e + b[1].len;
-            continue;
-        };
-        if (lang.triple and (std.mem.startsWith(u8, rest, "\"\"\"") or std.mem.startsWith(u8, rest, "'''"))) {
-            const e = std.mem.indexOfPos(u8, s, i + 3, rest[0..3]) orelse {
-                h.span(i, s.len, colors.string, false);
-                return if (c == '"') .triple_double else .triple_single;
-            };
-            h.span(i, e + 3, colors.string, false);
-            i = e + 3;
-            continue;
-        }
-        if (lang.multiline != 0 and c == lang.multiline) {
-            const e = std.mem.indexOfScalarPos(u8, s, i + 1, c) orelse {
-                h.span(i, s.len, colors.string, false);
-                return .backtick;
-            };
-            h.span(i, e + 1, colors.string, false);
-            i = e + 1;
-            continue;
-        }
-        if (std.mem.indexOfScalar(u8, lang.quotes, c) != null) {
-            var j = i + 1;
-            while (j < s.len and s[j] != c) : (j += 1) {
-                if (s[j] == '\\') j += 1;
-            }
-            const e = @min(s.len, j + 1);
-            var k = e;
-            while (k < s.len and s[k] == ' ') k += 1;
-            const is_key = lang.keys and k < s.len and s[k] == ':';
-            h.span(i, e, if (is_key) colors.key else colors.string, false);
-            i = e;
-            continue;
-        }
-        // Zig's multiline strings: \\ to the end of the line.
-        if (lang.sigil == '@' and std.mem.startsWith(u8, rest, "\\\\")) {
-            h.span(i, s.len, colors.string, false);
-            return state;
-        }
-        if (std.ascii.isDigit(c) and (i == 0 or !identChar(s[i - 1]))) {
-            var j = i + 1;
-            while (j < s.len and (identChar(s[j]) or s[j] == '.')) j += 1;
-            h.span(i, j, colors.number, false);
-            i = j;
-            continue;
-        }
-        if (lang.sigil != 0 and c == lang.sigil and i + 1 < s.len and (identStart(s[i + 1]) or s[i + 1] == '{')) {
-            var j = i + 1;
-            if (s[j] == '{') {
-                j = (std.mem.indexOfScalarPos(u8, s, j, '}') orelse s.len - 1) + 1;
-            } else while (j < s.len and identChar(s[j])) j += 1;
-            h.span(i, j, if (lang.sigil == '@') colors.function else colors.key, false);
-            i = j;
-            continue;
-        }
-        if (identStart(c)) {
-            var j = i + 1;
-            while (j < s.len and identChar(s[j])) j += 1;
-            const w = s[i..j];
-            var k = j;
-            while (k < s.len and s[k] == ' ') k += 1;
-            if (contains(lang.keywords, w)) {
-                h.span(i, j, colors.keyword, false);
-            } else if (contains(lang.constants, w)) {
-                h.span(i, j, colors.number, false);
-            } else if (k < s.len and s[k] == '(') {
-                h.span(i, j, colors.function, false);
-            } else if (std.ascii.isUpper(w[0]) and !lang.keys and lang.sigil != '$') {
-                h.span(i, j, colors.type, false);
-            }
-            i = j;
-            continue;
-        }
-        i += 1;
-    }
-    return state;
+    return switch (lang.mode) {
+        .code => @import("highlight_code.zig").line(&h, lang, s, state_in),
+        else => @import("highlight_markup.zig").line(gpa, lang, s, state_in, base, colors, out),
+    };
 }
 
 /// Highlights `code`, a line at a time, from `state`; returns what its

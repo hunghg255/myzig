@@ -7,11 +7,13 @@ const std = @import("std");
 const scan = @import("scan.zig");
 const links = @import("inline_links.zig");
 const heal = @import("heal.zig");
+const math = @import("math.zig");
 const Document = @import("document.zig").Document;
 
 pub const none = std.math.maxInt(u32);
 
-pub const Kind = enum(u8) { text, softbreak, hardbreak, code, emph, strong, strike, link, image, html };
+/// `math` and `math_display` hold their TeX, as written (`math.zig`).
+pub const Kind = enum(u8) { text, softbreak, hardbreak, code, emph, strong, strike, link, image, html, math, math_display };
 
 pub const Inline = struct {
     kind: Kind,
@@ -27,6 +29,12 @@ pub const Inline = struct {
     pending: bool = false,
     /// An autolink (`<…>` or GitHub's www., https:// and addresses).
     auto: bool = false,
+    /// Its bytes in the block's content, markers and all (`**`, `[`…`)`):
+    /// where copying it as Markdown starts and ends. `pad`: how many of
+    /// them open a code span or math before its text.
+    sa: u32 = 0,
+    sb: u32 = 0,
+    pad: u8 = 0,
 };
 
 pub const Inlines = struct {
@@ -72,6 +80,12 @@ pub const N = struct {
     next: u32 = none,
     pending: bool = false,
     auto: bool = false,
+    sa: u32 = 0,
+    sb: u32 = 0,
+    pad: u8 = 0,
+    /// Its `sa` and `sb` are set; otherwise they are the bytes the step
+    /// that made it read.
+    spanned: bool = false,
 };
 
 pub const Delim = struct {
@@ -108,10 +122,15 @@ pub const Parser = struct {
     top: u32 = none,
     brackets: std.ArrayList(Bracket) = .empty,
     uses_refs: bool = false,
+    /// Closers searches of this text found missing (`scan.Fails`).
+    fails: scan.Fails = .{},
+    math_seen: math.Seen = .{},
     /// While healing: where the text added to the source starts, and the
     /// openers left unclosed.
     heal_from: usize = std.math.maxInt(usize),
     leftover: std.ArrayList(Delim) = .empty,
+    /// Where `s` starts in the block's content (it is trimmed).
+    span_off: u32 = 0,
     /// The text healing completes, and the flat inlines being made.
     tmp: std.ArrayList(u8) = .empty,
     out: std.ArrayList(Inline) = .empty,
@@ -129,6 +148,8 @@ pub const Parser = struct {
     fn reset(p: *Parser, s: []const u8) void {
         p.s = s;
         p.pos = 0;
+        p.fails = .{};
+        p.math_seen = .{};
         p.nodes.clearRetainingCapacity();
         p.buf.clearRetainingCapacity();
         p.delims.clearRetainingCapacity();
@@ -200,7 +221,16 @@ pub const Parser = struct {
     /// Parses `s` into the tree rooted at node 0.
     pub fn run(p: *Parser, s: []const u8) void {
         p.reset(s);
-        while (p.pos < s.len) p.inline1();
+        while (p.pos < s.len) {
+            const from = p.pos;
+            const made = p.nodes.items.len;
+            p.inline1();
+            for (p.nodes.items[made..]) |*x| if (!x.spanned) {
+                x.sa = @intCast(from);
+                x.sb = @intCast(p.pos);
+                x.spanned = true;
+            };
+        }
         p.processEmphasis(none);
     }
 
@@ -208,6 +238,7 @@ pub const Parser = struct {
         return switch (c) {
             '\n', '\\', '`', '*', '_', '[', ']', '!', '<', '&' => true,
             '~' => p.ext().strikethrough,
+            '$' => p.ext().math,
             '@' => p.ext().autolinks,
             'w', 'h', 'f' => p.ext().autolinks and @import("autolink.zig").boundary(p.s, at),
             else => false,
@@ -223,7 +254,7 @@ pub const Parser = struct {
         const c = s[p.pos];
         switch (c) {
             '\n' => p.newline(),
-            '\\' => {
+            '\\' => if (p.mathAt()) {} else {
                 p.pos += 1;
                 if (p.pos < s.len and s[p.pos] == '\n') {
                     _ = p.add(.hardbreak);
@@ -235,6 +266,12 @@ pub const Parser = struct {
                 } else _ = p.addText("\\");
             },
             '`' => p.codeSpan(),
+            '$' => if (p.mathAt()) {} else {
+                // A run of `$` that opens nothing is text, all of it.
+                const start = p.pos;
+                while (p.pos < s.len and s[p.pos] == '$') p.pos += 1;
+                _ = p.addText(s[start..p.pos]);
+            },
             '*', '_' => p.delimRun(c),
             '~' => if (p.ext().strikethrough) p.delimRun(c) else p.textRun(),
             '[' => {
@@ -290,6 +327,18 @@ pub const Parser = struct {
         p.skipSpaces();
     }
 
+    /// Math at the `$` or `\` here (`math.zig`): its node, and true.
+    fn mathAt(p: *Parser) bool {
+        if (!p.ext().math) return false;
+        const f = math.at(p.s, p.pos, &p.math_seen) orelse return false;
+        const a: u32 = @intCast(p.buf.items.len);
+        p.buf.appendSlice(p.gpa, p.s[f.a..f.b]) catch @panic("OOM");
+        const i = p.newNode(.{ .kind = if (f.display) .math_display else .math, .a = a, .b = @intCast(p.buf.items.len), .pad = @intCast(@min(255, f.a - p.pos)) });
+        p.appendChild(0, i);
+        p.pos = f.end;
+        return true;
+    }
+
     fn codeSpan(p: *Parser) void {
         const s = p.s;
         const start = p.pos;
@@ -305,11 +354,13 @@ pub const Parser = struct {
                 var a = r;
                 var b: u32 = @intCast(p.buf.items.len);
                 const body = p.buf.items[a..b];
+                var pad: usize = ticks;
                 if (body.len >= 2 and body[0] == ' ' and body[body.len - 1] == ' ' and std.mem.trim(u8, body, " ").len > 0) {
                     a += 1;
                     b -= 1;
+                    pad += 1;
                 }
-                const i = p.newNode(.{ .kind = .code, .a = a, .b = b });
+                const i = p.newNode(.{ .kind = .code, .a = a, .b = b, .pad = @intCast(@min(255, pad)) });
                 p.appendChild(0, i);
                 p.pos = e;
                 return;
@@ -419,8 +470,11 @@ pub const Parser = struct {
         const cn = cl.node;
         p.n(on).b -= use;
         p.n(cn).a += use;
+        // The opener gives its last markers, the closer its first.
+        p.n(on).sb -= use;
+        p.n(cn).sa += use;
         const kind: Kind = if (cl.c == '~') .strike else if (use == 1) .emph else .strong;
-        const e = p.newNode(.{ .kind = kind });
+        const e = p.newNode(.{ .kind = kind, .sa = p.n(on).sb, .sb = p.n(cn).sa, .spanned = true });
         var tmp = p.n(on).next;
         while (tmp != none and tmp != cn) {
             const nx = p.n(tmp).next;
@@ -465,7 +519,8 @@ pub const Parser = struct {
             const x = p.n(c).*;
             if (x.kind == .text and x.b <= x.a) continue;
             const at = out.items.len;
-            out.append(p.gpa, .{ .kind = x.kind, .next = 0, .a = x.a, .b = x.b, .ta = x.ta, .tb = x.tb, .pending = x.pending, .auto = x.auto }) catch @panic("OOM");
+            const off = p.span_off;
+            out.append(p.gpa, .{ .kind = x.kind, .next = 0, .a = x.a, .b = x.b, .ta = x.ta, .tb = x.tb, .pending = x.pending, .auto = x.auto, .sa = x.sa + off, .sb = x.sb + off, .pad = x.pad }) catch @panic("OOM");
             p.flattenChildren(c, out);
             out.items[at].next = @intCast(out.items.len);
         }
@@ -485,6 +540,7 @@ pub fn parseWith(p: *Parser, content: []const u8, healed: bool) Result {
     p.uses_refs = false;
     p.heal_from = std.math.maxInt(usize);
     const s = std.mem.trim(u8, content, " \t\n");
+    p.span_off = if (s.len > 0) @intCast(s.ptr - content.ptr) else 0;
     if (healed) heal.complete(p, s, &p.tmp) else p.run(s);
     return .{ .inl = p.flatten(), .uses_refs = p.uses_refs };
 }

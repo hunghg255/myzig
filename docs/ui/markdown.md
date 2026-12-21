@@ -1,7 +1,8 @@
 # Markdown
 
 `ui.markdown` shows Markdown in the window's fonts and colors: CommonMark
-with GitHub's tables, task lists, strikethrough and autolinks.
+with GitHub's tables, task lists, strikethrough, autolinks and alerts, and
+math.
 
 - Its text is selectable, and links report their clicks.
 - Code blocks are highlighted, in the monospaced font, with a Copy button.
@@ -128,23 +129,54 @@ exactly.
 | `size` | 14 | the size of body text; headings, code and spacing scale with it |
 | `leading` | 1.45 | line height, in sizes |
 | `selectable` | true | text can be selected and copied |
+| `copy_markdown` | false | Copy takes a selection as the Markdown it was written in ([below](#copying-as-markdown)) |
 | `wrap_code` | true | code blocks wrap long lines rather than clipping them |
 | `syntax` | true | color code blocks in the languages the highlighter knows |
 | `highlighter` | null | a `ui.MarkdownHighlighter` of your own |
 | `max_column_width` | 320 | a table's columns are at most this wide; their text wraps |
 | `max_table_cells` | 4096 | a table shows about this many cells; a last row counts the rest |
+| `find` | "" | text to find, its case ignored: matches marked ([below](#finding)) |
+| `find_current` | 0 | the current match, from 0; past the last it wraps |
+| `virtualize` | true | with a `state`, settled blocks well out of the window are not built ([below](#what-is-shown)) |
 | `key` | null | the key of the view's box |
 | `images` | null | a `ui.MarkdownImageReader` that shows images ([below](#what-is-shown)) |
 
 `ui.MarkdownExtensions` has `tables`, `task_lists`, `strikethrough`,
-`autolinks` and `tagfilter`, all on by default (`.gfm`). `.commonmark`
-turns them all off, for strict CommonMark.
+`autolinks`, `tagfilter`, `alerts` and `math`, all on by default
+(`.gfm`). `.commonmark` turns them all off, for strict CommonMark.
 
 `any_number_interrupts`, off by default, lets an ordered list at any
 number interrupt a paragraph. Models write steps that way: `Then:` and
 `2. Run it` on the next line. CommonMark lets only `1.` do it. `tagfilter` is GitHub's: as
 HTML, the document escapes the raw tags a browser reads to their end
 (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
+
+## Copying as Markdown
+
+Each text the view draws knows where it came from in the source. With
+`copy_markdown`, Copy (⌘C) puts the Markdown between the selection's
+ends on the clipboard instead of the text shown, as a chat app's reply
+pasted into an editor wants:
+
+- Inside a paragraph an end maps through the inline it falls in: text
+  byte for byte, code spans and math inside their markers, escapes and
+  entities as written (`\*`, `&amp;`).
+- Emphasis, a link, an image, a code span or math wholly selected brings
+  its markers: `**bold**`, `[docs](https://…)`. Part of one is its text.
+- An end at the start of a block takes its line from the start: a
+  heading's `#`, an item's `-` or `1.`, a quote's `>`. One at its end
+  takes the rest of the block, a fenced block's closing fence too.
+- A list's bullet or number as an end is the item's line.
+
+`ui.selectionSource(c)` gives the same, with or without the option, for a
+"Copy as Markdown" command; null when an end is outside the view (or out
+of view in a long, [virtualized](#what-is-shown) document) — Copy then
+takes the text shown.
+
+```zig
+// ⇧⌘C: Copy as Markdown, whatever `copy_markdown` says.
+if (c.shortcut(.{ .key = 'c', .cmd = true, .shift = true })) if (ui.selectionSource(c)) |s| c.clipboard.write(c.clipboard.ctx, s);
+```
 
 ## What it returns
 
@@ -154,9 +186,23 @@ A `ui.MarkdownResult`:
 - `hovered_link`: the link under the pointer, as a status bar shows it.
 - `copied`: the code a code block's Copy button put on the clipboard (for a
   toast saying so), or a cut-short table's Markdown.
+- `matches`: how many times `find` matches in the whole document.
+- `found`: with a state, where the box holding the current match was last
+  frame, in window coordinates, for the app to scroll it into view.
 
 Links are not opened for you. Open them with `myzig.shell.openUrl`, or
 route them within the app.
+
+### Finding
+
+The app keeps the find bar (a `ui.textField`, its count from `matches`)
+and gives the view `find` and `find_current`; Enter and Shift+Enter step
+`find_current`. Paragraphs, headings and table cells are searched in the
+text they show, code and HTML blocks in their lines. Every match is
+marked, the current one brighter. Matches are counted over the whole
+document, in chunks out of the window too, and the chunk holding the
+current one is built wherever it is, so `found` has its place once it
+was laid out: scroll by `found.y` less the viewport's top.
 
 ## Code blocks
 
@@ -178,6 +224,29 @@ Some languages color other things:
   `<style>` as CSS.
 - Markdown: its headings, quotes, lists, emphasis, code and links.
 - A diff: its added, removed and hunk lines.
+
+Within code it colors the finer parts too:
+
+- escapes in strings (`\n`, `\u{1F600}`), and interpolations: the marks
+  of JavaScript's `${…}`, shell's and Kotlin's `$x`, Ruby's `#{…}` and
+  Python's f-strings, with the code between colored in its language;
+- decorators and annotations (`@app.route`, `@Override`), directives
+  (`#include`, Rust's `#[derive(…)]`), members after a dot;
+- numbers with hex, binary, separators, exponents and suffixes
+  (`0xFF_u8`, `1.5e-3`), but not `0..10`;
+- Rust's lifetimes (`'a`), raw strings (`r#"…"#`) and macros (`println!`).
+
+A fence named for a language the highlighter has no lexer for (`mojo`,
+`odin`, `prisma`) gets the fallback's colors, after the fallback lexer of
+Pierre's Highlights: `//`, `#` and `--` comments where only a comment can
+start, block comments, every kind of string, numbers, the keywords most
+languages share, calls and types. A fence with no name, or named for text
+that isn't code (`text`, `log`, `csv`, `output`), shows plain.
+
+A theme sets the finer colors in `ui.SyntaxColors` (`escape`,
+`attribute`, `property`); one that leaves them null falls back to
+`string`, `type` and `key`, as an editor's theme falls back from
+`string.escape` to `string`.
 
 It works a line at a time, from the state the line before left (inside a
 block comment, a multiline string). So a block streaming in highlights
@@ -211,14 +280,35 @@ function, for a highlighter with state of its own.
 - Block quotes, ordered and bullet lists, nested, tight and loose, and task
   lists with their checkboxes.
 - Fenced and indented code blocks.
-- Tables, with their columns' alignment. A table wider than the page
-  scrolls sideways with Shift and the wheel, or its bar. The wheel alone
-  scrolls the page.
+- Tables, with their columns' alignment, laid out as a browser does:
+  too wide for the page, the widest columns wrap first, down to their
+  longest words. Wider than that, a table scrolls sideways with Shift
+  and the wheel, or its bar. The wheel alone scrolls the page.
 - A table past `max_table_cells` shows its first rows, then `… N more
   rows` and a Copy button. Copy puts the whole table's Markdown on the
   clipboard.
 - Thematic breaks. HTML blocks and inline HTML are shown as their text,
   so nothing hides in them.
+- Task items `[ ]`, `[x]`, and `[~]` for one under way, as models write
+  to-do lists (a box with a bar; as HTML, `aria-checked="mixed"`).
+- GitHub's alerts: a quote whose first line is `[!NOTE]`, `[!TIP]`,
+  `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` alone shows that title
+  and GitHub's color.
+- Math, by OpenCode's rules, so prices and shell variables stay text
+  (`$0.60 to $12.50`, `$HOME/$USER`): `$…$`, `$$…$$`, `\(…\)` and
+  `\[…\]` in a line, and an equation between `$$` (or `\[` and `\]`)
+  alone on their lines, whose lines are not Markdown. With no TeX
+  typesetter, math shows as its Unicode likeness: `x^2 \geq 0` as
+  `x² ≥ 0`, `\frac{a}{b}` as `a/b`, `\mathbb{R}` as `ℝ`. As HTML it is
+  comrak's `<span data-math-style="…">` with its TeX, and an equation a
+  `language-math` code block, for a script to set.
+- All 2,125 named character references HTML knows.
+- A long document (more than 96 top-level blocks, with a `state`) builds
+  only the settled blocks near the window: the window, and a window's
+  height above and below. Each group of 32 blocks further away is a box
+  as tall as it last showed at this width, or as reckoned from its text.
+  A selection or a screen reader builds every block. At 4,000 paragraphs
+  the first frame and a change of width take a tenth of the time.
 
 **Images** show their description (their alternative text), in italics.
 When the options' `images` (a `ui.MarkdownImageReader`) reads them:

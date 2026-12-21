@@ -129,6 +129,13 @@ const P = struct {
                     c.code = true;
                     p.put(b, x.text(j), c);
                 },
+                // Math stays its source, to be written back as it was.
+                .math, .math_display => {
+                    const d = if (n.kind == .math) "$" else "$$";
+                    p.put(b, d, m);
+                    p.put(b, x.text(j), m);
+                    p.put(b, d, m);
+                },
                 .html => {
                     const t = x.text(j);
                     if (std.ascii.eqlIgnoreCase(t, "<u>")) {

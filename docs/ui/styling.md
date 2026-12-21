@@ -88,6 +88,10 @@ For palettes, `ui.oklch(l, c, h)` makes a color in Oklch, as CSS's
   a little darker.
 - A color sRGB cannot show loses chroma, keeping its lightness and hue.
 - `ui.toOklch(color)` goes back, as `[3]f32`.
+- `ui.legible(fg, &.{ bg1, bg2 }, 4.5)` is `fg` made darker or lighter,
+  in Oklch lightness and keeping its hue, until it reads at that ratio on
+  every background; `fg` itself when it already does. `ui.contrast(a, b)`
+  is WCAG's ratio of two colors.
 
 ## State, not selectors
 
@@ -159,6 +163,11 @@ _ = try app.newWindow(.{ .title = "Player", .theme = mine, .content = .{ .view =
 `ui.Palette` is one of [shadcn/ui](https://ui.shadcn.com)'s themes: a
 base of grays with its own primary, or with one of the accents as the
 primary.
+
+Every text color it gives reads at WCAG's 4.5:1 on the page, cards and
+hovered rows, in light and dark: muted gray, danger, success, warning, the
+accent's ink and the text on the primary. Where shadcn's value falls short,
+its Oklch lightness moves just enough, keeping its hue.
 
 | | |
 |---|---|

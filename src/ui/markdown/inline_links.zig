@@ -73,7 +73,8 @@ pub fn closeBracket(p: *Parser) void {
         _ = p.addText("]");
         return;
     }
-    const link = p.newNode(.{ .kind = if (opener.image) .image else .link });
+    // From its `[` (or `![`) to the end of what was read.
+    const link = p.newNode(.{ .kind = if (opener.image) .image else .link, .sa = p.n(opener.node).sa, .sb = @intCast(p.pos), .spanned = true });
     if (def) |df| {
         const r = p.str(df.dest);
         const t = p.str(df.title);
@@ -127,7 +128,7 @@ pub fn angle(p: *Parser) void {
         p.pos = al.end;
         return;
     }
-    if (scan.htmlTag(s, p.pos)) |e| {
+    if (scan.htmlTagIn(s, p.pos, &p.fails)) |e| {
         const r = p.str(s[p.pos..e]);
         const i = p.newNode(.{ .kind = .html, .a = r[0], .b = r[1] });
         p.appendChild(0, i);

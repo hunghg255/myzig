@@ -87,13 +87,13 @@ pub const Basics = struct {
             defer ui.end(c);
             ui.row(c, .{ .gap = 12, .align_items = .center });
             ui.text(c, "Volume", .{ .color = c.theme.muted });
-            _ = ui.slider(c, &g.volume, .{ .width = .{ .px = 240 } });
+            _ = ui.slider(c, &g.volume, .{ .width = .{ .px = 240 }, .label = "Volume" });
             ui.textf(c, .{ .mono = true, .size = 12 }, "{d:.0}%", .{g.volume * 100});
             ui.end(c);
             ui.progress(c, g.volume, .{ .px = 340 });
             ui.row(c, .{ .gap = 12, .align_items = .center });
             ui.text(c, "Speed", .{ .color = c.theme.muted });
-            _ = ui.slider(c, &g.speed, .{ .min = 1, .max = 10, .width = .{ .px = 240 } });
+            _ = ui.slider(c, &g.speed, .{ .min = 1, .max = 10, .width = .{ .px = 240 }, .label = "Speed" });
             ui.textf(c, .{ .mono = true, .size = 12 }, "{d:.1}×", .{g.speed});
             ui.end(c);
         }
@@ -101,7 +101,7 @@ pub const Basics = struct {
             card(c, "Text field");
             defer ui.end(c);
             ui.row(c, .{ .gap = 8, .align_items = .center });
-            _ = ui.textField(c, &g.name, .{ .placeholder = "Your name" });
+            _ = ui.textField(c, &g.name, .{ .placeholder = "Your name", .label = "Name" });
             ui.end(c);
             const name = g.name.text();
             ui.text(c, if (name.len == 0) "Type to be greeted." else c.print("Hello, {s}!", .{name}), .{ .color = c.theme.muted });

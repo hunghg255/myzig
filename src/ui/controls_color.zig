@@ -85,6 +85,8 @@ pub const ColorPicker = struct {
     last: ?Color = null,
     hex: textfield.TextBuffer = .{},
     open: bool = false,
+    /// Names the well for assistive technology; its value is the color.
+    label: []const u8 = "Color",
 };
 
 pub const swatches = [_]u24{ 0xef4444, 0xf97316, 0xeab308, 0x22c55e, 0x14b8a6, 0x3b82f6, 0x6366f1, 0xa855f7, 0xec4899, 0x92400e, 0x71717a, 0x000000 };
@@ -129,6 +131,7 @@ pub fn colorPicker(c: *Context, color: *Color, p: *ColorPicker) bool {
     // The square: the hue, whitened to the left and darkened downward.
     const sq = c.open(.{ .width = .{ .px = width }, .height = .{ .px = square_h }, .radius = 6, .clip = true, .background = (Hsva{ .h = x.h, .s = 1, .v = 1 }).color(), .control = true }, null);
     const si = c.interact(sq, .{ .focusable = true });
+    c.describe(si.id, .{ .role = .slider, .label = "Saturation and brightness", .value = c.print("saturation {d:.0}%, brightness {d:.0}%", .{ x.s * 100, x.v * 100 }), .range = .{ .min = 0, .max = 1, .now = x.v, .step = 0.05 } });
     _ = c.leaf(.{ .absolute = true, .width = .fill, .height = .fill, .gradient = &across }, .none, null);
     _ = c.leaf(.{ .absolute = true, .width = .fill, .height = .fill, .gradient = &down }, .none, null);
     const marker = c.leaf(.{ .absolute = true, .width = .{ .px = 14 }, .height = .{ .px = 14 }, .radius = 7, .border = .white, .border_width = 2, .shadow = .{ .color = .{ .a = 0.4 }, .blur = 2, .y = 0 } }, .none, null);
@@ -172,7 +175,7 @@ pub fn colorPicker(c: *Context, color: *Color, p: *ColorPicker) bool {
     _ = c.leaf(.{ .width = .{ .px = 30 }, .height = .{ .px = 30 }, .radius = 6, .border = th.border, .background = next }, .none, null);
     const field_id = c.peekId(null);
     if (c.focus != field_id and !std.mem.eql(u8, p.hex.text(), hexOf(c, next))) p.hex.set(hexOf(c, next));
-    const r = textfield.textField(c, &p.hex, .{ .width = .fill, .size = 13 });
+    const r = textfield.textField(c, &p.hex, .{ .width = .fill, .size = 13, .label = "Hex" });
     c.end();
     if (r.changed) if (parseHex(p.hex.text())) |v| {
         next = v;
@@ -188,7 +191,8 @@ pub fn colorPicker(c: *Context, color: *Color, p: *ColorPicker) bool {
             const sc = Color.hex(sw);
             const chosen = std.meta.eql(quantize(color.*), quantize(sc));
             const b = c.open(.{ .width = .{ .px = (width - 30) / 6 }, .height = .{ .px = 22 }, .radius = 5, .background = sc, .border = if (chosen) th.text else null, .border_width = 2, .control = true }, null);
-            const bi = c.interact(b, .{});
+            const bi = c.interact(b, .{ .focusable = true, .keys = true });
+            c.describe(bi.id, .{ .role = .button, .label = c.print("#{x:0>6}", .{sw}), .selected = chosen });
             c.end();
             if (bi.clicked) {
                 next = sc;
@@ -210,6 +214,7 @@ fn channel(c: *Context, f: f32, comptime kind: enum { hue, alpha }, x: Hsva) ?f3
     const knob: f32 = 14;
     const i = c.open(.{ .width = .{ .px = width }, .height = .{ .px = 16 }, .control = true }, null);
     const it = c.interact(i, .{ .focusable = true });
+    c.describe(it.id, .{ .role = .slider, .label = if (kind == .hue) "Hue" else "Opacity", .range = .{ .min = 0, .max = 1, .now = f, .step = if (kind == .hue) 1.0 / 36.0 else 0.05 } });
     _ = c.leaf(.{ .absolute = true, .width = .fill, .height = .{ .px = 12 }, .radius = 6, .background = if (kind == .alpha) Color.hex(0xcccccc) else null, .offset = .{ .y = 2 } }, .none, null);
     const g: *const types.Gradient = if (kind == .hue) &hue_gradient else blk: {
         // The color from clear to opaque, kept until the frame is drawn.
@@ -252,6 +257,7 @@ pub fn colorWell(c: *Context, color: *Color, p: *ColorPicker) bool {
     const th = c.theme;
     const i = c.open(.{ .padding = .all(4), .radius = 8, .background = th.surface, .border = th.border, .control = true }, null);
     const it = c.interact(i, .{ .focusable = true });
+    c.describe(it.id, .{ .role = .color_well, .label = p.label, .value = hexOf(c, color.*), .expanded = p.open, .has_popup = true });
     _ = c.leaf(.{ .width = .{ .px = 36 }, .height = .{ .px = 20 }, .radius = 4, .background = color.* }, .none, null);
     c.end();
     const focused = c.focus == it.id;

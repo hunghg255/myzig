@@ -135,6 +135,14 @@ if (c.time - app.count.changed < Counter.ease) c.animationFrame();
 
 <a id="the-frame-log"></a>
 
+### HUD
+
+`ui.perfHud(c, &s.hud)`, gọi cuối view (sau inspector và panel knobs), hiện đè lên cửa sổ những gì inspector hiện bên cạnh, ở mọi bản build: số frame mỗi giây, chi phí của 90 frame gần nhất, và bộ nhớ của app (phần hệ điều hành tính cho nó: physical footprint trên macOS, private bytes trên Windows, bộ nhớ anonymous resident trên Linux), bộ nhớ resident và đỉnh của nó, CPU, số thread và file đang mở, đọc mỗi giây một lần (`ui.procstat.usage()`). Ctrl+Alt+Cmd+P trên macOS, Ctrl+Alt+Shift+P ở nơi khác, để bật tắt. Khi ẩn nó chỉ tốn một lần kiểm tra phím.
+
+### Knobs
+
+`s.knobs.number("spring.stiffness", 300, .{ .min = 50, .max = 1000 })` đọc một giá trị ở chỗ trước đây là hằng số; `choice` và `toggle` đọc nhãn và công tắc. `ui.knobsPanel(c, &s.knobs)`, gọi cuối view, mở bằng Ctrl+Alt+Cmd+K (Ctrl+Alt+Shift+K) ở bên phải cửa sổ: knob theo nhóm (phần trước dấu chấm đầu tiên), ô lọc, mỗi knob một slider, segmented hoặc công tắc, Reset, và Copy, chép các giá trị khác mặc định vào clipboard để ghi lại vào code. Như inspector, panel chỉ có trong bản debug; ở bản khác knob luôn là giá trị mặc định.
+
 ### Nhật ký frame
 
 ```sh

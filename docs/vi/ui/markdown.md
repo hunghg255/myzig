@@ -2,7 +2,7 @@
 
 # Markdown
 
-`ui.markdown` hiển thị Markdown bằng font và màu của cửa sổ: CommonMark cùng bảng, task list, gạch ngang và autolink của GitHub.
+`ui.markdown` hiển thị Markdown bằng font và màu của cửa sổ: CommonMark cùng bảng, task list, gạch ngang, autolink và alert của GitHub, và công thức toán.
 
 - Chữ chọn được, và link báo về khi được bấm.
 - Code block được tô màu cú pháp, dùng font monospace, có nút Copy.
@@ -119,19 +119,41 @@ Khi bật `streaming`, phần cuối văn bản hiển thị thứ mà cú pháp
 | `size` | 14 | cỡ chữ thân bài; heading, code và khoảng cách co giãn theo nó |
 | `leading` | 1.45 | chiều cao dòng, tính theo cỡ chữ |
 | `selectable` | true | chữ chọn và copy được |
+| `copy_markdown` | false | Copy lấy vùng chọn dưới dạng Markdown gốc ([bên dưới](#copying-as-markdown)) |
 | `wrap_code` | true | code block xuống dòng với dòng dài thay vì cắt bớt |
 | `syntax` | true | tô màu code block với các ngôn ngữ mà bộ tô màu biết |
 | `highlighter` | null | một `ui.MarkdownHighlighter` của riêng bạn |
 | `max_column_width` | 320 | cột của bảng rộng tối đa chừng này; chữ trong đó xuống dòng |
 | `max_table_cells` | 4096 | bảng hiện khoảng chừng này ô; một hàng cuối đếm phần còn lại |
+| `find` | "" | chữ cần tìm, không phân biệt hoa thường: các chỗ khớp được tô ([bên dưới](#finding)) |
+| `find_current` | 0 | chỗ khớp hiện tại, đếm từ 0; quá chỗ cuối thì quay vòng |
+| `virtualize` | true | khi có `state`, các block đã ổn định nằm xa cửa sổ thì không dựng ([bên dưới](#what-is-shown)) |
 | `key` | null | key của box chứa view |
 | `images` | null | một `ui.MarkdownImageReader` để hiện ảnh ([bên dưới](#what-is-shown)) |
 
-`ui.MarkdownExtensions` có `tables`, `task_lists`, `strikethrough`, `autolinks` và `tagfilter`, mặc định bật hết (`.gfm`). `.commonmark` tắt hết, cho CommonMark chuẩn. `tagfilter` là của GitHub: khi xuất ra HTML, tài liệu escape các thẻ thô mà trình duyệt đọc tới tận thẻ đóng (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
+`ui.MarkdownExtensions` có `tables`, `task_lists`, `strikethrough`, `autolinks`, `tagfilter`, `alerts` và `math`, mặc định bật hết (`.gfm`). `.commonmark` tắt hết, cho CommonMark chuẩn. `tagfilter` là của GitHub: khi xuất ra HTML, tài liệu escape các thẻ thô mà trình duyệt đọc tới tận thẻ đóng (`<script>`, `<style>`, `<textarea>`, `<iframe>`, ...).
 
 `any_number_interrupts`, mặc định tắt, cho một danh sách có số bắt đầu từ số bất kỳ ngắt một đoạn văn. Model hay viết các bước như vậy: `Then:` rồi `2. Run it` ở dòng kế. CommonMark chỉ cho `1.` làm vậy.
 
 <a id="what-it-returns"></a>
+
+<a id="copying-as-markdown"></a>
+
+## Copy dưới dạng Markdown
+
+Mỗi đoạn chữ view vẽ ra đều biết nó đến từ đâu trong source. Với `copy_markdown`, Copy (⌘C) đưa vào clipboard phần Markdown nằm giữa hai đầu vùng chọn thay cho chữ đang hiện, như khi dán câu trả lời của một app chat vào editor:
+
+- Trong một đoạn văn, mỗi đầu được ánh xạ qua inline chứa nó: chữ thường khớp từng byte, code span và math tính bên trong dấu của chúng, escape và entity giữ như khi viết (`\*`, `&amp;`).
+- Emphasis, link, ảnh, code span hay math được chọn trọn vẹn thì kèm dấu của nó: `**bold**`, `[docs](https://…)`. Chọn một phần thì chỉ lấy chữ.
+- Một đầu nằm ở đầu block thì lấy cả dòng từ đầu: dấu `#` của heading, `-` hay `1.` của item, `>` của trích dẫn. Một đầu ở cuối block thì lấy phần còn lại của block, kể cả fence đóng của code block.
+- Bullet hay số thứ tự của danh sách làm một đầu thì là dòng của item đó.
+
+`ui.selectionSource(c)` trả về cùng kết quả, có hay không có tùy chọn, cho một lệnh "Copy as Markdown"; trả về null khi một đầu nằm ngoài view (hoặc ngoài cửa sổ trong một tài liệu dài được [ảo hoá](#what-is-shown)) — khi đó Copy lấy chữ đang hiện.
+
+```zig
+// ⇧⌘C: Copy dưới dạng Markdown, bất kể `copy_markdown`.
+if (c.shortcut(.{ .key = 'c', .cmd = true, .shift = true })) if (ui.selectionSource(c)) |s| c.clipboard.write(c.clipboard.ctx, s);
+```
 
 ## Giá trị trả về
 
@@ -141,7 +163,15 @@ Một `ui.MarkdownResult`:
 - `hovered_link`: link dưới con trỏ, như thanh trạng thái hiển thị.
 - `copied`: đoạn code mà nút Copy của code block vừa đưa vào clipboard (để hiện một toast báo việc đó), hoặc Markdown của một bảng bị cắt bớt.
 
+- `matches`: số chỗ `find` khớp trong cả tài liệu.
+- `found`: khi có state, vị trí ở frame trước của box chứa chỗ khớp hiện tại, theo tọa độ cửa sổ, để app scroll tới.
+
 Link không được tự mở. Mở bằng `myzig.shell.openUrl`, hoặc điều hướng trong app.
+
+<a id="finding"></a>
+### Tìm trong trang
+
+App giữ thanh tìm kiếm (một `ui.textField`, số đếm lấy từ `matches`) và đưa cho view `find` cùng `find_current`; Enter và Shift+Enter tăng giảm `find_current`. Đoạn văn, heading và ô bảng được tìm trên chữ đang hiển thị, code block và HTML block trên từng dòng của chúng. Mọi chỗ khớp đều được tô, chỗ hiện tại sáng hơn. Số chỗ khớp tính trên cả tài liệu, kể cả các chunk ngoài cửa sổ, và chunk chứa chỗ hiện tại luôn được dựng dù nó ở đâu, nên `found` có vị trí ngay khi nó đã được dàn trang một lần: scroll một khoảng bằng `found.y` trừ cạnh trên của viewport.
 
 <a id="code-blocks"></a>
 
@@ -161,6 +191,17 @@ Một số ngôn ngữ được tô những thứ khác:
 - Markup (HTML, XML, SVG, Vue, Svelte): tag, thuộc tính và giá trị của chúng. Code trong `<script>` được tô như JavaScript, các rule trong `<style>` như CSS.
 - Markdown: heading, trích dẫn, danh sách, nhấn mạnh, code và link.
 - Diff: các dòng thêm, dòng xóa và dòng hunk.
+
+Trong code nó tô cả những phần nhỏ hơn:
+
+- escape trong chuỗi (`\n`, `\u{1F600}`), và nội suy: dấu mở/đóng của `${…}` trong JavaScript, `$x` của shell và Kotlin, `#{…}` của Ruby và f-string của Python, phần code ở giữa được tô theo ngôn ngữ của nó;
+- decorator và annotation (`@app.route`, `@Override`), chỉ thị (`#include`, `#[derive(…)]` của Rust), thành viên sau dấu chấm;
+- số hex, nhị phân, có dấu phân cách, số mũ và hậu tố (`0xFF_u8`, `1.5e-3`), nhưng không tô `0..10` thành một số;
+- lifetime của Rust (`'a`), raw string (`r#"…"#`) và macro (`println!`).
+
+Fence mang tên một ngôn ngữ chưa có lexer (`mojo`, `odin`, `prisma`) được tô bằng lexer dự phòng, theo lexer dự phòng của Pierre's Highlights: comment `//`, `#` và `--` ở những chỗ chỉ có thể là comment, block comment, mọi kiểu chuỗi, số, các từ khóa chung của đa số ngôn ngữ, lời gọi hàm và kiểu. Fence không có tên, hoặc mang tên của văn bản không phải code (`text`, `log`, `csv`, `output`), hiện không tô màu.
+
+Theme đặt các màu chi tiết trong `ui.SyntaxColors` (`escape`, `attribute`, `property`); để null thì chúng lấy lại màu `string`, `type` và `key`, như theme của editor lấy `string` khi thiếu `string.escape`.
 
 Nó tô từng dòng một, từ trạng thái mà dòng trước để lại (đang trong block comment, chuỗi nhiều dòng). Nhờ vậy một block đang stream về chỉ tô các dòng mới. Dòng dài hơn 4096 byte, như code đã minify, hiện không tô màu.
 
@@ -187,9 +228,14 @@ Bộ tô màu của riêng bạn là một hàm thêm các `ui.Span` cho một d
 - Link và ảnh theo đích hoặc theo tham chiếu, và autolink. Với `autolinks`, có thêm `www.` và URL trần như GitHub.
 - Trích dẫn, danh sách có thứ tự và gạch đầu dòng, lồng nhau, sát và thưa, và task list với checkbox.
 - Code block dạng fence và dạng thụt lề.
-- Bảng, với cách căn của các cột. Bảng rộng hơn trang thì scroll ngang bằng Shift và con lăn, hoặc bằng thanh scroll của nó. Chỉ dùng con lăn thì trang được scroll.
+- Bảng, với cách căn của các cột, dàn như trình duyệt: rộng hơn trang thì các cột rộng nhất xuống dòng trước, hẹp tới từ dài nhất của chúng. Vẫn rộng hơn nữa thì bảng scroll ngang bằng Shift và con lăn, hoặc bằng thanh scroll của nó. Chỉ dùng con lăn thì trang được scroll.
 - Bảng vượt `max_table_cells` hiện các hàng đầu, rồi `… N more rows` và một nút Copy. Copy đưa Markdown của cả bảng vào clipboard.
 - Đường kẻ ngang. HTML block và HTML inline hiện như chữ, nên không có gì bị giấu trong đó.
+- Task `[ ]`, `[x]`, và `[~]` cho việc đang làm, như cách model viết to-do (một ô có vạch ngang; xuất HTML là `aria-checked="mixed"`).
+- Alert của GitHub: trích dẫn có dòng đầu chỉ gồm `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` hoặc `[!CAUTION]` hiện tiêu đề đó với màu của GitHub.
+- Công thức toán, theo luật của OpenCode để giá tiền và biến shell vẫn là chữ (`$0.60 to $12.50`, `$HOME/$USER`): `$…$`, `$$…$$`, `\(…\)` và `\[…\]` trong một dòng, và công thức nằm giữa hai dòng chỉ có `$$` (hoặc `\[` và `\]`), các dòng bên trong không bị hiểu là Markdown. Vì không có bộ dàn trang TeX, công thức hiện dưới dạng Unicode gần giống: `x^2 \geq 0` thành `x² ≥ 0`, `\frac{a}{b}` thành `a/b`, `\mathbb{R}` thành `ℝ`. Xuất HTML thì theo dạng `<span data-math-style="…">` của comrak, giữ nguyên TeX; công thức riêng dòng là code block `language-math`, để script dàn trang.
+- Đủ 2.125 tên entity của HTML.
+- Tài liệu dài (hơn 96 block cấp đầu, có `state`) chỉ dựng các block đã ổn định gần cửa sổ: cửa sổ, cộng một chiều cao cửa sổ phía trên và phía dưới. Mỗi nhóm 32 block xa hơn là một box cao bằng lần cuối nó hiện ở độ rộng này, hoặc bằng chiều cao ước từ chữ của nó. Khi đang chọn chữ hoặc có trình đọc màn hình, mọi block đều được dựng. Với 4.000 đoạn, frame đầu và lần đổi độ rộng chỉ mất một phần mười thời gian.
 
 **Ảnh** hiện phần mô tả (chữ thay thế), in nghiêng. Khi `images` của tùy chọn (một `ui.MarkdownImageReader`) đọc được ảnh:
 

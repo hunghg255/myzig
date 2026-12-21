@@ -13,6 +13,7 @@
 const std = @import("std");
 const Color = @import("types.zig").Color;
 const Theme = @import("theme.zig").Theme;
+const legible = @import("oklch.zig").legible;
 
 pub const Base = enum { neutral, stone, zinc, mauve, olive, mist, taupe };
 
@@ -24,35 +25,41 @@ pub const Palette = struct {
 
     /// The palette's light or dark theme.
     pub fn theme(p: Palette, dark: bool) Theme {
-        const r = base_rows[@intFromEnum(p.base)][@intFromBool(dark)];
+        const r = base_rows[@backingInt(p.base)][@intFromBool(dark)];
         var primary = r[primary_at];
         var on_primary = r[on_primary_at];
         if (p.accent) |a| {
-            const row = accent_rows[@intFromEnum(a)];
+            const row = accent_rows[@backingInt(a)];
             const at: usize = if (dark) 2 else 0;
             primary = row[at];
             on_primary = row[at + 1];
         }
         const card = Color.hex(r[card_at]);
+        const page = Color.hex(r[background_at]);
+        const text = Color.hex(r[text_at]);
+        // shadcn's muted gray is under 4.5:1 on its own muted fills and key
+        // caps: darker (lighter in the dark) until text in it reads on all.
+        const muted = legible(.hex(r[muted_at]), &.{ card, page, .hex(r[hover_at]), card.mix(text, 0.06) }, text_ratio);
         return .{
             .dark = dark,
-            .background = .hex(r[background_at]),
+            .background = page,
             .surface = card,
             .surface_hover = .hex(r[hover_at]),
-            .text = .hex(r[text_at]),
-            .muted = .hex(r[muted_at]),
+            .text = text,
+            .muted = muted,
             .border = .hex(r[border_at]),
             .ring = .hex(r[ring_at]),
             .accent = .hex(primary),
             // A button shows 60% of it under the pointer: shadcn's primary/90.
             .accent_hover = Color.hex(primary).mix(card, 1.0 / 6.0),
-            .accent_text = .hex(on_primary),
+            // Lime's dark text on it is a little under: darker.
+            .accent_text = legible(.hex(on_primary), &.{.hex(primary)}, text_ratio),
             .track = .hex(r[input_at]),
-            .knob = if (dark) .hex(r[text_at]) else .white,
-            .danger = .hex(r[danger_at]),
+            .knob = if (dark) text else .white,
+            .danger = status(.hex(r[danger_at]), card, page),
             // shadcn has neither; Tailwind's green and amber, of one depth.
-            .success = if (dark) .hex(0x22c55e) else .hex(0x16a34a),
-            .warning = if (dark) .hex(0xf59e0b) else .hex(0xd97706),
+            .success = status(if (dark) .hex(0x22c55e) else .hex(0x16a34a), card, page),
+            .warning = status(if (dark) .hex(0xf59e0b) else .hex(0xd97706), card, page),
             .shadow = .{ .a = if (dark) 0.4 else 0.1 },
         };
     }
@@ -69,6 +76,15 @@ pub const Palette = struct {
         return null;
     }
 };
+
+/// WCAG's least contrast for text, a little over for rounding.
+const text_ratio = 4.6;
+
+/// A status color that reads as text on the card, the page and its own
+/// tint, up to a badge's 15%.
+fn status(c: Color, card: Color, page: Color) Color {
+    return legible(c, &.{ card, page, card.mix(c, 0.15), page.mix(c, 0.15) }, text_ratio);
+}
 
 const Row = [11]u24;
 const background_at = 0;

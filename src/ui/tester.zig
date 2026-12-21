@@ -26,6 +26,29 @@ const Context = ctx_mod.Context;
 const View = @import("ui.zig").View;
 
 const runFor = @import("../platform.zig").runFor;
+const audit_mod = @import("access_audit.zig");
+
+/// The findings of `Tester.audit`.
+pub const Audit = struct {
+    arena: std.heap.ArenaAllocator,
+    findings: []const audit_mod.Finding = &.{},
+
+    pub fn deinit(a: *Audit) void {
+        a.arena.deinit();
+    }
+
+    pub fn count(a: *const Audit, rule: audit_mod.Rule) usize {
+        var n: usize = 0;
+        for (a.findings) |f| n += @intFromBool(f.rule == rule);
+        return n;
+    }
+
+    pub fn errors(a: *const Audit) usize {
+        var n: usize = 0;
+        for (a.findings) |f| n += @intFromBool(f.severity == .@"error");
+        return n;
+    }
+};
 
 pub const Options = struct {
     width: f32 = 480,
@@ -309,6 +332,39 @@ pub const Tester = struct {
         defer at.deinit();
         at.build(&t.ctx);
         try @import("access_json.zig").write(&at, t.size.w, t.size.h, w);
+    }
+
+    /// Audits what assistive technology sees of the last frame
+    /// (`access_audit.zig`): controls without names, controls the keyboard
+    /// can't reach, small targets, text of low contrast. The findings live
+    /// in the report's arena.
+    pub fn audit(t: *Tester, opts: audit_mod.Options) !Audit {
+        const was = t.ctx.access.enabled;
+        if (!was) {
+            t.ctx.access.enabled = true;
+            _ = frame_mod.run(&t.ctx, t.view, &t.text, &t.instances, t.size, t.scale, t.theme, 0, t.time);
+        }
+        defer t.ctx.access.enabled = was;
+        var at: @import("access_tree.zig").Tree = .init(t.gpa);
+        defer at.deinit();
+        at.build(&t.ctx);
+        var r: Audit = .{ .arena = .init(t.gpa) };
+        errdefer r.arena.deinit();
+        r.findings = try audit_mod.run(r.arena.allocator(), &at, &t.ctx, opts);
+        return r;
+    }
+
+    /// Fails, printing them, if the audit finds errors (and warnings, with
+    /// `warnings`).
+    pub fn expectAccessible(t: *Tester, opts: audit_mod.Options, warnings: bool) !void {
+        var r = try t.audit(opts);
+        defer r.deinit();
+        var bad: usize = 0;
+        for (r.findings) |f| if (warnings or f.severity == .@"error") {
+            std.debug.print("{f}\n", .{f});
+            bad += 1;
+        };
+        if (bad > 0) return error.Inaccessible;
     }
 
     /// Clicks the middle of the text `s`.

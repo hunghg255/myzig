@@ -165,6 +165,36 @@ focus, as a search done or a file saved.
 - A frame built again does not announce twice.
 - [Toasts](overlays.md) are `status` elements, read as they show.
 
+## Auditing it
+
+`t.audit(opts)` runs rules over what assistive technology sees of the
+last frame, after Rune's audit and axe's rules, and returns the findings
+(`ui.access_audit.Finding`: rule, severity, element, its box, what is
+wrong). `t.expectAccessible(opts, warnings)` fails a test on errors (and
+on warnings, with `warnings`), printing each:
+
+```zig
+try t.expectAccessible(.{ .ignore = &.{.small_target} }, true);
+
+var r = try t.audit(.{});
+defer r.deinit();
+try std.testing.expectEqual(@as(usize, 0), r.count(.unnamed));
+```
+
+| Rule | Severity | Finds |
+|---|---|---|
+| `unnamed` | error | a control with nothing to call it |
+| `unlabeled_field` | warning | a text field named only by its placeholder |
+| `image_unnamed` | warning | a picture with no description |
+| `keyboard_unreachable` | error | a control the pointer presses and the keyboard can't focus (not one in a group the arrows move through) |
+| `range` | error | a value outside its range, or an empty range |
+| `small_target` | warning | a control under 24 × 24 points (WCAG 2.5.8) |
+| `heading_order` | warning | headings that skip a level |
+| `contrast` | warning | text under 4.5:1 against what is under it, 3:1 when large (WCAG 1.4.3); disabled controls' text is exempt |
+
+The Gallery's pages pass every rule but target size in both
+themes (`examples/gallery/audit.zig`).
+
 ## Testing it
 
 A [Tester](testing.md) builds the same tree. A test can check what

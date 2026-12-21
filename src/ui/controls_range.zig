@@ -114,6 +114,9 @@ pub const StepperOptions = struct {
     min: f64 = 0,
     max: f64 = 100,
     step: f64 = 1,
+    /// Names it for assistive technology: a stepper beside a field takes
+    /// the field's label.
+    label: []const u8 = "",
 };
 
 /// A pair of arrows changing `value` by a step, as AppKit's stepper beside
@@ -125,7 +128,7 @@ pub fn stepper(c: *Context, value: *f64, opts: StepperOptions) bool {
     const i = c.open(.{ .width = .{ .px = 20 }, .radius = 6, .background = th.surface, .border = th.border, .clip = true, .control = true }, null);
     defer c.end();
     const it = c.interact(i, .{ .focusable = true });
-    c.describe(it.id, .{ .role = .stepper, .range = .{ .min = opts.min, .max = opts.max, .now = value.*, .step = opts.step } });
+    c.describe(it.id, .{ .role = .stepper, .label = if (opts.label.len > 0) opts.label else null, .range = .{ .min = opts.min, .max = opts.max, .now = value.*, .step = opts.step } });
     var next = value.*;
     for ([_]bool{ true, false }) |up| {
         const a = c.open(.{ .width = .fill, .height = .{ .px = 13 }, .align_items = .center, .justify = .center }, null);
@@ -178,6 +181,8 @@ pub const NumberInputOptions = struct {
     max: f64 = 100,
     step: f64 = 1,
     width: types.Length = .{ .px = 80 },
+    /// Names it for assistive technology (a form's field names its own).
+    label: []const u8 = "",
 };
 
 /// A text field editing `value` as a number between bounds, which Up and
@@ -203,7 +208,7 @@ pub fn numberInput(c: *Context, value: *f64, text: *textfield.TextBuffer, opts: 
         else => {},
     };
     if (!focused and !std.mem.eql(u8, text.text(), state.formatNumber(c, value.*, decimals))) text.set(state.formatNumber(c, value.*, decimals));
-    const r = textfield.textField(c, text, .{ .width = opts.width });
+    const r = textfield.textField(c, text, .{ .width = opts.width, .label = opts.label });
     if (r.changed) if (std.fmt.parseFloat(f64, std.mem.trim(u8, text.text(), " "))) |v| {
         if (v >= opts.min and v <= opts.max) next = v;
     } else |_| {};

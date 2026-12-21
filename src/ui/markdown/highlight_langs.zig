@@ -7,31 +7,44 @@ const Language = @import("highlight.zig").Language;
 const c_types = [_][]const u8{ "int", "char", "short", "long", "float", "double", "void", "unsigned", "signed", "bool", "size_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "auto" };
 
 const c: Language = .{
+    .preproc = true,
     .keywords = &.{ "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "goto", "struct", "union", "enum", "typedef", "static", "extern", "const", "volatile", "inline", "sizeof", "register", "restrict", "class", "namespace", "template", "typename", "public", "private", "protected", "virtual", "override", "new", "delete", "using", "constexpr", "noexcept", "operator", "friend", "this", "throw", "try", "catch", "static_cast", "dynamic_cast", "reinterpret_cast", "const_cast", "explicit", "mutable", "final" },
     .constants = &(c_types ++ [_][]const u8{ "true", "false", "NULL", "nullptr" }),
     .line_comment = "//",
     .block_comment = true,
 };
 const rust: Language = .{
+    .rustlike = true,
+    .preproc = true,
     .keywords = &.{ "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static", "struct", "super", "trait", "type", "unsafe", "use", "where", "while" },
     .constants = &.{ "true", "false", "self", "Self", "None", "Some", "Ok", "Err", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str", "String", "Vec", "Option", "Result", "Box" },
     .line_comment = "//",
     .block_comment = true,
-    .quotes = "\"",
 };
 const java: Language = .{
+    .decorators = true,
+    .preproc = true,
+    .triple = true,
     .keywords = &.{ "abstract", "assert", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum", "extends", "final", "finally", "for", "goto", "if", "implements", "import", "instanceof", "interface", "native", "new", "package", "private", "protected", "public", "return", "static", "super", "switch", "synchronized", "this", "throw", "throws", "try", "volatile", "while", "var", "record", "sealed", "yield", "fun", "val", "when", "object", "companion", "data", "override", "open", "internal", "lateinit", "suspend", "namespace", "using", "async", "await", "readonly", "struct", "get", "set", "init", "partial", "func", "let", "guard", "extension", "protocol", "deinit", "inout" },
     .constants = &.{ "true", "false", "null", "nil", "int", "long", "short", "byte", "char", "float", "double", "boolean", "void", "String", "Int", "Long", "Boolean", "Unit", "Any", "string", "bool", "object", "decimal", "Self", "self" },
     .line_comment = "//",
     .block_comment = true,
     .multiline = '`',
 };
+/// Kotlin, Dart, Groovy and Scala: Java's, with `$x` in strings.
+const kotlin: Language = blk: {
+    var l = java;
+    l.interp = .dollar;
+    break :blk l;
+};
 const ruby: Language = .{
+    .interp = .hash_brace,
     .keywords = &.{ "alias", "and", "begin", "break", "case", "class", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "in", "module", "next", "not", "or", "redo", "rescue", "retry", "return", "super", "then", "undef", "unless", "until", "when", "while", "yield", "require", "attr_accessor", "attr_reader", "puts" },
     .constants = &.{ "true", "false", "nil", "self" },
     .line_comment = "#",
 };
 const php: Language = .{
+    .interp = .dollar,
     .keywords = &.{ "abstract", "and", "as", "break", "case", "catch", "class", "clone", "const", "continue", "declare", "default", "do", "echo", "else", "elseif", "extends", "final", "finally", "fn", "for", "foreach", "function", "global", "if", "implements", "include", "instanceof", "interface", "match", "namespace", "new", "or", "private", "protected", "public", "require", "return", "static", "switch", "throw", "trait", "try", "use", "while", "yield" },
     .constants = &.{ "true", "false", "null", "TRUE", "FALSE", "NULL" },
     .line_comment = "//",
@@ -44,12 +57,15 @@ const lua: Language = .{
     .line_comment = "--",
 };
 const sql: Language = .{
+    .escapes = false,
     .keywords = &.{ "select", "from", "where", "insert", "into", "values", "update", "set", "delete", "create", "table", "drop", "alter", "add", "index", "join", "left", "right", "inner", "outer", "on", "group", "by", "order", "having", "limit", "offset", "as", "and", "or", "not", "in", "is", "like", "between", "union", "all", "distinct", "primary", "key", "foreign", "references", "default", "case", "when", "then", "else", "end", "SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "DROP", "ALTER", "JOIN", "ON", "GROUP", "BY", "ORDER", "AS", "AND", "OR", "NOT", "LIMIT" },
     .constants = &.{ "null", "NULL", "true", "false", "TRUE", "FALSE" },
     .line_comment = "--",
     .block_comment = true,
 };
 const powershell: Language = .{
+    .interp = .dollar,
+    .escapes = false,
     .keywords = &.{ "begin", "break", "catch", "class", "continue", "data", "do", "dynamicparam", "else", "elseif", "end", "exit", "filter", "finally", "for", "foreach", "from", "function", "if", "in", "param", "process", "return", "switch", "throw", "trap", "try", "until", "using", "while" },
     .constants = &.{ "true", "false", "null" },
     .line_comment = "#",
@@ -87,6 +103,7 @@ const ml: Language = .{
     .quotes = "\"",
 };
 const elixir: Language = .{
+    .interp = .hash_brace,
     .keywords = &.{ "def", "defp", "defmodule", "defmacro", "defstruct", "defimpl", "defprotocol", "do", "end", "fn", "if", "else", "unless", "case", "cond", "with", "when", "and", "or", "not", "in", "import", "alias", "require", "use", "quote", "unquote", "receive", "after", "try", "catch", "rescue", "raise" },
     .constants = &.{ "true", "false", "nil" },
     .line_comment = "#",
@@ -143,6 +160,7 @@ const nim: Language = .{
     .triple = true,
 };
 const gdscript: Language = .{
+    .decorators = true,
     .keywords = &.{ "if", "elif", "else", "for", "while", "match", "break", "continue", "pass", "return", "class", "class_name", "extends", "is", "as", "self", "signal", "func", "static", "const", "enum", "var", "onready", "export", "setget", "await", "yield", "load", "preload", "in", "and", "or", "not", "def", "lambda", "load", "struct" },
     .constants = &.{ "true", "false", "null", "True", "False", "None", "PI", "TAU", "INF", "NAN" },
     .line_comment = "#",
@@ -160,35 +178,41 @@ const vim: Language = .{
     .quotes = "'",
 };
 const tex: Language = .{
+    .escapes = false,
     .keywords = &.{ "documentclass", "usepackage", "begin", "end", "section", "subsection", "chapter", "title", "author", "date", "maketitle", "label", "ref", "cite", "newcommand", "renewcommand", "include", "input", "item", "textbf", "textit", "emph" },
     .line_comment = "%",
     .quotes = "",
     .sigil = '\\',
 };
 const matlab: Language = .{
+    .escapes = false,
     .keywords = &.{ "function", "end", "if", "elseif", "else", "for", "while", "switch", "case", "otherwise", "try", "catch", "return", "break", "continue", "global", "persistent" },
     .constants = &.{ "true", "false", "pi", "inf", "nan", "eps" },
     .line_comment = "%",
     .block = .{ "%{", "%}" },
 };
 const fortran: Language = .{
+    .escapes = false,
     .keywords = &.{ "program", "end", "subroutine", "function", "module", "use", "implicit", "none", "integer", "real", "character", "logical", "if", "then", "else", "do", "while", "call", "return", "contains", "type", "allocate", "deallocate", "print", "write", "read", "PROGRAM", "END", "SUBROUTINE", "FUNCTION", "MODULE", "USE", "IMPLICIT", "NONE", "INTEGER", "REAL", "IF", "THEN", "ELSE", "DO", "CALL", "RETURN" },
     .constants = &.{ ".true.", ".false." },
     .line_comment = "!",
 };
 const vb: Language = .{
+    .escapes = false,
     .keywords = &.{ "Dim", "As", "If", "Then", "Else", "ElseIf", "End", "Sub", "Function", "Return", "For", "Each", "Next", "While", "Wend", "Do", "Loop", "Select", "Case", "Class", "Module", "Public", "Private", "Imports", "New", "Set", "Call", "And", "Or", "Not", "Nothing" },
     .constants = &.{ "True", "False", "Nothing", "Integer", "String", "Boolean", "Double" },
     .line_comment = "'",
     .quotes = "\"",
 };
 const batch: Language = .{
+    .escapes = false,
     .keywords = &.{ "echo", "set", "if", "else", "goto", "call", "exit", "for", "in", "do", "not", "exist", "defined", "setlocal", "endlocal", "shift", "pause", "rem", "ECHO", "SET", "IF", "ELSE", "GOTO", "CALL", "EXIT", "FOR", "IN", "DO", "NOT", "EXIST", "REM" },
     .constants = &.{ "on", "off", "ON", "OFF" },
     .line_comment = "::",
     .sigil = '%',
 };
 const asm_: Language = .{
+    .escapes = false,
     .keywords = &.{ "mov", "add", "sub", "mul", "div", "jmp", "je", "jne", "jz", "jnz", "call", "ret", "push", "pop", "cmp", "lea", "and", "or", "xor", "inc", "dec", "section", "global", "extern", "db", "dw", "dd", "dq" },
     .line_comment = ";",
 };
@@ -217,6 +241,19 @@ const hash_config: Language = .{
     .sigil = '$',
 };
 
+/// The fallback for code in a language without a lexer: every language's
+/// comments, strings and directives, and the keywords most share.
+pub const auto: Language = .{
+    .keywords = &.{ "if", "else", "elif", "elsif", "for", "foreach", "while", "loop", "do", "switch", "match", "case", "when", "default", "break", "continue", "return", "yield", "goto", "try", "catch", "except", "finally", "throw", "raise", "fn", "func", "function", "def", "fun", "proc", "sub", "method", "lambda", "let", "var", "val", "const", "mut", "static", "pub", "public", "private", "protected", "export", "import", "from", "use", "using", "module", "package", "namespace", "include", "require", "class", "struct", "enum", "union", "trait", "interface", "impl", "type", "typedef", "extends", "implements", "new", "delete", "in", "of", "is", "as", "where", "and", "or", "not", "async", "await", "then", "end", "begin", "with", "extern", "inline", "unsafe", "defer" },
+    .constants = &.{ "true", "false", "null", "nil", "none", "None", "True", "False", "undefined", "self", "Self", "this", "super", "void" },
+    .line_comment = "//",
+    .more_comments = &.{ "#", "--" },
+    .block_comment = true,
+    .multiline = '`',
+    .triple = true,
+    .auto = true,
+};
+
 /// A language by a file extension or name, among those of this file.
 pub fn language(name: []const u8) ?*const Language {
     const Entry = struct { []const u8, *const Language };
@@ -224,8 +261,8 @@ pub fn language(name: []const u8) ?*const Language {
         .{ "c", &c },           .{ "h", &c },             .{ "cpp", &c },          .{ "cc", &c },
         .{ "cxx", &c },         .{ "hpp", &c },           .{ "hh", &c },           .{ "m", &c },
         .{ "mm", &c },          .{ "rs", &rust },         .{ "rust", &rust },      .{ "java", &java },
-        .{ "kt", &java },       .{ "kts", &java },        .{ "cs", &java },        .{ "swift", &java },
-        .{ "scala", &java },    .{ "dart", &java },       .{ "groovy", &java },    .{ "gradle", &java },
+        .{ "kt", &kotlin },       .{ "kts", &kotlin },        .{ "cs", &java },        .{ "swift", &java },
+        .{ "scala", &kotlin },    .{ "dart", &kotlin },       .{ "groovy", &kotlin },    .{ "gradle", &kotlin },
         .{ "rb", &ruby },       .{ "ruby", &ruby },       .{ "php", &php },        .{ "lua", &lua },
         .{ "sql", &sql },       .{ "ps1", &powershell },  .{ "psm1", &powershell }, .{ "powershell", &powershell },
         .{ "yml", &yaml },      .{ "yaml", &yaml },       .{ "toml", &toml },      .{ "ini", &toml },

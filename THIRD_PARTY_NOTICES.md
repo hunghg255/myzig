@@ -120,10 +120,41 @@ MIT License, Copyright (c) 2026 Anomaly; no code is copied:
 - a growing table, code block or list parsed again from its last row,
   line or item (`src/ui/markdown/restart.zig`);
 - settled blocks kept in chunks of 32, and tables cut short past 4,096
-  cells (`src/ui/markdown/view_chunks.zig`, `view_table.zig`).
+  cells (`src/ui/markdown/view_chunks.zig`, `view_table.zig`);
+- and, as of commit [`8896e02`](https://github.com/anomalyco/rune/tree/8896e02b3eb0fb856babfd317324f0d61a3c4080):
+  failed scans for raw HTML's ends remembered, so text that never closes
+  them parses in linear time (`scan.Fails`); chunks well out of the
+  window not built, a box of their last height (or one reckoned without
+  shaping text) standing in (`view_chunks.zig`, `view_estimate.zig`);
+  math's delimiters by the rules Rune reads from
+  [OpenCode](https://github.com/anomalyco/opencode)'s
+  `packages/ui/src/context/marked-parser.tsx` (MIT License), so prices
+  and shell variables stay text (`src/ui/markdown/math.zig`); tables
+  laid out as a browser's automatic layout, the widest columns shrinking
+  first (`src/ui/markdown/table_layout.zig`); finding in a document,
+  counted over blocks not built and the current match's chunk built
+  (`src/ui/markdown/view_find.zig`);
+- the highlighter's finer parts and its fallback for languages without a
+  lexer, after the design of Pierre's Highlights in Rune's
+  `rune-highlights` (its fallback lexer, `auto.rs`, and Zed's capture
+  names falling back to their parents; Highlights' own lexers are a
+  WebAssembly module and none is copied) (`src/ui/markdown/highlight_code.zig`);
+- the app's own memory and CPU read from inside, after `procwatch`
+  (`src/ui/procstat.zig`), shown in a HUD after its live performance
+  monitor (`src/ui/perf_hud.zig`); values tuned while the app runs, after
+  `rune-knobs` (`src/ui/knobs.zig`); audit rules over the accessibility
+  tree, after `rune-runtime-a11y` (`src/ui/access_audit.zig`).
 
 Its license is kept verbatim in
 [`third_party/licenses/rune-MIT.txt`](third_party/licenses/rune-MIT.txt).
+
+## HTML named character references
+
+`src/ui/markdown/entities.zig` is generated from the named character
+references of the [WHATWG HTML Living Standard](https://html.spec.whatwg.org/multipage/named-characters.html)
+(as Python's `html.entities.html5` holds them), Copyright © WHATWG (Apple,
+Google, Mozilla, Microsoft), licensed under a
+[Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/).
 
 ## sonner and vaul
 

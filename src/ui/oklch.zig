@@ -36,6 +36,52 @@ pub fn toOklch(c: Color) [3]f32 {
     return .{ lab[0], chroma, if (chroma < 1e-4) 0 else h };
 }
 
+/// `fg` made light or dark enough, in Oklch lightness and keeping its hue,
+/// to show at `ratio` (WCAG's contrast, 4.5 for text) on every one of
+/// `bgs`; `fg` itself when it already does. Darker on light backgrounds,
+/// lighter on dark ones, by the first background.
+pub fn legible(fg: Color, bgs: []const Color, ratio: f64) Color {
+    // Themes are built at compile time too.
+    @setEvalBranchQuota(1_000_000);
+    if (worst(fg, bgs) >= ratio) return fg;
+    const lch = toOklch(fg);
+    const toward: f32 = if (bgs.len > 0 and luminance(bgs[0]) > 0.18) 0 else 1;
+    // The least move that is enough, by halves.
+    var lo: f32 = 0;
+    var hi: f32 = 1;
+    for (0..20) |_| {
+        const t = (lo + hi) / 2;
+        if (worst(oklch(lch[0] + (toward - lch[0]) * t, lch[1], lch[2]), bgs) >= ratio) hi = t else lo = t;
+    }
+    var out = oklch(lch[0] + (toward - lch[0]) * hi, lch[1], lch[2]);
+    out.a = fg.a;
+    return out;
+}
+
+fn worst(fg: Color, bgs: []const Color) f64 {
+    var least: f64 = 21;
+    for (bgs) |bg| least = @min(least, contrast(fg, bg));
+    return least;
+}
+
+/// WCAG's relative luminance of an sRGB color.
+pub fn luminance(c: Color) f64 {
+    const ch = struct {
+        fn lin(v: f32) f64 {
+            const x: f64 = std.math.clamp(v, 0, 1);
+            return if (x <= 0.04045) x / 12.92 else std.math.pow(f64, (x + 0.055) / 1.055, 2.4);
+        }
+    };
+    return 0.2126 * ch.lin(c.r) + 0.7152 * ch.lin(c.g) + 0.0722 * ch.lin(c.b);
+}
+
+/// WCAG's contrast ratio of two opaque colors: 1 to 21.
+pub fn contrast(a: Color, b: Color) f64 {
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (@max(la, lb) + 0.05) / (@min(la, lb) + 0.05);
+}
+
 fn linear(L: f32, c: f32, rad: f32) [3]f32 {
     const a = c * @cos(rad);
     const b = c * @sin(rad);
@@ -81,6 +127,23 @@ fn oklab(r: f32, g: f32, b: f32) [3]f32 {
         1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
         0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
     };
+}
+
+test "legible" {
+    const white: Color = .white;
+    const black: Color = .{};
+    // Already enough: unchanged.
+    try std.testing.expectEqual(Color.hex(0x404040), legible(.hex(0x404040), &.{white}, 4.5));
+    // Gray on white: darker, just enough.
+    const g = legible(.hex(0xaaaaaa), &.{white}, 4.5);
+    try std.testing.expect(contrast(g, white) >= 4.5 and contrast(g, white) < 4.6);
+    // On black: lighter.
+    const d = legible(.hex(0x333333), &.{black}, 4.5);
+    try std.testing.expect(contrast(d, black) >= 4.5 and luminance(d) > luminance(.hex(0x333333)));
+    // Hue kept.
+    const amber = legible(.hex(0xf59e0b), &.{white}, 4.5);
+    try std.testing.expect(contrast(amber, white) >= 4.5);
+    try std.testing.expectApproxEqAbs(toOklch(.hex(0xf59e0b))[2], toOklch(amber)[2], 3);
 }
 
 test "oklch" {

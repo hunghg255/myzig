@@ -144,3 +144,89 @@ test "a selection or a screen reader builds every chunk" {
     t.settle(0.2);
     try testing.expect(t.containsText("Paragraph 200 says"));
 }
+
+/// One code block of `n` numbered lines, and "The end." after it.
+fn codeDoc(gpa: std.mem.Allocator, n: usize, wide: bool) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    const w = &out.writer;
+    try w.writeAll("Here:\n\n```zig\n");
+    for (0..n) |i| {
+        try w.print("const line_{d} = {d};", .{ i, i });
+        if (wide and i % 3 == 0) try w.writeAll(" // a comment long enough that a narrow window wraps it onto a line or two more");
+        try w.writeAll("\n");
+    }
+    try w.writeAll("```\n\nThe end.\n");
+    return out.toOwnedSlice();
+}
+
+test "a long code block builds only its lines near the window, and scrolls through whole" {
+    const src = try codeDoc(testing.allocator, 3000, false);
+    defer testing.allocator.free(src);
+    var p: Page = .{ .src = src, .state = .init(testing.allocator) };
+    defer p.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 480, .height = 600 });
+    defer t.deinit();
+    t.settle(1);
+    try testing.expect(t.hasText("const line_0 = 0;"));
+    try testing.expect(!t.containsText("line_2000 "));
+    try testing.expect(texts(&t) < 400);
+    var k: usize = 0;
+    var seen_mid = false;
+    while (k < 400) : (k += 1) {
+        t.scroll(240, 300, -500);
+        t.settle(0.05);
+        if (t.containsText("line_1500 ")) seen_mid = true;
+        // Each line scrolled to shows: no blank stand-in in the window.
+        if (k % 25 == 0) try testing.expect(t.containsText("const line_"));
+        if (t.findText("The end.")) |r| if (r.y < 600) break;
+    }
+    try testing.expect(seen_mid);
+    try testing.expect(t.findText("The end.") != null);
+}
+
+test "a long code block virtualized is as tall as one built whole, wrapped or not" {
+    for ([_]bool{ false, true }) |wide| {
+        const src = try codeDoc(testing.allocator, 900, wide);
+        defer testing.allocator.free(src);
+        var p: Page = .{ .src = src, .state = .init(testing.allocator) };
+        defer p.state.deinit();
+        var t: ui.Tester = undefined;
+        try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 480, .height = 600 });
+        defer t.deinit();
+        var w: Page = .{ .src = src, .state = .init(testing.allocator), .opts = .{ .virtualize = false } };
+        defer w.state.deinit();
+        var tw: ui.Tester = undefined;
+        try tw.init(testing.allocator, .init(&w, Page.view), .{ .width = 480, .height = 600 });
+        defer tw.deinit();
+        tw.settle(1);
+        const whole = pageHeight(&tw);
+        t.settle(1);
+        // Unwrapped, reckoned right before any run is seen.
+        if (!wide) try testing.expectApproxEqAbs(whole, pageHeight(&t), 1);
+        var k: usize = 0;
+        while (k < 400) : (k += 1) {
+            t.scroll(240, 300, -500);
+            t.settle(0.05);
+            if (t.findText("The end.")) |r| if (r.y < 600) break;
+        }
+        t.settle(0.5);
+        try testing.expectApproxEqAbs(whole, pageHeight(&t), 1);
+    }
+}
+
+test "a selection in a long code block builds every line" {
+    const src = try codeDoc(testing.allocator, 3000, false);
+    defer testing.allocator.free(src);
+    var p: Page = .{ .src = src, .state = .init(testing.allocator) };
+    defer p.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 480, .height = 600 });
+    defer t.deinit();
+    t.settle(1);
+    try testing.expect(!t.containsText("line_2000 "));
+    t.drag(40, 80, 200, 160);
+    t.settle(0.2);
+    try testing.expect(t.containsText("line_2000 "));
+}

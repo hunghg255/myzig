@@ -10,10 +10,11 @@ const std = @import("std");
 const Alignment = std.mem.Alignment;
 
 /// Allocations and the bytes they asked for (a growing resize counts as
-/// one, for the bytes it adds).
+/// one, for the bytes it adds). As wide as a pointer, which every CPU
+/// counts atomically: over 4 GB on 32 bits it wraps, as does `since`.
 pub const Count = struct {
-    n: u64 = 0,
-    bytes: u64 = 0,
+    n: usize = 0,
+    bytes: usize = 0,
 
     pub fn since(now: Count, before: Count) Count {
         return .{ .n = now.n -% before.n, .bytes = now.bytes -% before.bytes };
@@ -22,8 +23,8 @@ pub const Count = struct {
 
 /// Every wrapped allocator adds to these: frames run on the main thread,
 /// but a raster thread may allocate through an allocator a frame kept.
-var n_total: std.atomic.Value(u64) = .init(0);
-var bytes_total: std.atomic.Value(u64) = .init(0);
+var n_total: std.atomic.Value(usize) = .init(0);
+var bytes_total: std.atomic.Value(usize) = .init(0);
 
 pub fn total() Count {
     return .{ .n = n_total.load(.monotonic), .bytes = bytes_total.load(.monotonic) };

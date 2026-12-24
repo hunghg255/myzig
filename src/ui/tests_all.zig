@@ -244,6 +244,7 @@ test {
     _ = @import("png.zig");
     _ = @import("png_decode.zig");
     _ = @import("images.zig");
+    _ = @import("images_decode.zig");
     _ = @import("icons.zig");
     _ = @import("keys.zig");
 }

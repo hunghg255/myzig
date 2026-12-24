@@ -30,6 +30,11 @@ const CodeView = struct {
     lines: std.ArrayList(Line) = .empty,
     spans: std.ArrayList(Span) = .empty,
     key: u64,
+    /// Lines [0, colored) are highlighted, their spans in order; the
+    /// others show plain until they are.
+    colored: usize = 0,
+    /// The highlighter's state after line `colored - 1`.
+    carry: hl.State = .none,
 
     fn deinit(cv: *CodeView, gpa: std.mem.Allocator) void {
         cv.lines.deinit(gpa);
@@ -43,42 +48,74 @@ fn freeCode(gpa: std.mem.Allocator, p: *anyopaque) void {
     gpa.destroy(cv);
 }
 
-/// The lines of `content` from line `from` on, highlighted.
-fn build(v: *view.V, cv: *CodeView, content: []const u8, lang: []const u8, from: usize) void {
+/// The lines of `content` from line `from` on, found; those highlighted
+/// before `from` stay, the rest are highlighted by `color`.
+fn build(v: *view.V, cv: *CodeView, content: []const u8, from: usize) void {
     const gpa = v.gpa();
     var at: usize = 0;
-    var state: hl.State = .none;
     if (from < cv.lines.items.len) {
         const ln = cv.lines.items[from];
         at = ln.a;
-        state = ln.state;
-        cv.spans.shrinkRetainingCapacity(ln.sa);
+        if (from < cv.colored) {
+            cv.colored = from;
+            cv.carry = ln.state;
+            cv.spans.shrinkRetainingCapacity(ln.sa);
+        }
         cv.lines.shrinkRetainingCapacity(from);
     } else {
         cv.lines.clearRetainingCapacity();
         cv.spans.clearRetainingCapacity();
+        cv.colored = 0;
+        cv.carry = .none;
     }
-    const builtin = if (v.opts.syntax and v.opts.highlighter == null) hl.languageOrAuto(lang) else null;
-    const colors = hl.Colors.of(v.pal.dark);
     while (true) {
         const e = std.mem.indexOfScalarPos(u8, content, at, '\n') orelse content.len;
+        cv.lines.append(gpa, .{ .a = @intCast(at), .b = @intCast(e), .sa = 0, .sb = 0, .state = .none }) catch @panic("OOM");
+        if (e >= content.len) break;
+        at = e + 1;
+    }
+}
+
+/// Lines highlighted a frame, all the window's code blocks together: a
+/// reply holding thousands of lines of code shows at once, plain, and its
+/// colors come over the next frames, as an editor's do.
+pub const lines_per_frame = 1000;
+
+var budget: struct { ctx: ?*const anyopaque = null, frame: u64 = 0, left: usize = 0 } = .{};
+
+/// Highlights the lines up to `upto`, as many as the frame has left
+/// (all of them, `whole`: boxes a memo keeps are not built again).
+fn color(v: *view.V, cv: *CodeView, content: []const u8, lang: []const u8, upto: usize, whole: bool) void {
+    const c = v.c;
+    const end = @min(upto, cv.lines.items.len);
+    if (cv.colored >= end) return;
+    if (budget.ctx != @as(*const anyopaque, c) or budget.frame != c.frame) budget = .{ .ctx = c, .frame = c.frame, .left = lines_per_frame };
+    const gpa = v.gpa();
+    const builtin = if (v.opts.syntax and v.opts.highlighter == null) hl.languageOrAuto(lang) else null;
+    const colors = hl.Colors.of(v.pal.dark);
+    while (cv.colored < end) {
+        if (!whole) {
+            if (budget.left == 0) return c.animationFrame();
+            budget.left -= 1;
+        }
+        const ln = &cv.lines.items[cv.colored];
+        const state = cv.carry;
         const sa: u32 = @intCast(cv.spans.items.len);
-        const s = content[at..e];
+        const s = content[ln.a..@max(ln.a, ln.b)];
         var next = state;
         if (s.len > max_highlight_line) {} else if (builtin) |l| {
             next = hl.line(gpa, l, s, state, 0, colors, &cv.spans);
         } else if (v.opts.syntax) if (v.opts.highlighter) |h| {
             _ = h.func(h.ctx, gpa, lang, s, v.pal.dark, &cv.spans);
         };
-        cv.lines.append(gpa, .{ .a = @intCast(at), .b = @intCast(e), .sa = sa, .sb = @intCast(cv.spans.items.len), .state = state }) catch @panic("OOM");
-        state = next;
-        if (e >= content.len) break;
-        at = e + 1;
+        ln.* = .{ .a = ln.a, .b = ln.b, .sa = sa, .sb = @intCast(cv.spans.items.len), .state = state };
+        cv.carry = next;
+        cv.colored += 1;
     }
 }
 
 /// The view of code block `i`, made or brought up to date.
-fn codeView(v: *view.V, i: u32, content: []const u8, lang: []const u8) *CodeView {
+fn codeView(v: *view.V, i: u32, content: []const u8) *CodeView {
     const d = v.d;
     const cache = d.cacheOf(i);
     if (cache.view) |p| if (cache.view_free == freeCode) {
@@ -103,7 +140,7 @@ fn codeView(v: *view.V, i: u32, content: []const u8, lang: []const u8) *CodeView
     cv.key = v.key;
     cache.view = cv;
     cache.view_free = freeCode;
-    build(v, cv, content, lang, from);
+    build(v, cv, content, from);
     return cv;
 }
 
@@ -141,11 +178,12 @@ pub fn block(v: *view.V, i: u32) void {
         c.end();
         return;
     }
-    const cv = codeView(v, i, content, lang);
+    const cv = codeView(v, i, content);
     const style: types.TextStyle = .{ .size = em * 0.9, .mono = true, .wrap = v.opts.wrap_code, .leading = 1.35 };
     const box = c.open(.{ .width = .fill }, null);
     defer c.end();
-    if (lazy(v, cv)) return runs(v, i, cv, content, style, c.node(box).id);
+    if (lazy(v, cv)) return runs(v, i, cv, content, lang, style, c.node(box).id);
+    color(v, cv, content, lang, cv.lines.items.len, v.in_memo);
     var found: u32 = 0;
     for (0..cv.lines.items.len) |k| found += line(v, i, cv, content, style, k, found);
 }
@@ -180,7 +218,7 @@ fn lazy(v: *const view.V, cv: *const CodeView) bool {
 /// height above and below it, built; the others a box of the height the
 /// run last had at this width (or one reckoned from its lines). A run is
 /// placed where it was last frame, or after the one before.
-fn runs(v: *view.V, i: u32, cv: *const CodeView, content: []const u8, style: types.TextStyle, box: u64) void {
+fn runs(v: *view.V, i: u32, cv: *CodeView, content: []const u8, lang: []const u8, style: types.TextStyle, box: u64) void {
     const c = v.c;
     const lines = cv.lines.items;
     const shown = c.rects.get(box);
@@ -202,6 +240,7 @@ fn runs(v: *view.V, i: u32, cv: *const CodeView, content: []const u8, style: typ
         const top = if (prev) |r| r.y else y;
         y = top + run_h;
         if (top + run_h >= -h and top <= 2 * h) {
+            color(v, cv, content, lang, to, false);
             _ = c.open(.{ .width = .fill }, null);
             defer c.end();
             for (from..to) |k| _ = line(v, i, cv, content, style, k, 0);

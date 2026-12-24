@@ -247,6 +247,8 @@ A shader box is a backdrop effect ([Transforms and effects](transforms.md)):
 
 - Direct3D, OpenGL, WebGL and Metal compile the generated source once per
   shader, the first time they draw it.
+- On Windows the compiled shader is kept: for the app's other windows, and
+  in `shaders` in the app's cache directory for its next runs.
 - The CPU renderer runs the twin, a function generated from the same
   program at compile time. A second twin runs eight pixels at once, each
   a lane of a vector, with the same pixels to the bit.

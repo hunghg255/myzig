@@ -168,23 +168,35 @@ pub const Passes = struct {
         var it = p.effects.valueIterator();
         while (it.next()) |v| if (v.*) |*prog| prog.deinit();
         p.effects.deinit(gpa);
-        if (p.state == .made) {
+        if (p.state != .unmade) {
             inline for (.{ "down", "blur", "layer", "clear", "plain" }) |f| @field(p, f).deinit();
             gl.api.glDeleteVertexArrays(1, &p.vao);
         }
         p.* = .{};
     }
 
+    /// A pass of every effect or layer, made when first drawn: effects
+    /// need no layers' passes, and those with a shader no plain one. One
+    /// that cannot be made ends the passes: no frame tries again.
+    fn fixed(p: *Passes, comptime which: enum { down, blur, layer, clear, plain }) !Program {
+        const at = &@field(p, @tagName(which));
+        if (at.id == 0) {
+            errdefer p.state = .failed;
+            at.* = try switch (which) {
+                .down => program(p.es, "#define DOWN 1\n", ""),
+                .blur => program(p.es, "#define BLUR 1\n", ""),
+                .layer => program(p.es, "#define LAYER 1\n", ""),
+                .clear => program(p.es, "#define CLEAR 1\n", ""),
+                .plain => program(p.es, "#define EFFECT 1\n", plain_color),
+            };
+        }
+        return at.*;
+    }
+
     fn make(p: *Passes, es: bool) !void {
         if (p.state == .made) return;
         if (p.state == .failed) return error.Unavailable;
-        errdefer p.state = .failed;
         p.es = es;
-        p.down = try program(es, "#define DOWN 1\n", "");
-        p.blur = try program(es, "#define BLUR 1\n", "");
-        p.layer = try program(es, "#define LAYER 1\n", "");
-        p.clear = try program(es, "#define CLEAR 1\n", "");
-        p.plain = try program(es, "#define EFFECT 1\n", plain_color);
         gl.api.glGenVertexArrays(1, &p.vao);
         p.state = .made;
     }
@@ -198,15 +210,15 @@ pub const Passes = struct {
         g.glDisable(gl.scissor_test);
         g.glBindVertexArray(p.vao);
         if (i.kind == gpu.Kind.effect) {
-            p.drawEffect(f, i, rows);
+            p.drawEffect(f, i, rows) catch {};
         } else if (i.kind == gpu.Kind.layer) {
             p.beginLayer(f, i) catch {};
-        } else p.endLayer(f, i);
+        } else p.endLayer(f, i) catch {};
         g.glBindFramebuffer(gl.framebuffer, f.fb);
         g.glBindVertexArray(0);
     }
 
-    fn drawEffect(p: *Passes, f: Frame, i: *const gpu.Instance, rows: []const [4]f32) void {
+    fn drawEffect(p: *Passes, f: Frame, i: *const gpu.Instance, rows: []const [4]f32) !void {
         const row: usize = @intFromFloat(i.uv[0]);
         _ = effect.blockOf(rows, row) orelse return;
         const a = raster_fx.area(f.w, f.h, i.rect, i.clip, f.scale) orelse return;
@@ -227,10 +239,10 @@ pub const Passes = struct {
         const down: f32 = @floatFromInt(b.down);
         const radius: f32 = @floatFromInt(b.radius);
         const whole: [4]f32 = .{ 0, 0, @floatFromInt(tw), @floatFromInt(th) };
-        pass(p.down, copy.tex, t0.fb, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 0, @floatFromInt(copy.w), @floatFromInt(copy.h) } }, false, false);
+        pass(try p.fixed(.down), copy.tex, t0.fb, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 0, @floatFromInt(copy.w), @floatFromInt(copy.h) } }, false, false);
         if (b.radius > 0) {
-            pass(p.blur, t0.tex, t1.fb, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } }, false, false);
-            pass(p.blur, t1.tex, t0.fb, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } }, false, false);
+            pass(try p.fixed(.blur), t0.tex, t1.fb, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } }, false, false);
+            pass(try p.fixed(.blur), t1.tex, t0.fb, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } }, false, false);
         }
         var k: Constants = .{
             .area = areaOf(a),
@@ -242,7 +254,7 @@ pub const Passes = struct {
         };
         k.params = effect.paramsOf(rows, row).*;
         k.more = effect.moreOf(rows, row).*;
-        pass(p.programFor(effect.shaderOf(rows, row)), t0.tex, f.fb, f.w, f.h, k, true, true);
+        pass(try p.programFor(effect.shaderOf(rows, row)), t0.tex, f.fb, f.w, f.h, k, true, true);
     }
 
     fn beginLayer(p: *Passes, f: Frame, i: *const gpu.Instance) !void {
@@ -251,12 +263,12 @@ pub const Passes = struct {
         errdefer p.pool.give(&kept);
         if (a[2] > a[0] and a[3] > a[1]) {
             copyFrom(f, kept, a);
-            pass(p.clear, 0, f.fb, f.w, f.h, .{ .area = areaOf(a) }, false, true);
+            pass(try p.fixed(.clear), 0, f.fb, f.w, f.h, .{ .area = areaOf(a) }, false, true);
         }
         try p.layers.append(gpa, .{ .tex = kept, .area = a });
     }
 
-    fn endLayer(p: *Passes, f: Frame, i: *const gpu.Instance) void {
+    fn endLayer(p: *Passes, f: Frame, i: *const gpu.Instance) !void {
         var l = p.layers.pop() orelse return;
         defer p.pool.give(&l.tex);
         const a = l.area;
@@ -273,19 +285,19 @@ pub const Passes = struct {
             var t = p.pool.take(aw, ah);
             defer p.pool.give(&t);
             const whole: [4]f32 = .{ 0, 0, @floatFromInt(aw), @floatFromInt(ah) };
-            pass(p.blur, layer.tex, t.fb, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } }, false, false);
-            pass(p.blur, t.tex, layer.fb, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } }, false, false);
+            pass(try p.fixed(.blur), layer.tex, t.fb, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } }, false, false);
+            pass(try p.fixed(.blur), t.tex, layer.fb, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } }, false, false);
         }
         // What was under it, then the layer over it.
         copyTo(f, l.tex, a);
-        pass(p.layer, layer.tex, f.fb, f.w, f.h, .{ .area = areaOf(a) }, true, true);
+        pass(try p.fixed(.layer), layer.tex, f.fb, f.w, f.h, .{ .area = areaOf(a) }, true, true);
     }
 
     /// The program of an effect, made the first time it draws.
-    fn programFor(p: *Passes, s: ?*const effect.Shader) Program {
-        const shader = s orelse return p.plain;
-        if (shader.glsl.len == 0) return p.plain;
-        const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.plain;
+    fn programFor(p: *Passes, s: ?*const effect.Shader) !Program {
+        const shader = s orelse return p.fixed(.plain);
+        if (shader.glsl.len == 0) return p.fixed(.plain);
+        const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.fixed(.plain);
         if (!gop.found_existing) {
             // A wide shader's params are eight vec4s: `fx` holds 16.
             const head: []const u8 = if (shader.wide) "#define FX_WIDE 1\n" else "";
@@ -295,7 +307,7 @@ pub const Passes = struct {
             };
             if (gop.value_ptr.*) |*prog| prog.n_fx = if (shader.wide) 16 else 12;
         }
-        return gop.value_ptr.* orelse p.plain;
+        return gop.value_ptr.* orelse p.fixed(.plain);
     }
 };
 

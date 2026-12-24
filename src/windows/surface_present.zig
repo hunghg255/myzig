@@ -117,6 +117,8 @@ pub fn renderer(self: *Surface, h: w.HWND, pw: usize, ph: usize) ?*d3d11.Rendere
     };
     self.retry.made(clock.now());
     self.direct3d = r;
+    // Tests keep no files.
+    if (!@import("builtin").is_test) d3d11.keepShaders(self.window.app.options.name);
     self.latency.handle = r.latency;
     // Pictures go straight to the GPU: no copy of their atlas in memory.
     self.text.images.useSink(.{ .ctx = r, .upload = d3d11.Renderer.uploadImage });

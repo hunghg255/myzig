@@ -210,6 +210,7 @@ Shader box là một backdrop effect ([Biến đổi và hiệu ứng](transform
 3. Nó vẽ box bằng shader, rồi vẽ tiếp.
 
 - Direct3D, OpenGL, WebGL và Metal compile mã nguồn đã sinh một lần cho mỗi shader, ở lần đầu vẽ nó.
+- Trên Windows, shader đã compile được giữ lại: cho các cửa sổ khác của app, và trong `shaders` ở thư mục cache của app cho những lần chạy sau.
 - CPU renderer chạy bản song sinh, một hàm sinh ra từ cùng chương trình đó lúc compile. Một bản song sinh thứ hai chạy tám pixel một lúc, mỗi pixel một lane của vector, ra đúng từng bit các pixel đó.
 - Mã nguồn đã sinh nằm trong `shader.effect` (`hlsl`, `glsl`, `msl`, `spirv`). Cách bố trí các uniform nằm trong `shader.uniforms`.
 - Renderer Vulkan thử nghiệm không compile gì lúc chạy. ZSL sinh SPIR-V ngay lúc compile, không cần công cụ ngoài.

@@ -107,6 +107,8 @@ pub const Frame = struct { cmd: objc.Object, target: objc.Object, w: u32, h: u32
 
 pub const Passes = struct {
     state: enum { unmade, made, failed } = .unmade,
+    /// The passes' functions.
+    lib: ?objc.Object = null,
     down: ?objc.Object = null,
     blur: ?objc.Object = null,
     layer: ?objc.Object = null,
@@ -128,21 +130,27 @@ pub const Passes = struct {
         var it = p.effects.valueIterator();
         while (it.next()) |v| if (v.*) |o| objc.release(o);
         p.effects.deinit(gpa);
-        inline for (.{ "down", "blur", "layer", "clear", "plain" }) |f| if (@field(p, f)) |o| objc.release(o);
+        inline for (.{ "lib", "down", "blur", "layer", "clear", "plain" }) |f| if (@field(p, f)) |o| objc.release(o);
         p.* = .{};
+    }
+
+    /// A pass of every effect or layer, made when first drawn: effects
+    /// need no layers' passes, and those with a shader no plain one. One
+    /// that cannot be made ends the passes: no frame tries again.
+    fn fixed(p: *Passes, device: objc.Object, comptime which: enum { down, blur, layer, clear, plain }) !objc.Object {
+        const at = &@field(p, @tagName(which));
+        if (at.* == null) {
+            errdefer p.state = .failed;
+            at.* = if (which == .plain) try effectPipeline(device, plain_color, false) else try pipeline(device, p.lib.?, "fx_" ++ @tagName(which), which == .layer);
+        }
+        return at.*.?;
     }
 
     fn make(p: *Passes, device: objc.Object) !void {
         if (p.state == .made) return;
         if (p.state == .failed) return error.Unavailable;
         errdefer p.state = .failed;
-        const lib = try library(device, source);
-        defer objc.release(lib);
-        p.down = try pipeline(device, lib, "fx_down", false);
-        p.blur = try pipeline(device, lib, "fx_blur", false);
-        p.layer = try pipeline(device, lib, "fx_layer", true);
-        p.clear = try pipeline(device, lib, "fx_clear", false);
-        p.plain = try effectPipeline(device, plain_color, false);
+        p.lib = try library(device, source);
         p.state = .made;
     }
 
@@ -152,13 +160,13 @@ pub const Passes = struct {
         if (i.kind >= 16) return;
         p.make(device) catch return;
         if (i.kind == gpu.Kind.effect) {
-            p.drawEffect(device, f, i, rows);
+            p.drawEffect(device, f, i, rows) catch {};
         } else if (i.kind == gpu.Kind.layer) {
             p.beginLayer(device, f, i);
-        } else p.endLayer(device, f, i);
+        } else p.endLayer(device, f, i) catch {};
     }
 
-    fn drawEffect(p: *Passes, device: objc.Object, f: Frame, i: *const gpu.Instance, rows: []const [4]f32) void {
+    fn drawEffect(p: *Passes, device: objc.Object, f: Frame, i: *const gpu.Instance, rows: []const [4]f32) !void {
         const row: usize = @intFromFloat(i.uv[0]);
         _ = effect.blockOf(rows, row) orelse return;
         const a = raster_fx.area(f.w, f.h, i.rect, i.clip, f.scale) orelse return;
@@ -181,10 +189,10 @@ pub const Passes = struct {
         const down: f32 = @floatFromInt(b.down);
         const radius: f32 = @floatFromInt(b.radius);
         const whole: [4]f32 = .{ 0, 0, @floatFromInt(tw), @floatFromInt(th) };
-        pass(f.cmd, p.down.?, copy, t0, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 0, @floatFromInt(b.x1 - b.x0), @floatFromInt(b.y1 - b.y0) } }, false);
+        pass(f.cmd, try p.fixed(device, .down), copy, t0, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 0, @floatFromInt(b.x1 - b.x0), @floatFromInt(b.y1 - b.y0) } }, false);
         if (b.radius > 0) {
-            pass(f.cmd, p.blur.?, t0, t1, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } }, false);
-            pass(f.cmd, p.blur.?, t1, t0, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } }, false);
+            pass(f.cmd, try p.fixed(device, .blur), t0, t1, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } }, false);
+            pass(f.cmd, try p.fixed(device, .blur), t1, t0, tw, th, .{ .area = whole, .info = .{ down, b.sigma, radius, 0 }, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } }, false);
         }
         var k: Constants = .{
             .area = areaOf(a),
@@ -195,7 +203,7 @@ pub const Passes = struct {
             .origin = .{ @floatFromInt(b.x0), @floatFromInt(b.y0), @floatFromInt(tw), @floatFromInt(th) },
         };
         k.params = effect.paramsOf(rows, row).*;
-        const pipe = p.pipelineFor(device, effect.shaderOf(rows, row));
+        const pipe = try p.pipelineFor(device, effect.shaderOf(rows, row));
         if (!effect.wideAt(rows, row)) return pass(f.cmd, pipe, t0, f.target, f.w, f.h, k, true);
         // A wide shader's (or the plain pass standing in for it, which
         // reads the first part) takes eight float4s.
@@ -209,12 +217,13 @@ pub const Passes = struct {
         const kept = p.pool.take(device, @intCast(a[2] - a[0]), @intCast(a[3] - a[1]));
         if (a[2] > a[0] and a[3] > a[1]) {
             blit(f.cmd, f.target, a, kept, 0, 0);
-            pass(f.cmd, p.clear.?, null, f.target, f.w, f.h, .{ .area = areaOf(a) }, true);
+            const clear = p.fixed(device, .clear) catch return p.pool.give(kept, @intCast(a[2] - a[0]), @intCast(a[3] - a[1]));
+            pass(f.cmd, clear, null, f.target, f.w, f.h, .{ .area = areaOf(a) }, true);
         }
         p.layers.append(gpa, .{ .tex = kept, .area = a }) catch p.pool.give(kept, @intCast(a[2] - a[0]), @intCast(a[3] - a[1]));
     }
 
-    fn endLayer(p: *Passes, device: objc.Object, f: Frame, i: *const gpu.Instance) void {
+    fn endLayer(p: *Passes, device: objc.Object, f: Frame, i: *const gpu.Instance) !void {
         const l = p.layers.pop() orelse return;
         defer p.pool.give(l.tex, @intCast(l.area[2] - l.area[0]), @intCast(l.area[3] - l.area[1]));
         const a = l.area;
@@ -231,24 +240,24 @@ pub const Passes = struct {
             const t = p.pool.take(device, aw, ah);
             defer p.pool.give(t, aw, ah);
             const whole: [4]f32 = .{ 0, 0, @floatFromInt(aw), @floatFromInt(ah) };
-            pass(f.cmd, p.blur.?, layer, t, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } }, false);
-            pass(f.cmd, p.blur.?, t, layer, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } }, false);
+            pass(f.cmd, try p.fixed(device, .blur), layer, t, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } }, false);
+            pass(f.cmd, try p.fixed(device, .blur), t, layer, aw, ah, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } }, false);
         }
         // What was under it, then the layer over it.
         blit(f.cmd, l.tex, .{ 0, 0, aw, ah }, f.target, a[0], a[1]);
-        pass(f.cmd, p.layer.?, layer, f.target, f.w, f.h, .{ .area = areaOf(a) }, true);
+        pass(f.cmd, try p.fixed(device, .layer), layer, f.target, f.w, f.h, .{ .area = areaOf(a) }, true);
     }
 
     /// The pipeline of an effect, made the first time it draws.
-    fn pipelineFor(p: *Passes, device: objc.Object, s: ?*const effect.Shader) objc.Object {
-        const shader = s orelse return p.plain.?;
-        if (shader.msl.len == 0) return p.plain.?;
-        const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.plain.?;
+    fn pipelineFor(p: *Passes, device: objc.Object, s: ?*const effect.Shader) !objc.Object {
+        const shader = s orelse return p.fixed(device, .plain);
+        if (shader.msl.len == 0) return p.fixed(device, .plain);
+        const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.fixed(device, .plain);
         if (!gop.found_existing) gop.value_ptr.* = effectPipeline(device, shader.msl, shader.wide) catch |e| blk: {
             std.log.warn("myzig: effect {s}: {s}", .{ shader.name, @errorName(e) });
             break :blk null;
         };
-        return gop.value_ptr.* orelse p.plain.?;
+        return gop.value_ptr.* orelse p.fixed(device, .plain);
     }
 };
 

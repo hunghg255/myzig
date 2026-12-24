@@ -100,6 +100,13 @@ pub const Passes = struct {
         ps.state = .made;
     }
 
+    /// `Kit.fixed`; one that cannot be made ends the passes: no frame
+    /// tries again.
+    fn fixed(ps: *Passes, c: *const mem.Ctx, comptime which: anytype) !t.Pipeline {
+        errdefer ps.state = .failed;
+        return ps.kit.fixed(c, which);
+    }
+
     /// Records the effect or layer mark `i` between the parts of a frame,
     /// outside a render pass; the frame is a color attachment after.
     pub fn apply(ps: *Passes, c: *const mem.Ctx, sampler: t.Sampler, f: *Frame, i: *const gpu.Instance, rows: []const [4]f32) void {
@@ -137,13 +144,13 @@ pub const Passes = struct {
         const radius: f32 = @floatFromInt(b.radius);
         const whole: [4]f32 = .{ 0, 0, @floatFromInt(tw), @floatFromInt(th) };
         const info: [4]f32 = .{ down, b.sigma, radius, 0 };
-        ps.pass(c, k.down, &copy, &t0, .{ .area = whole, .info = info, .dir = .{ 0, 0, @floatFromInt(copy.w), @floatFromInt(copy.h) } });
+        ps.pass(c, try ps.fixed(c, .down), &copy, &t0, .{ .area = whole, .info = info, .dir = .{ 0, 0, @floatFromInt(copy.w), @floatFromInt(copy.h) } });
         if (b.radius > 0) {
-            ps.pass(c, k.blur, &t0, &t1, .{ .area = whole, .info = info, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } });
-            ps.pass(c, k.blur, &t1, &t0, .{ .area = whole, .info = info, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } });
+            ps.pass(c, try ps.fixed(c, .blur), &t0, &t1, .{ .area = whole, .info = info, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } });
+            ps.pass(c, try ps.fixed(c, .blur), &t1, &t0, .{ .area = whole, .info = info, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } });
         }
         const params = try ps.params.put(c, k, effect.allParamsOf(rows, row));
-        ps.passInto(c, f, ps.pipelineFor(c, effect.shaderOf(rows, row)), &t0, a, params, .{
+        ps.passInto(c, f, try ps.pipelineFor(c, effect.shaderOf(rows, row)), &t0, a, params, .{
             .area = areaOf(a),
             .info = info,
             .shape = shape,
@@ -159,7 +166,7 @@ pub const Passes = struct {
         errdefer ps.pool.give(&kept);
         if (a[2] > a[0] and a[3] > a[1]) {
             copyFrom(c, f, &kept, a);
-            ps.passInto(c, f, ps.kit.clear, null, a, null, .{ .area = areaOf(a) });
+            ps.passInto(c, f, try ps.fixed(c, .clear), null, a, null, .{ .area = areaOf(a) });
         }
         try ps.layers.append(gpa, .{ .tex = kept, .area = a });
     }
@@ -183,24 +190,24 @@ pub const Passes = struct {
             defer ps.pool.give(&tmp);
             const whole: [4]f32 = .{ 0, 0, @floatFromInt(aw), @floatFromInt(ah) };
             const info: [4]f32 = .{ 1, sigma, radius, 1 };
-            ps.pass(c, k.blur, &layer, &tmp, .{ .area = whole, .info = info, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } });
-            ps.pass(c, k.blur, &tmp, &layer, .{ .area = whole, .info = info, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } });
+            ps.pass(c, try ps.fixed(c, .blur), &layer, &tmp, .{ .area = whole, .info = info, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } });
+            ps.pass(c, try ps.fixed(c, .blur), &tmp, &layer, .{ .area = whole, .info = info, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } });
         }
         // What was under it, then the layer over it.
         copyTo(c, f, &l.tex, a);
-        ps.passInto(c, f, k.layer, &layer, a, null, .{ .area = areaOf(a) });
+        ps.passInto(c, f, try ps.fixed(c, .layer), &layer, a, null, .{ .area = areaOf(a) });
     }
 
     /// The pipeline of an effect's shader, made the first time it draws.
-    fn pipelineFor(ps: *Passes, c: *const mem.Ctx, s: ?*const effect.Shader) t.Pipeline {
-        const shader = s orelse return ps.kit.plain;
-        if (shader.spirv.len == 0) return ps.kit.plain;
-        const gop = ps.effects.getOrPut(gpa, @intFromPtr(shader)) catch return ps.kit.plain;
+    fn pipelineFor(ps: *Passes, c: *const mem.Ctx, s: ?*const effect.Shader) !t.Pipeline {
+        const shader = s orelse return ps.fixed(c, .plain);
+        if (shader.spirv.len == 0) return ps.fixed(c, .plain);
+        const gop = ps.effects.getOrPut(gpa, @intFromPtr(shader)) catch return ps.fixed(c, .plain);
         if (!gop.found_existing) gop.value_ptr.* = ps.kit.effectPipeline(c, shader.spirv) catch |e| blk: {
             std.log.warn("myzig: Vulkan effect {s}: {s}", .{ shader.name, @errorName(e) });
             break :blk null;
         };
-        return gop.value_ptr.* orelse ps.kit.plain;
+        return gop.value_ptr.* orelse ps.fixed(c, .plain);
     }
 
     /// A pass of `pipe` reading `src` into all of texture `dst`.

@@ -207,7 +207,7 @@ Các pass của hiệu ứng và layer bị blur vẽ qua các texture được 
 
 Renderer GPU không khởi động được thì cũng không bao giờ ngăn cửa sổ hiện ra. Các frame đó được vẽ trên CPU:
 
-- **Windows**: một thread tạo device Direct3D. Trong lúc đó các frame đầu của cửa sổ được vẽ trên CPU và GDI hiển thị chúng. Sau đó main thread tạo swap chain (`Startup` trong `windows/surface_present.zig`), và frame tiếp theo present qua nó. Nếu không có device hay swap chain, GDI tiếp tục hiển thị pixel của renderer CPU (`windows/surface.zig`).
+- **Windows**: một thread tạo device Direct3D. Trong lúc đó các frame đầu của cửa sổ được vẽ trên CPU và GDI hiển thị chúng. Sau đó main thread tạo swap chain (`Startup` trong `windows/surface_present.zig`), và frame tiếp theo present qua nó. Nếu không có device hay swap chain, GDI tiếp tục hiển thị pixel của renderer CPU (`windows/surface.zig`). Với Basic Render Driver của Microsoft cũng vậy: Windows đưa nó ra như một GPU khi máy không có driver đồ họa.
 - **Linux**: khi không có OpenGL, một GtkDrawingArea và cairo hiển thị chúng. Tức là không có libepoxy, không có GL context, hoặc renderer bị lỗi. `MYZIG_GPU=0` giữ frame trên CPU. `MYZIG_GPU=1` dùng OpenGL kể cả trên llvmpipe của Mesa, vốn bị bỏ qua vì chậm hơn renderer CPU của myzig.
 - **Trình duyệt**: khi không có WebGL 2, một canvas 2D hiển thị chúng.
 

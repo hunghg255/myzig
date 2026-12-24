@@ -94,6 +94,7 @@ pub const ctx = struct {
 pub const dxgi = struct {
     pub const get_parent = 6;
     pub const device_get_adapter = 7;
+    pub const adapter_get_desc = 8;
     pub const device1_set_max_latency = 12;
     pub const factory_make_window_association = 8;
     pub const factory2_create_swap_chain_for_hwnd = 15;
@@ -286,6 +287,41 @@ pub fn proc(comptime T: type, comptime dll: []const u8, name: [*:0]const u8) ?T 
 
 pub const Device = struct { device: Object, context: Object };
 
+/// DXGI_ADAPTER_DESC.
+const AdapterDesc = extern struct { description: [128]u16, vendor: u32, device: u32, subsystem: u32, revision: u32, memory: [3]usize, luid: [2]u32 };
+
+/// Whether adapter `d` is Microsoft's Basic Render Driver, which draws on
+/// the CPU. Without a GPU's driver Windows gives it as hardware.
+fn isBasicRender(d: *const AdapterDesc) bool {
+    return d.vendor == 0x1414 and d.device == 0x8c;
+}
+
+fn isSoftware(device: Object) bool {
+    var dxgi_device: ?Object = null;
+    if (failed(call(device, 0, .{ &iid_dxgi_device, &dxgi_device }))) return false;
+    defer release(dxgi_device);
+    var adapter: ?Object = null;
+    if (failed(call(dxgi_device.?, dxgi.device_get_adapter, .{&adapter}))) return false;
+    defer release(adapter);
+    var desc: AdapterDesc = undefined;
+    if (failed(call(adapter.?, dxgi.adapter_get_desc, .{&desc}))) return false;
+    return isBasicRender(&desc);
+}
+
+test "an adapter's description has Windows' layout; the Basic Render Driver is told" {
+    try std.testing.expectEqual(@as(usize, 256), @offsetOf(AdapterDesc, "vendor"));
+    try std.testing.expectEqual(@as(usize, if (@sizeOf(usize) == 8) 304 else 292), @sizeOf(AdapterDesc));
+    var d = std.mem.zeroes(AdapterDesc);
+    d.vendor = 0x1414;
+    d.device = 0x8c;
+    try std.testing.expect(isBasicRender(&d));
+    // A GPU, and Microsoft's other adapters (a virtual machine's).
+    d.vendor = 0x8086;
+    try std.testing.expect(!isBasicRender(&d));
+    d = .{ .description = d.description, .vendor = 0x1414, .device = 0x5353, .subsystem = 0, .revision = 0, .memory = @splat(0), .luid = @splat(0) };
+    try std.testing.expect(!isBasicRender(&d));
+}
+
 /// A device on the GPU, made to draw BGRA (feature level 10.0 or later),
 /// or null: no Direct3D, or no hardware for it (Windows' software
 /// rasterizer is not taken: myzig's CPU renderer draws the same pixels).
@@ -301,7 +337,14 @@ pub fn createDevice() ?Device {
     var context: ?Object = null;
     const sdk_version = 7;
     if (failed(create(null, hardware, null, bgra_support | no_internal_threading, &levels, levels.len, sdk_version, &device, null, &context))) return null;
-    return .{ .device = device orelse return null, .context = context orelse return null };
+    const made: Device = .{ .device = device orelse return null, .context = context orelse return null };
+    // Tests draw with it, where there is nothing better.
+    if (!@import("builtin").is_test and isSoftware(made.device)) {
+        release(made.context);
+        release(made.device);
+        return null;
+    }
+    return made;
 }
 
 /// The bytecode of `entry` of `source` for `target` ("vs_4_0"), compiled

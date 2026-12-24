@@ -371,6 +371,7 @@ Tất cả đều vẽ theo scale của màn hình: Retina, DPI theo từng màn
 - Trong lúc chờ, frame của nhịp refresh hay timer animation không được build. Frame do input vẽ vào frame đang chờ, và frame đó present với vùng dirty là hợp các vùng của chúng.
 - Frame của thao tác đổi kích thước present ngay.
 - Mỗi lần present lấy một token, nên bộ đếm của object luôn bằng số frame màn hình có thể nhận.
+- Khi mất device (cập nhật driver chẳng hạn), frame được vẽ trên CPU. Một frame sau đó tạo lại Direct3D: sau 0,5 giây, rồi lâu hơn sau mỗi lần, nhiều nhất năm lần (`ui/gpu_retry.zig`).
 
 **macOS.** Main thread không bao giờ bị chặn trong `-[CAMetalLayer nextDrawable]`, theo mygo. Lời gọi đó chờ khi mọi drawable của layer đang bận. Màn hình giữ chúng đến các lần refresh sau. Nên frame nối tiếp frame khác sẽ chờ gần hết một lần refresh, với input xếp hàng phía sau.
 

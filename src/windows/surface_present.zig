@@ -12,6 +12,9 @@
 const std = @import("std");
 const w = @import("win32.zig");
 const d3d11 = @import("../ui/d3d11.zig");
+const clock = @import("../ui/clock.zig");
+const Surface = @import("surface.zig").Surface;
+pub const Retry = @import("../ui/gpu_retry.zig").Retry;
 
 pub const WM_PRESENT = w.WM_APP + 2;
 /// The renderer's thread is done: the next paint can take it.
@@ -95,6 +98,36 @@ pub const Startup = struct {
         return made;
     }
 };
+
+/// The renderer on the GPU, once made: the first frame shown starts
+/// making it (`Startup`), and it and the frames until it is
+/// there are drawn on the CPU. After it is lost, a later frame starts
+/// making another (`Retry`).
+pub fn renderer(self: *Surface, h: w.HWND, pw: usize, ph: usize) ?*d3d11.Renderer {
+    if (self.direct3d) |r| return r;
+    const s = self.startup orelse {
+        if (self.retry.begin(clock.now())) self.startup = Startup.begin(self.gpa, h);
+        return null;
+    };
+    if (!s.ready()) return null;
+    self.startup = null;
+    const r = s.finish(pw, ph) orelse {
+        self.retry.failed(clock.now());
+        return null;
+    };
+    self.retry.made(clock.now());
+    self.direct3d = r;
+    self.latency.handle = r.latency;
+    // Pictures go straight to the GPU: no copy of their atlas in memory.
+    self.text.images.useSink(.{ .ctx = r, .upload = d3d11.Renderer.uploadImage });
+    // Nor of the frame: drawn on the CPU again, it starts whole.
+    self.gpa.free(self.pixels);
+    self.pixels = &.{};
+    self.pixel_w = 0;
+    self.pixel_h = 0;
+    self.cpu_damage.deinit();
+    return r;
+}
 
 const HANDLE = *anyopaque;
 extern "kernel32" fn WaitForSingleObject(h: HANDLE, ms: u32) callconv(.winapi) u32;

@@ -53,6 +53,7 @@ test {
     _ = @import("gl_gtk_test.zig");
     _ = @import("rope.zig");
     _ = @import("layout_keep.zig");
+    _ = @import("gpu_retry.zig");
     _ = @import("layout_cull.zig");
     _ = @import("context_ids.zig");
     _ = @import("reactive.zig");

@@ -7,9 +7,9 @@
 //! returns null and the surface draws as it does without the option.
 //!
 //! Frames draw in part: the target keeps the last frame, and only what
-//! changed since (`damage.zig`, one rectangle) is drawn over it. The
-//! readback is the whole target each time a frame drew anything; a frame
-//! that changed nothing is not drawn or read back.
+//! changed since (`damage.zig`, one rectangle) is drawn over it and read
+//! back, by one submission, into the surface's pixels; a frame that
+//! changed nothing is not drawn or read back.
 //!
 //! `MYZIG_RENDERER=cpu` or `=gl` keeps Vulkan out of it.
 const std = @import("std");
@@ -26,11 +26,9 @@ pub const State = struct {
     held: bool = false,
 
     /// What a frame came to.
-    pub const Result = union(enum) {
-        /// Nothing changed: the pixels shown are still right.
-        same,
-        /// The frame, premultiplied BGRA (`gpa` owns the bytes).
-        drawn: vk.Pixels,
+    pub const Result = enum {
+        /// The pixels are the frame: drawn, or right already.
+        shown,
         /// Vulkan failed: the caller draws on the CPU from now on.
         failed,
     };
@@ -71,8 +69,11 @@ pub const State = struct {
         self.held = false;
     }
 
-    /// Draws a `w` × `h` frame (pixels), whole or in part.
-    pub fn render(self: *State, gpa: std.mem.Allocator, text: *text_mod.TextSystem, instances: []const vk.Instance, scale: f32, w: u32, h: u32, clear: types.Color) Result {
+    /// Draws a frame, whole or in part, into `out`, which holds the last
+    /// one, or anything after `invalidate`.
+    pub fn render(self: *State, gpa: std.mem.Allocator, text: *text_mod.TextSystem, instances: []const vk.Instance, scale: f32, out: vk.Pixels, clear: types.Color) Result {
+        const w: u32 = @intCast(out.width);
+        const h: u32 = @intCast(out.height);
         const r = &self.renderer;
         if (self.target) |t| if (t.w != w or t.h != h) {
             r.freeTarget(&self.target.?);
@@ -92,17 +93,16 @@ pub const State = struct {
         if (damage.enabled()) {
             const since = d.diff(f);
             if (self.held) if (d.planOne(f, since)) |p| {
-                if (damage.empty(p)) return .same;
+                if (damage.empty(p)) return .shown;
                 part = p;
             };
         }
         self.held = false;
         const tg = self.target.?;
-        r.drawPart(tg, instances, scale, clear, part) catch |e| return fail("draw", e);
-        const px = r.readTarget(gpa, tg) catch |e| return fail("readback", e);
+        r.drawInto(tg, out, d.visible(f, part), scale, clear, part) catch |e| return fail("draw", e);
         d.remember(f);
         self.held = true;
-        return .{ .drawn = px };
+        return .shown;
     }
 
     fn fail(what: []const u8, e: anyerror) Result {
@@ -117,14 +117,16 @@ pub const State = struct {
 pub fn renderInto(st: *State, s: anytype) bool {
     const w: usize = @intFromFloat(@max(1, @round(s.size.w * s.scale)));
     const h: usize = @intFromFloat(@max(1, @round(s.size.h * s.scale)));
-    switch (st.render(s.gpa, &s.text, s.instances.items, s.scale, @intCast(w), @intCast(h), s.ctx.theme.background)) {
-        .same => {},
-        .drawn => |px| {
-            s.gpa.free(s.pixels);
-            s.pixels = px.bytes;
-            s.pixel_w = w;
-            s.pixel_h = h;
-        },
+    if (w != s.pixel_w or h != s.pixel_h) {
+        const px = s.gpa.alloc(u8, w * h * 4) catch return true;
+        s.gpa.free(s.pixels);
+        s.pixels = px;
+        s.pixel_w = w;
+        s.pixel_h = h;
+        st.invalidate();
+    }
+    switch (st.render(s.gpa, &s.text, s.instances.items, s.scale, .{ .bytes = s.pixels, .width = w, .height = h }, s.ctx.theme.background)) {
+        .shown => {},
         .failed => {
             st.destroy(s.gpa);
             s.vkr = null;

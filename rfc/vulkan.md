@@ -132,7 +132,7 @@ Nothing outside tests imports it, so apps do not grow.
    texture.
    - **Linux readback: done**, chosen at build time by `-Dvulkan=true`
      (`linux/surface_vk.zig`): a GtkDrawingArea, frames drawn in part
-     into a kept target, read back whole and shown through cairo; no
+     into a kept target, the part read back and shown through cairo; no
      driver falls back to OpenGL or the CPU. Tested on lavapipe under Xvfb
      with the validation layer (`linux/surface_vk_test.zig`).
    - Remaining: the Windows swapchain, and Linux zero-copy presentation

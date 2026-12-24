@@ -236,8 +236,9 @@ pub const Renderer = struct {
         };
         const texture = objc.msg(objc.Object, drawable, "texture", .{});
         const part = self.partOf(f, since, texture);
-        const buffer = self.upload(instances, if (part) |p| damage.clearQuad(p, self.scale, clear) else null);
-        const cmd = self.encode(texture, buffer, instances, atlas, size, self.scale, clear, part);
+        const drawn = self.differ.visible(f, part);
+        const buffer = self.upload(drawn, if (part) |p| damage.clearQuad(p, self.scale, clear) else null);
+        const cmd = self.encode(texture, buffer, drawn, atlas, size, self.scale, clear, part);
         self.differ.remember(f);
         var done = objc.Block(Renderer, &.{objc.Object}).init(self, frameDone);
         objc.msg(void, cmd, "addCompletedHandler:", .{@as(*anyopaque, @ptrCast(&done))});

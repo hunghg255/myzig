@@ -88,7 +88,7 @@ pub const Renderer = struct {
             if (damage.empty(p)) return false;
             part = p;
         }
-        self.drawPart(f.instances, f.width, f.height, f.scale, f.clear, part);
+        self.drawPart(self.differ.visible(f, part), f.width, f.height, f.scale, f.clear, part);
         self.differ.remember(f);
         return true;
     }

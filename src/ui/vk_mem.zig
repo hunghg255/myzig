@@ -182,36 +182,72 @@ pub fn copyToImage(c: *const Ctx, from: t.Buffer, offset: usize, to: t.Image, x:
     c.d.vkCmdCopyBufferToImage(c.cb, from, to, .transfer_dst_optimal, 1, @ptrCast(&region));
 }
 
-/// Records a copy of all of `from` (in `transfer_src_optimal`) into `to`,
-/// rows from the top, tightly packed.
-pub fn copyFromImage(c: *const Ctx, from: Image, to: t.Buffer) void {
+/// Records a copy of `area` of `from` (in `transfer_src_optimal`) into
+/// `to`, rows from the top, tightly packed.
+pub fn copyFromImage(c: *const Ctx, from: Image, area: t.Rect2D, to: t.Buffer) void {
     const region: t.BufferImageCopy = .{
         .buffer_offset = 0,
         .buffer_row_length = 0,
         .buffer_image_height = 0,
         .image_subresource = color_layers,
-        .image_offset = .{ .x = 0, .y = 0, .z = 0 },
-        .image_extent = .{ .width = from.w, .height = from.h, .depth = 1 },
+        .image_offset = .{ .x = area.offset.x, .y = area.offset.y, .z = 0 },
+        .image_extent = .{ .width = area.extent.width, .height = area.extent.height, .depth = 1 },
     };
     c.d.vkCmdCopyImageToBuffer(c.cb, from.image, .transfer_src_optimal, to, 1, @ptrCast(&region));
 }
 
-/// Uploads rows [y0, y1) of `bytes` (`texel` bytes a texel, `im.w` texels a
-/// row) into `im`, sampled before and after (`fresh`: its contents are
-/// undefined before, and all of it is written), through `staging`, and
-/// waits until it is done.
-pub fn upload(c: *const Ctx, staging: *Buffer, im: Image, bytes: []const u8, texel: usize, y0: u32, y1: u32, fresh: bool) !void {
-    if (y1 <= y0) return;
-    const row = @as(usize, im.w) * texel;
-    const part = bytes[@as(usize, y0) * row .. @as(usize, y1) * row];
-    try staging.reserve(c, part.len, t.BufferUsageFlags.transfer_src, false, 64 * 1024);
-    @memcpy(staging.map[0..part.len], part);
+/// Fills the new image `im` with `bytes` (`texel` bytes a texel), through
+/// `staging`, leaves it sampled, and waits until it is done.
+pub fn fill(c: *const Ctx, staging: *Buffer, im: Image, bytes: []const u8, texel: usize) !void {
+    const all = bytes[0 .. @as(usize, im.w) * im.h * texel];
+    try staging.reserve(c, all.len, t.BufferUsageFlags.transfer_src, false, 64 * 1024);
+    @memcpy(staging.map[0..all.len], all);
     try c.begin();
-    barrier(c, im.image, if (fresh) Use.none else Use.sampled, Use.copy_to);
-    copyToImage(c, staging.buffer, 0, im.image, 0, y0, im.w, y1 - y0);
+    barrier(c, im.image, Use.none, Use.copy_to);
+    copyToImage(c, staging.buffer, 0, im.image, 0, 0, im.w, im.h);
     barrier(c, im.image, Use.copy_to, Use.sampled);
     try c.finish();
 }
+
+/// Rows of an atlas on their way to its image: copied to host memory as
+/// they change, and sent with the next frame's commands (`record`) rather
+/// than with a submission of their own to wait for.
+pub const Rows = struct {
+    staging: Buffer = .{},
+    /// The rows waiting, [y0, y1); none when empty.
+    y0: u32 = 0,
+    y1: u32 = 0,
+
+    /// Has rows [y0, y1) of `bytes` (the atlas, `row` bytes a row) wait,
+    /// with those that wait already.
+    pub fn add(r: *Rows, c: *const Ctx, bytes: []const u8, row: usize, y0: u32, y1: u32) !void {
+        if (y1 <= y0) return;
+        const waits = r.y1 > r.y0;
+        const from = if (waits) @min(r.y0, y0) else y0;
+        const to = if (waits) @max(r.y1, y1) else y1;
+        const part = bytes[@as(usize, from) * row .. @as(usize, to) * row];
+        try r.staging.reserve(c, part.len, t.BufferUsageFlags.transfer_src, false, 64 * 1024);
+        @memcpy(r.staging.map[0..part.len], part);
+        r.y0 = from;
+        r.y1 = to;
+    }
+
+    /// Records the copy of the rows that wait into `im`, sampled before
+    /// and after.
+    pub fn record(r: *Rows, c: *const Ctx, im: Image) void {
+        if (r.y1 <= r.y0) return;
+        barrier(c, im.image, Use.sampled, Use.copy_to);
+        copyToImage(c, r.staging.buffer, 0, im.image, 0, r.y0, im.w, r.y1 - r.y0);
+        barrier(c, im.image, Use.copy_to, Use.sampled);
+        r.drop();
+    }
+
+    /// Forgets the rows that wait: the image was replaced whole.
+    pub fn drop(r: *Rows) void {
+        r.y0 = 0;
+        r.y1 = 0;
+    }
+};
 
 /// Clears `im` to zeros and leaves it in `to`'s layout, recorded.
 pub fn clearImage(c: *const Ctx, im: Image, to: Use) void {

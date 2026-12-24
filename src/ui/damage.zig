@@ -105,6 +105,9 @@ fn outset(b: Box, d: i32, w: u32, h: u32) Box {
 
 const none: Box = .{ 0, 0, 0, 0 };
 
+/// A frame of fewer instances is sent whole (`Differ.visible`).
+const cull_from = 32;
+
 /// The pixels instance `i` of a `w` × `h` frame may change, whichever
 /// renderer draws it.
 pub fn boundsOf(i: *const gpu.Instance, rows: []const [4]f32, w: u32, h: u32, scale: f32) Box {
@@ -235,6 +238,8 @@ pub const Differ = struct {
     bounds: std.ArrayList(Box) = .empty,
     next: std.ArrayList(Box) = .empty,
     damage: Rects = .{},
+    /// What `visible` keeps of a frame, and its rows.
+    kept: std.ArrayList(gpu.Instance) = .empty,
 
     pub fn init(gpa: std.mem.Allocator) Differ {
         return .{ .gpa = gpa };
@@ -245,6 +250,7 @@ pub const Differ = struct {
         d.rows.deinit(d.gpa);
         d.bounds.deinit(d.gpa);
         d.next.deinit(d.gpa);
+        d.kept.deinit(d.gpa);
         d.* = .{ .gpa = d.gpa };
     }
 
@@ -335,6 +341,25 @@ pub const Differ = struct {
         }
         if (2 * area(b) >= @as(u64, f.width) * f.height) return null;
         return b;
+    }
+
+    /// The instances a GPU renderer sends to draw `part` of `f`: those that
+    /// may touch it, in their order, and every marker (`Markers` counts
+    /// layers), with the frame's rows. All of `f` to draw it whole, or when
+    /// it is small. Between `diff`, which found where each instance draws,
+    /// and `remember`; valid until the next call.
+    pub fn visible(d: *Differ, f: Frame, part: ?Box) []const gpu.Instance {
+        const p = part orelse return f.instances;
+        const fr = gpu.Frame.of(f.instances);
+        if (fr.instances.len < cull_from or d.next.items.len != fr.instances.len) return f.instances;
+        d.kept.clearRetainingCapacity();
+        // Room for all, and the trailer.
+        d.kept.ensureTotalCapacity(d.gpa, f.instances.len + 1) catch return f.instances;
+        for (fr.instances, d.next.items) |*i, b| {
+            if (overlaps(b, p) or gpu.isMarker(i.kind)) d.kept.appendAssumeCapacity(i.*);
+        }
+        gpu.appendRows(d.gpa, &d.kept, fr.rows) catch return f.instances;
+        return d.kept.items;
     }
 };
 

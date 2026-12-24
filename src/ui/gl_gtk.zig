@@ -149,7 +149,7 @@ pub const Gpu = struct {
             };
         }
         self.held = false;
-        r.drawPart(instances, scale, w, h, clear, part) catch |e| {
+        r.drawPart(d.visible(f, part), scale, w, h, clear, part) catch |e| {
             std.log.warn("myzig: OpenGL failed ({s}): frames are drawn on the CPU", .{@errorName(e)});
             r.deinit();
             self.renderer = null;

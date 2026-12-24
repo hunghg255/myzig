@@ -53,8 +53,10 @@ pub const Renderer = struct {
     rows_staging: mem.Buffer = .{},
     /// The instances (a vertex buffer in host memory), grown as needed.
     instances: mem.Buffer = .{},
-    /// Uploads to the atlases, and frames read back.
-    staging: mem.Buffer = .{},
+    /// The atlases' rows that changed, sent with the next frame.
+    atlas_rows: mem.Rows = .{},
+    images_rows: mem.Rows = .{},
+    /// Frames read back.
     readback: mem.Buffer = .{},
     /// The target `drawOffscreen` draws into, kept while its size is asked.
     offscreen: ?Target = null,
@@ -129,7 +131,7 @@ pub const Renderer = struct {
         self.fx.deinit(c);
         self.pieces.deinit(self.gpa);
         for ([_]*mem.Image{ &self.atlas, &self.images, &self.rows }) |im| im.deinit(c);
-        for ([_]*mem.Buffer{ &self.rows_staging, &self.instances, &self.staging, &self.readback }) |b| b.deinit(c);
+        for ([_]*mem.Buffer{ &self.rows_staging, &self.instances, &self.atlas_rows.staging, &self.images_rows.staging, &self.readback }) |b| b.deinit(c);
         if (self.desc_pool != .null_handle) d.vkDestroyDescriptorPool(device, self.desc_pool, null);
         if (self.sampler != .null_handle) d.vkDestroySampler(device, self.sampler, null);
         self.pipe.deinit(d, device);
@@ -156,11 +158,11 @@ pub const Renderer = struct {
     pub fn syncAtlas(self: *Renderer, mask: raster.Mask, generation: u64, dirty: ?[2]u32) void {
         if (mask.size == 0) return;
         if (mask.size != self.atlas_size) {
-            self.replace(&self.atlas, mask.size, .r8_unorm, mask.pixels, 1) catch |e| return warn("atlas", e);
+            self.replace(&self.atlas, &self.atlas_rows, mask.size, .r8_unorm, mask.pixels, 1) catch |e| return warn("atlas", e);
             self.atlas_size = mask.size;
         } else if (generation != self.atlas_generation) {
             const rows: [2]u32 = dirty orelse .{ 0, mask.size };
-            mem.upload(&self.ctx, &self.staging, self.atlas, mask.pixels, 1, rows[0], rows[1], false) catch |e| return warn("atlas", e);
+            self.atlas_rows.add(&self.ctx, mask.pixels, mask.size, rows[0], rows[1]) catch |e| return warn("atlas", e);
         }
         self.atlas_generation = generation;
     }
@@ -169,20 +171,21 @@ pub const Renderer = struct {
     pub fn syncImages(self: *Renderer, im: *images_mod.Images) void {
         if (im.pixels.len == 0 or im.generation == self.images_generation) return;
         if (self.images_side != im.side) {
-            self.replace(&self.images, im.side, .r8g8b8a8_unorm, im.pixels, 4) catch |e| return warn("image atlas", e);
+            self.replace(&self.images, &self.images_rows, im.side, .r8g8b8a8_unorm, im.pixels, 4) catch |e| return warn("image atlas", e);
             self.images_side = im.side;
         } else if (im.dirty) |rows| {
-            mem.upload(&self.ctx, &self.staging, self.images, im.pixels, 4, rows[0], rows[1], false) catch |e| return warn("image atlas", e);
+            self.images_rows.add(&self.ctx, im.pixels, @as(usize, im.side) * 4, rows[0], rows[1]) catch |e| return warn("image atlas", e);
         }
         im.dirty = null;
         self.images_generation = im.generation;
     }
 
     /// A new `side` × `side` image in place of `old`, holding `bytes`.
-    fn replace(self: *Renderer, old: *mem.Image, side: u32, format: t.Format, bytes: []const u8, texel: usize) !void {
+    fn replace(self: *Renderer, old: *mem.Image, rows: *mem.Rows, side: u32, format: t.Format, bytes: []const u8, texel: usize) !void {
         var im = try mem.Image.init(&self.ctx, side, side, format, U.sampled | U.transfer_dst);
         errdefer im.deinit(&self.ctx);
-        try mem.upload(&self.ctx, &self.staging, im, bytes, texel, 0, side, true);
+        rows.drop();
+        try mem.fill(&self.ctx, &rows.staging, im, bytes, texel);
         old.deinit(&self.ctx);
         old.* = im;
         self.set_stale = true;
@@ -228,13 +231,31 @@ pub const Renderer = struct {
         try self.drawPart(tg, instances, scale, clear, part);
     }
 
+    /// Draws into `tg` as `drawPart` does and brings `out`, its size, which
+    /// holds what `tg` held, up to date: only the part is read back, by
+    /// the same submission, so that the CPU waits for the GPU once.
+    pub fn drawInto(self: *Renderer, tg: Target, out: Pixels, instances: []const Instance, scale: f32, clear: types.Color, part: ?damage.Box) !void {
+        std.debug.assert(out.width == tg.w and out.height == tg.h);
+        const area = clamp(part, tg.w, tg.h) orelse return;
+        try self.prepare(instances, scale);
+        try self.reserveRead(tg);
+        try self.ctx.begin();
+        try self.record(tg, scale, clear, part);
+        self.recordRead(tg, area);
+        try self.ctx.finish();
+        self.fx.endFrame(&self.ctx);
+        self.copyRead(out, area);
+    }
+
     /// `tg`'s pixels: premultiplied BGRA rows from the top.
     pub fn readTarget(self: *Renderer, gpa: std.mem.Allocator, tg: Target) !Pixels {
         try self.reserveRead(tg);
         try self.ctx.begin();
-        self.recordRead(tg);
+        self.recordRead(tg, clamp(null, tg.w, tg.h).?);
         try self.ctx.finish();
-        return self.copyOut(gpa, tg);
+        const out: Pixels = .{ .bytes = try gpa.alloc(u8, @as(usize, tg.w) * tg.h * 4), .width = tg.w, .height = tg.h };
+        self.copyRead(out, clamp(null, tg.w, tg.h).?);
+        return out;
     }
 
     /// Draws into an offscreen target and returns its BGRA pixels,
@@ -247,15 +268,10 @@ pub const Renderer = struct {
             self.offscreen = null;
         };
         if (self.offscreen == null) self.offscreen = try self.newTarget(w, h);
-        const tg = self.offscreen.?;
-        try self.prepare(instances, scale);
-        try self.reserveRead(tg);
-        try self.ctx.begin();
-        try self.record(tg, scale, clear, null);
-        self.recordRead(tg);
-        try self.ctx.finish();
-        self.fx.endFrame(&self.ctx);
-        return self.copyOut(gpa, tg);
+        const out: Pixels = .{ .bytes = try gpa.alloc(u8, @as(usize, w) * h * 4), .width = w, .height = h };
+        errdefer out.deinit(gpa);
+        try self.drawInto(self.offscreen.?, out, instances, scale, clear, null);
+        return out;
     }
 
     /// Cuts the frame's shadows (`gpu_corners.zig`) and copies its
@@ -287,11 +303,13 @@ pub const Renderer = struct {
         }
     }
 
-    /// Records the frame `prepare` made into `tg`: the rows' copy, then the
-    /// render pass.
+    /// Records the frame `prepare` made into `tg`: the copies of the
+    /// atlases' rows and the frame's, then the render pass.
     fn record(self: *Renderer, tg: Target, scale: f32, clear: types.Color, part: ?damage.Box) !void {
         const c = &self.ctx;
         const fr = self.frame;
+        self.atlas_rows.record(c, self.atlas);
+        self.images_rows.record(c, self.images);
         if (fr.rows.len > 0) {
             const full: u32 = @intCast(fr.rows.len / 1024);
             const rest: u32 = @intCast(fr.rows.len % 1024);
@@ -398,20 +416,25 @@ pub const Renderer = struct {
         try self.readback.reserve(&self.ctx, @as(usize, tg.w) * tg.h * 4, t.BufferUsageFlags.transfer_dst, true, 0);
     }
 
-    /// Records the copy of `tg` into `readback`.
-    fn recordRead(self: *Renderer, tg: Target) void {
+    /// Records the copy of `area` of `tg` into `readback`.
+    fn recordRead(self: *Renderer, tg: Target, area: t.Rect2D) void {
         const c = &self.ctx;
         mem.barrier(c, tg.image.image, Use.target, Use.copy_from);
-        mem.copyFromImage(c, tg.image, self.readback.buffer);
+        mem.copyFromImage(c, tg.image, area, self.readback.buffer);
         mem.barrier(c, tg.image.image, Use.copy_from, Use.target);
     }
 
-    /// `readback`'s pixels, copied: BGRA already, rows from the top.
-    fn copyOut(self: *Renderer, gpa: std.mem.Allocator, tg: Target) !Pixels {
-        const n = @as(usize, tg.w) * tg.h * 4;
-        const bytes = try gpa.alloc(u8, n);
-        @memcpy(bytes, self.readback.map[0..n]);
-        return .{ .bytes = bytes, .width = tg.w, .height = tg.h };
+    /// Copies `readback`, `area` of a target, to its place in `out`: BGRA
+    /// already, rows from the top.
+    fn copyRead(self: *Renderer, out: Pixels, area: t.Rect2D) void {
+        const row = @as(usize, area.extent.width) * 4;
+        const x = @as(usize, @intCast(area.offset.x)) * 4;
+        const y: usize = @intCast(area.offset.y);
+        if (row == out.width * 4) {
+            @memcpy(out.bytes[y * row ..][0 .. row * area.extent.height], self.readback.map[0 .. row * area.extent.height]);
+            return;
+        }
+        for (0..area.extent.height) |k| @memcpy(out.bytes[(y + k) * out.width * 4 + x ..][0..row], self.readback.map[k * row ..][0..row]);
     }
 };
 

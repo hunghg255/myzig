@@ -220,10 +220,13 @@ test "Vulkan atlases take their dirty rows, and grow" {
     const glyph: [1]gpu.Instance = .{.{ .rect = .{ 0, 0, 16, 16 }, .color = .{ 1, 1, 1, 1 }, .kind = gpu.Kind.text, .uv = .{ 0, 0, 1, 1 } }};
     const black: types.Color = .{ .r = 0, .g = 0, .b = 0 };
     for (0..2) |step| {
-        // Rows 4 to 8 change; generation 2 says so, generation 3 again
-        // after a second change (the same rows).
+        // Rows 4 to 8 change, and again in the second step.
         @memset(mask[4 * 16 .. 8 * 16], if (step == 0) 255 else 128);
-        r.syncAtlas(m, 2 + step, .{ 4, 8 });
+        // Rows 12 to 14 too, in a sync of their own before the frame: both
+        // reach it.
+        @memset(mask[12 * 16 .. 14 * 16], if (step == 0) 90 else 200);
+        r.syncAtlas(m, 2 + step * 2, .{ 4, 8 });
+        r.syncAtlas(m, 3 + step * 2, .{ 12, 14 });
         const p = try r.drawOffscreen(gpa, &glyph, .{ .w = 16, .h = 16 }, 1, black);
         defer p.deinit(gpa);
         const cpu = try gpa.alloc(u8, p.bytes.len);
@@ -235,7 +238,7 @@ test "Vulkan atlases take their dirty rows, and grow" {
     }
     // A larger atlas replaces the image.
     var big: [32 * 32]u8 = @splat(255);
-    r.syncAtlas(.{ .pixels = &big, .size = 32 }, 4, null);
+    r.syncAtlas(.{ .pixels = &big, .size = 32 }, 6, null);
     try testing.expectEqual(@as(u32, 32), r.atlas.w);
 }
 

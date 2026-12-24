@@ -265,6 +265,9 @@ mygo's `scene.Differ` (`ui/damage.zig`).
   effect reads nothing of the last frame.
 - Drawn in part, a frame draws only the effects and layers in its area
   (`Markers`).
+- A GPU renderer is sent only the instances that may touch the area
+  (`Differ.visible`), with every marker and the rows. A frame of fewer
+  than 32 instances is sent whole.
 - Past half the window, the frame is drawn whole.
 - `MYZIG_PARTIAL=0` draws every frame whole.
 
@@ -358,8 +361,10 @@ not grow. See [the RFC](../rfc/vulkan.md) for the plan.
     frame is drawn into a target and read back, and cairo shows the
     pixels, as it shows the CPU renderer's.
   - Frames draw in part: the target keeps the last frame and only the
-    changed rectangle is drawn over it (`damage.zig`). The readback is
-    the whole target. A frame that changed nothing is not drawn.
+    changed rectangle is drawn over it (`damage.zig`). Only that
+    rectangle is read back. A frame that changed nothing is not drawn.
+  - The atlases' changed rows, the drawing and the readback go in one
+    submission (`drawInto`), so the CPU waits for the GPU once.
   - Each window has its own Vulkan device. With no driver the window
     draws as it does without the option (OpenGL, else the CPU), decided
     when the window is made.

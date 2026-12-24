@@ -343,7 +343,7 @@ pub const Renderer = struct {
             };
         }
         self.held = false;
-        try self.encode(target, null, f.instances, f.scale, self.width, self.height, f.clear, part);
+        try self.encode(target, null, self.differ.visible(f, part), f.scale, self.width, self.height, f.clear, part);
         self.differ.remember(f);
         self.held = true;
         self.dirty = if (part) |p| switch (self.dirty) {

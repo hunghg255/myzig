@@ -172,6 +172,7 @@ Frame nào chỉ đổi một phần nhỏ của cửa sổ thì chỉ vẽ các
 - Frame được vẽ toàn bộ nếu đổi kích thước, scale hay màu nền, hoặc sau khi glyph atlas bị làm rỗng (`Atlas.resets`).
 - Hiệu ứng và layer bị blur đọc những gì nằm dưới chúng. Vùng nào chạm một hiệu ứng sẽ nới rộng thêm toàn bộ phần hiệu ứng đọc (`grow`, đến điểm bất động). Nhờ vậy hiệu ứng không đọc gì của frame trước.
 - Khi vẽ một phần, frame chỉ vẽ các hiệu ứng và layer trong vùng của nó (`Markers`).
+- Renderer GPU chỉ nhận các instance có thể chạm vào vùng đó (`Differ.visible`), cùng mọi marker và các row. Frame có ít hơn 32 instance được gửi cả.
 - Quá nửa cửa sổ thì frame được vẽ toàn bộ.
 - `MYZIG_PARTIAL=0` vẽ toàn bộ mọi frame.
 
@@ -237,7 +238,8 @@ Renderer GPU không khởi động được thì cũng không bao giờ ngăn c�
 - Target là `B8G8R8A8_UNORM`, hàng từ trên xuống, không lật y.
 - `-Dvulkan=true` (mặc định false, `build_options.vulkan`) làm cửa sổ native UI trên Linux vẽ bằng nó (`linux/surface_vk.zig`):
   - GTK không có surface Vulkan, nên cửa sổ là một GtkDrawingArea. Mỗi frame được vẽ vào một target rồi đọc ngược về, và cairo hiện các pixel đó, như với renderer CPU.
-  - Frame vẽ theo từng phần: target giữ frame trước và chỉ hình chữ nhật thay đổi được vẽ đè lên (`damage.zig`). Việc đọc ngược lấy cả target. Frame không đổi gì thì không được vẽ.
+  - Frame vẽ theo từng phần: target giữ frame trước và chỉ hình chữ nhật thay đổi được vẽ đè lên (`damage.zig`). Chỉ hình chữ nhật đó được đọc ngược. Frame không đổi gì thì không được vẽ.
+  - Các hàng thay đổi của atlas, việc vẽ và việc đọc ngược đi chung một lần submit (`drawInto`), nên CPU chỉ chờ GPU một lần.
   - Mỗi cửa sổ có một thiết bị Vulkan riêng. Không có driver thì cửa sổ vẽ như khi không có option (OpenGL, không thì CPU), quyết định lúc tạo cửa sổ.
   - `MYZIG_RENDERER=cpu` hoặc `gl` giữ cửa sổ khỏi Vulkan.
   - Windows vẫn dùng Direct3D 11. Hiện qua swap chain (Windows) và không đọc ngược (Linux) còn phải làm.

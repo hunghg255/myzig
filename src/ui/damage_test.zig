@@ -213,7 +213,7 @@ pub fn partialMatchesWhole(t: Target, frames: usize) !usize {
         const plan = d.planOne(f, d.diff(f));
         if (plan) |part| {
             if (!damage.empty(part)) {
-                try t.draw(t.ctx, list.items, w, h, scale, clear, part);
+                try t.draw(t.ctx, d.visible(f, part), w, h, scale, clear, part);
                 drawn_in_part += 1;
             }
         } else try t.draw(t.ctx, list.items, w, h, scale, clear, null);
@@ -338,6 +338,35 @@ test "a frame like the last changes nothing; a blinking caret changes only itsel
     try testing.expect(d.diff(f) == null);
 }
 
+test "a part's instances: those that touch it, every marker, and the frame's rows" {
+    const gpa = testing.allocator;
+    var d: damage.Differ = .init(gpa);
+    defer d.deinit();
+    var list: std.ArrayList(gpu.Instance) = .empty;
+    defer list.deinit(gpa);
+    // 40 boxes of 10 in a column, a layer's marks around the last ones.
+    for (0..40) |k| {
+        if (k == 30) try list.append(gpa, .{ .rect = .{ 100, 0, 10, 10 }, .color = .{ 0, 0, 0, 0 }, .kind = gpu.Kind.layer, .border_width = 1 });
+        try list.append(gpa, .{ .rect = .{ 0, @floatFromInt(k * 10), 10, 10 }, .color = .{ 0, 0, 0, 1 } });
+    }
+    try list.append(gpa, .{ .rect = .{ 100, 0, 10, 10 }, .color = .{ 0, 0, 0, 0 }, .kind = gpu.Kind.layer_end, .border_width = 1 });
+    try gpu.appendRows(gpa, &list, &.{ .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 } });
+    const f: damage.Frame = .{ .instances = list.items, .width = 200, .height = 400, .scale = 1, .clear = .{} };
+    _ = d.diff(f);
+    try testing.expectEqual(list.items.ptr, d.visible(f, null).ptr);
+    // Rows 53 to 57 lie in the box at 50, three away from the others.
+    const kept = gpu.Frame.of(d.visible(f, .{ 0, 53, 10, 57 }));
+    try testing.expectEqual(@as(usize, 3), kept.instances.len);
+    try testing.expectEqual(@as(f32, 50), kept.instances[0].rect[1]);
+    try testing.expectEqual(gpu.Kind.layer, kept.instances[1].kind);
+    try testing.expectEqual(gpu.Kind.layer_end, kept.instances[2].kind);
+    try testing.expectEqual([4]f32{ 5, 6, 7, 8 }, kept.rows[1]);
+    // A small frame is sent whole.
+    const small: damage.Frame = .{ .instances = list.items[0..8], .width = 200, .height = 400, .scale = 1, .clear = .{} };
+    _ = d.diff(small);
+    try testing.expectEqual(@as(usize, 8), d.visible(small, .{ 0, 53, 10, 57 }).len);
+}
+
 test "pictures count as changed when the image atlas did; an effect grows the part by all it reads" {
     const gpa = testing.allocator;
     var d: damage.Differ = .init(gpa);
@@ -443,7 +472,7 @@ test "a window's swap chain presents frames drawn in part as the frames drawn wh
         }
         try build(gpa, &parts, &list);
         const f: damage.Frame = .{ .instances = list.items, .width = r.width, .height = r.height, .scale = 1, .clear = clear };
-        drawn[@intFromEnum(try r.render(f))] += 1;
+        drawn[@backingInt(try r.render(f))] += 1;
         if (!r.unpresented()) continue;
         try r.present(0);
         if (shown[0]) |x| x.deinit(gpa);
@@ -456,7 +485,7 @@ test "a window's swap chain presents frames drawn in part as the frames drawn wh
         defer back.deinit(gpa);
         try testing.expectEqualSlices(u8, want.bytes, back.bytes);
     }
-    try testing.expect(drawn[@intFromEnum(d3d11.Renderer.Drawn.part)] > 10);
+    try testing.expect(drawn[@backingInt(d3d11.Renderer.Drawn.part)] > 10);
 }
 
 // OpenGL 3.3 and OpenGL ES 3.0 offscreen, where EGL makes a context (Linux).
@@ -513,4 +542,57 @@ test "frames drawn in part with OpenGL are the frames drawn whole" {
 
 test "frames drawn in part with OpenGL ES are the frames drawn whole" {
     try glPartial(true);
+}
+
+// Vulkan offscreen, where there is a driver (lavapipe on Linux): drawn and
+// read back by one submission, into pixels kept from frame to frame.
+const vk = if (@import("vk_api.zig").supported) @import("vk.zig") else struct {
+    pub const Renderer = struct {
+        pub const Target = void;
+    };
+};
+
+const Vk = struct {
+    r: *vk.Renderer,
+    t: ?vk.Renderer.Target = null,
+    out: gpu.Pixels = .{ .bytes = &.{}, .width = 0, .height = 0 },
+
+    fn of(ctx: *anyopaque) *Vk {
+        return @ptrCast(@alignCast(ctx));
+    }
+    fn sync(ctx: *anyopaque, mask: raster.Mask) void {
+        of(ctx).r.syncAtlas(mask, 1, null);
+    }
+    fn draw(ctx: *anyopaque, instances: []const gpu.Instance, w: u32, h: u32, scale: f32, clear: types.Color, part: ?damage.Box) anyerror!void {
+        const d = of(ctx);
+        if (d.t == null) {
+            d.t = try d.r.newTarget(w, h);
+            d.out = .{ .bytes = try testing.allocator.alloc(u8, @as(usize, w) * h * 4), .width = w, .height = h };
+        }
+        try d.r.drawInto(d.t.?, d.out, instances, scale, clear, part);
+    }
+    fn read(ctx: *anyopaque, gpa: std.mem.Allocator) anyerror!gpu.Pixels {
+        const d = of(ctx);
+        // What the parts brought up to date is what the target holds.
+        const held = try d.r.readTarget(testing.allocator, d.t.?);
+        defer held.deinit(testing.allocator);
+        try testing.expectEqualSlices(u8, held.bytes, d.out.bytes);
+        return .{ .bytes = try gpa.dupe(u8, d.out.bytes), .width = d.out.width, .height = d.out.height };
+    }
+    fn whole(ctx: *anyopaque, gpa: std.mem.Allocator, instances: []const gpu.Instance, w: u32, h: u32, scale: f32, clear: types.Color) anyerror!gpu.Pixels {
+        return of(ctx).r.drawOffscreen(gpa, instances, .{ .w = @as(f32, @floatFromInt(w)) / scale, .h = @as(f32, @floatFromInt(h)) / scale }, scale, clear);
+    }
+};
+
+test "frames drawn in part with Vulkan, and only the part read back, are the frames drawn whole" {
+    if (!@import("vk_api.zig").supported) return error.SkipZigTest;
+    var r = vk.Renderer.init(testing.allocator) catch |e| return if (e == error.Unsupported) error.SkipZigTest else e;
+    defer r.deinit();
+    var d: Vk = .{ .r = &r };
+    defer if (d.t) |*t| {
+        r.freeTarget(t);
+        d.out.deinit(testing.allocator);
+    };
+    const parts = try partialMatchesWhole(.{ .ctx = &d, .name = "vulkan", .sync = Vk.sync, .draw = Vk.draw, .read = Vk.read, .whole = Vk.whole, .invalidates = true }, 60);
+    try testing.expect(parts > 10);
 }

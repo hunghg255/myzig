@@ -63,7 +63,7 @@ pub const Timer = struct {
             d3d.callAs(void, c, d3d.ctx.begin, .{t.queries[0].?});
             d3d.callAs(void, c, d3d.ctx.end, .{t.queries[1].?});
         }
-        try r.drawTarget(t.target, f.instances, f.scale, f.clear, part);
+        try r.drawTarget(t.target, t.differ.visible(f, part), f.scale, f.clear, part);
         t.differ.remember(f);
         if (timed) {
             d3d.callAs(void, c, d3d.ctx.end, .{t.queries[2].?});

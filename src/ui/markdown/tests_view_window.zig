@@ -230,3 +230,28 @@ test "a selection in a long code block builds every line" {
     t.settle(0.2);
     try testing.expect(t.containsText("line_2000 "));
 }
+
+/// The colored runs of the line showing `str`; null when it is not built.
+fn spansOf(t: *ui.Tester, str: []const u8) ?usize {
+    for (t.ctx.nodes.items) |nd| switch (nd.content) {
+        .text => |tx| if (std.mem.eql(u8, tx.str, str)) return tx.spans.len,
+        else => {},
+    };
+    return null;
+}
+
+test "a long code block shows at once, its colors coming over the next frames" {
+    const src = try codeDoc(testing.allocator, 3000, false);
+    defer testing.allocator.free(src);
+    // Every line built: those past a frame's share show plain at first.
+    var p: Page = .{ .src = src, .state = .init(testing.allocator), .opts = .{ .virtualize = false } };
+    defer p.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 480, .height = 600 });
+    defer t.deinit();
+    t.frame();
+    try testing.expect(spansOf(&t, "const line_0 = 0;").? > 0);
+    try testing.expectEqual(@as(usize, 0), spansOf(&t, "const line_2500 = 2500;").?);
+    t.settle(0.5);
+    try testing.expect(spansOf(&t, "const line_2500 = 2500;").? > 0);
+}

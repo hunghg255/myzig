@@ -187,12 +187,11 @@ pub fn arith(e: *Fn, o: ir.Op, t: ir.Type, a: u32, tb: ir.Type, b_in: u32) u32 {
     const signed = ty == .i32;
     // Five bits of the shift, as Direct3D and the CPU twin take it.
     if (o == .shl or o == .shr) b = m.result(op.bitwise_and, e.ty(tb), &.{ b, int(e, tb, 31) });
+    if (o == .div or o == .rem) return divide(e, o == .div, signed, tb, a, b);
     const code: u16 = switch (o) {
         .add => op.i_add,
         .sub => op.i_sub,
         .mul => op.i_mul,
-        .div => if (signed) op.s_div else op.u_div,
-        .rem => if (signed) op.s_rem else op.u_mod,
         .bit_and => op.bitwise_and,
         .bit_or => op.bitwise_or,
         .bit_xor => op.bitwise_xor,
@@ -207,6 +206,26 @@ pub fn arith(e: *Fn, o: ir.Op, t: ir.Type, a: u32, tb: ir.Type, b_in: u32) u32 {
         else => unreachable,
     };
     return m.result(code, rt, &.{ a, b });
+}
+
+/// `a / b` or `a % b` of integers, with the CPU twin's results (`ops.zig`)
+/// where SPIR-V's are undefined: all ones by zero, and the least integer
+/// by -1 wraps.
+fn divide(e: *Fn, quotient: bool, signed: bool, ty: ir.Type, a: u32, b: u32) u32 {
+    const m = e.m;
+    const t = e.ty(ty);
+    const ones = int(e, ty, 0xffffffff);
+    const zero = m.result(op.i_equal, e.ty(.bool), &.{ b, int(e, ty, 0) });
+    var by = m.result(op.select, t, &.{ zero, int(e, ty, 1), b });
+    if (!signed) {
+        const r = m.result(if (quotient) op.u_div else op.u_mod, t, &.{ a, by });
+        return m.result(op.select, t, &.{ zero, ones, r });
+    }
+    const minus = m.result(op.i_equal, e.ty(.bool), &.{ b, ones });
+    by = m.result(op.select, t, &.{ minus, int(e, ty, 1), by });
+    var r = m.result(if (quotient) op.s_div else op.s_rem, t, &.{ a, by });
+    if (quotient) r = m.result(op.select, t, &.{ minus, m.result(op.i_sub, t, &.{ int(e, ty, 0), a }), r });
+    return m.result(op.select, t, &.{ zero, ones, r });
 }
 
 fn binary(e: *Fn, n: ir.Node) Error!u32 {

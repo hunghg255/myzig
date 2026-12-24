@@ -181,6 +181,7 @@ const Emitter = struct {
                 e.put(")");
             },
             .binary => {
+                if (e.divides(n)) return e.division(n);
                 e.put("(");
                 e.expr(n.a);
                 e.put(" ");
@@ -224,6 +225,30 @@ const Emitter = struct {
             .splat => e.splat(n.ty, n.a),
             else => unreachable,
         }
+    }
+
+    /// Whether `n` divides integers in a way its language leaves
+    /// undefined: by zero, the least integer by -1, or (GLSL's `%`) a
+    /// negative one. A literal divisor is neither zero nor negative.
+    fn divides(e: *const Emitter, n: ir.Node) bool {
+        if (n.tag != .binary and n.tag != .assign) return false;
+        if (n.op != .div and n.op != .rem) return false;
+        const ty = e.p.nodes[n.a].ty;
+        if (!ty.isInt()) return false;
+        const by = e.p.nodes[n.b];
+        if (by.tag != .lit or lex.intValue(e.p.text(by.str)) == 0) return true;
+        return e.d == .glsl and n.op == .rem and ty == .i32;
+    }
+
+    /// `n`'s division by the prelude's helper, with the CPU twin's results
+    /// (`ops.zig`).
+    fn division(e: *Emitter, n: ir.Node) void {
+        const signed = e.p.nodes[n.a].ty == .i32;
+        e.put(if (n.op == .div) (if (signed) "mz_idiv(" else "mz_udiv(") else if (signed) "mz_irem(" else "mz_urem(");
+        e.expr(n.a);
+        e.put(", ");
+        e.expr(n.b);
+        e.put(")");
     }
 
     fn splat(e: *Emitter, ty: ir.Type, a: u16) void {
@@ -336,6 +361,10 @@ const Emitter = struct {
     /// An assignment without its ';'.
     fn assignment(e: *Emitter, n: ir.Node) void {
         e.target(n.a);
+        if (e.divides(n)) {
+            e.put(" = ");
+            return e.division(n);
+        }
         e.put(" ");
         e.put(n.op.text());
         e.put("= ");
@@ -457,6 +486,18 @@ const Emitter = struct {
     }
 
     fn prelude(e: *Emitter) void {
+        for (e.p.nodes[1..e.p.n_nodes]) |n| if (e.divides(n)) {
+            for ([_][]const u8{
+                "int mz_idiv(int x, int y) { int d = (y == 0 || y == -1) ? 1 : y; return y == 0 ? -1 : (y == -1 ? int(0u - uint(x)) : x / d); }\n",
+                "int mz_irem(int x, int y) { int d = (y == 0 || y == -1) ? 1 : y; return y == 0 ? -1 : x - (x / d) * d; }\n",
+                "uint mz_udiv(uint x, uint y) { return y == 0u ? 4294967295u : x / (y == 0u ? 1u : y); }\n",
+                "uint mz_urem(uint x, uint y) { return y == 0u ? 4294967295u : x % (y == 0u ? 1u : y); }\n",
+            }) |f| {
+                if (e.d == .msl) e.put("static ");
+                e.put(f);
+            }
+            break;
+        };
         if (e.d == .glsl) return;
         for ([_]ir.Type{ .f32, .vec2, .vec3, .vec4 }) |t| {
             const name = e.typeName(t);

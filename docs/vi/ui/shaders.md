@@ -144,6 +144,7 @@ ZSL là cú pháp Zig cho những gì một shader cần:
 - Số không có kiểu sẽ nhận kiểu mà chỗ dùng cần, như trong Zig. Chuyển kiểu bằng `f32(x)`, `i32(x)`, `u32(x)`.
 - Tạo vector bằng `vec3(v.xy, 1)` hoặc `vec3(0)`. Một số thực đơn lẻ dùng chung được với vector (`v * 0.5`). `.xyzw` và `.rgba` để swizzle.
 - Số nguyên tràn thì quay vòng. `<<`, `>>`, `&`, `|`, `^`, `~` và `%` dành cho số nguyên, còn `mod()` dành cho số thực.
+- Chia số nguyên cho 0 cho ra toàn bit 1 (`-1`, hay `u32` lớn nhất), như Direct3D. `%` với 0 cũng vậy.
 - Hàm băm trên `u32` (PCG và tương tự) cho cùng kết quả trên mọi backend.
 - Comment là `//`.
 

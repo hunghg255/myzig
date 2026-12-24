@@ -187,7 +187,7 @@ pub const Heap = struct {
     }
 
     fn at(b: *Block, offset: u64, size: u64) Allocation {
-        return .{ .block = b, .memory = b.memory, .offset = offset, .size = size, .map = if (b.map) |m| m + offset else null };
+        return .{ .block = b, .memory = b.memory, .offset = offset, .size = size, .map = if (b.map) |m| m + @as(usize, @intCast(offset)) else null };
     }
 
     fn newBlock(h: *Heap, type_index: u32, kind: Kind, size: u64, dedicated: bool) !*Block {

@@ -59,7 +59,7 @@ pub fn retire(comptime T: type, value: T, free: *const fn (T) void) void {
         free: *const fn (T) void,
 
         fn run(r: *Retired) void {
-            const o: *@This() = @fieldParentPtr("base", r);
+            const o: *@This() = @alignCast(@fieldParentPtr("base", r));
             const v = o.value;
             const f = o.free;
             api.allocator.destroy(o);
@@ -224,7 +224,7 @@ pub const Effect = struct {
     next_free: ?*Effect = null,
 
     fn of(n: *Node) *Effect {
-        return @fieldParentPtr("node", n);
+        return @alignCast(@fieldParentPtr("node", n));
     }
 
     /// Stops it and the effects it made, running their cleanups (the

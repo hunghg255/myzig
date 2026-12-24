@@ -83,7 +83,7 @@ pub fn Signal(comptime T: type) type {
         }
 
         fn update(n: *Node) bool {
-            return updateSignal(@fieldParentPtr("node", n));
+            return updateSignal(@alignCast(@fieldParentPtr("node", n)));
         }
     };
 }
@@ -219,7 +219,7 @@ pub fn Computed(comptime T: type) type {
         }
 
         fn update(n: *Node) bool {
-            return updateComputed(@fieldParentPtr("node", n));
+            return updateComputed(@alignCast(@fieldParentPtr("node", n)));
         }
     };
 }

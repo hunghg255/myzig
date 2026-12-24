@@ -307,12 +307,12 @@ frame to frame by their size. This is `Pool` in `d3d11_fx.zig`,
 A GPU renderer that cannot start never stops a window from showing. The
 same frames are drawn on the CPU instead:
 
-- **Windows**: a thread makes the Direct3D device. Meanwhile the
-  window's first frames are drawn on the CPU and GDI shows them. The main
-  thread then makes the swap chain (`Startup` in
-  `windows/surface_present.zig`), and the next frame presents through it.
-  Without a device or swap chain, GDI goes on showing the CPU renderer's
-  pixels (`windows/surface.zig`).
+- **Windows**: a thread makes the Direct3D device. Meanwhile the first
+  frames are drawn on the CPU and shown by GDI. The main thread then
+  makes the swap chain (`Startup` in `windows/surface_present.zig`), and
+  the next frame presents through it. Without either, GDI goes on
+  (`windows/surface.zig`). Microsoft's Basic Render Driver is not
+  taken for a GPU.
 - **Linux**: without OpenGL, a GtkDrawingArea and cairo show them. That
   is no libepoxy, no GL context, or a renderer that fails. `MYZIG_GPU=0`
   keeps frames on the CPU. `MYZIG_GPU=1` uses OpenGL even on Mesa's

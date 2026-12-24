@@ -78,12 +78,6 @@ pub const Kit = struct {
         try vk.check(d.vkCreatePipelineLayout(device, &layout_info, null, &k.layout));
         k.tex_pass = try setup.renderPass(d, device, .dont_care);
         k.vs = try module(d, device, shaders.fx_vert);
-        const vs = k.vs;
-        k.down = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_down, false);
-        k.blur = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_blur, false);
-        k.layer = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_layer, true);
-        k.clear = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_clear, false);
-        k.plain = try pipeline(d, device, c.pipeline_cache, k.layout, k.tex_pass, vs, shaders.fx_effect, true);
         return k;
     }
 
@@ -98,6 +92,18 @@ pub const Kit = struct {
         if (k.set_layout != .null_handle) d.vkDestroyDescriptorSetLayout(c.device, k.set_layout, null);
         if (k.params_layout != .null_handle) d.vkDestroyDescriptorSetLayout(c.device, k.params_layout, null);
         k.* = .{};
+    }
+
+    /// The pipeline of a pass of every effect or layer, made when first
+    /// drawn: effects need no layers' passes, and those with a shader no
+    /// plain one.
+    pub fn fixed(k: *Kit, c: *const mem.Ctx, comptime which: enum { down, blur, layer, clear, plain }) !t.Pipeline {
+        const at = &@field(k, @tagName(which));
+        if (at.* == .null_handle) {
+            const spirv = if (which == .plain) shaders.fx_effect else @field(shaders, "fx_" ++ @tagName(which));
+            at.* = try pipeline(&c.d, c.device, c.pipeline_cache, k.layout, k.tex_pass, k.vs, spirv, which == .layer or which == .plain);
+        }
+        return at.*;
     }
 
     /// The pipeline of an effect shader's SPIR-V (`effect.Shader.spirv`).

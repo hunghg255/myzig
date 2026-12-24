@@ -178,18 +178,24 @@ pub const Passes = struct {
         p.* = .{};
     }
 
+    /// A pass of every effect or layer, made when first drawn: effects
+    /// need no layers' passes, and those with a shader no plain one. One
+    /// that cannot be made ends the passes: no frame tries again.
+    fn fixed(p: *Passes, device: Object, comptime which: enum { down, blur, layer, clear, plain }) !Object {
+        const at = &@field(p, @tagName(which));
+        if (at.* == null) {
+            errdefer p.state = .failed;
+            at.* = if (which == .plain) try effectShader(device, plain_color, false) else try pixelShader(device, source, @tagName(which));
+        }
+        return at.*.?;
+    }
+
     fn make(p: *Passes, device: Object) !void {
         if (p.state == .made) return;
         if (p.state == .failed) return error.Unavailable;
         errdefer p.state = .failed;
-        const vs = try d3d.compile(gpa, source, "vs", "vs_4_0");
-        defer gpa.free(vs);
+        const vs = try compiled(source, "vs", "vs_4_0");
         if (failed(call(device, d3d.dev.create_vertex_shader, .{ vs.ptr, vs.len, @as(?Object, null), &p.vs }))) return error.ShaderCreate;
-        p.down = try pixelShader(device, source, "down");
-        p.blur = try pixelShader(device, source, "blur");
-        p.layer = try pixelShader(device, source, "layer");
-        p.clear = try pixelShader(device, source, "clear");
-        p.plain = try effectShader(device, plain_color, false);
         const cb: d3d.BufferDesc = .{ .width = @sizeOf(Constants), .usage = d3d.usage_default, .bind = d3d.bind_constant_buffer };
         if (failed(call(device, d3d.dev.create_buffer, .{ &cb, @as(?*const d3d.SubresourceData, null), &p.constants }))) return error.Buffer;
         // Blending off: what is drawn replaces what is there.
@@ -242,13 +248,13 @@ pub const Passes = struct {
         const down: f32 = @floatFromInt(b.down);
         const sigma = b.sigma;
         const radius: f32 = @floatFromInt(b.radius);
-        p.pass(f.r, p.down.?, copy, t0, .{ .area = .{ 0, 0, @floatFromInt(tw), @floatFromInt(th) }, .info = .{ down, sigma, radius, 0 }, .dir = .{ 0, 0, @floatFromInt(copy.w), @floatFromInt(copy.h) } }, false);
+        p.pass(f.r, try p.fixed(f.r.device, .down), copy, t0, .{ .area = .{ 0, 0, @floatFromInt(tw), @floatFromInt(th) }, .info = .{ down, sigma, radius, 0 }, .dir = .{ 0, 0, @floatFromInt(copy.w), @floatFromInt(copy.h) } }, false);
         if (b.radius > 0) {
             const whole: [4]f32 = .{ 0, 0, @floatFromInt(tw), @floatFromInt(th) };
-            p.pass(f.r, p.blur.?, t0, t1, .{ .area = whole, .info = .{ down, sigma, radius, 0 }, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } }, false);
-            p.pass(f.r, p.blur.?, t1, t0, .{ .area = whole, .info = .{ down, sigma, radius, 0 }, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } }, false);
+            p.pass(f.r, try p.fixed(f.r.device, .blur), t0, t1, .{ .area = whole, .info = .{ down, sigma, radius, 0 }, .dir = .{ 1, 0, @floatFromInt(tw), @floatFromInt(th) } }, false);
+            p.pass(f.r, try p.fixed(f.r.device, .blur), t1, t0, .{ .area = whole, .info = .{ down, sigma, radius, 0 }, .dir = .{ 0, 1, @floatFromInt(tw), @floatFromInt(th) } }, false);
         }
-        const ps = p.shaderFor(f.r.device, effect.shaderOf(rows, row));
+        const ps = try p.shaderFor(f.r.device, effect.shaderOf(rows, row));
         var k: Constants = .{
             .area = areaOf(a),
             .info = .{ down, sigma, radius, 0 },
@@ -270,7 +276,7 @@ pub const Passes = struct {
         errdefer p.pool.give(&kept);
         if (a[2] > a[0] and a[3] > a[1]) {
             p.copyFrom(f, kept, a);
-            p.passInto(f, p.clear.?, null, .{ .area = areaOf(a) }, false);
+            p.passInto(f, try p.fixed(f.r.device, .clear), null, .{ .area = areaOf(a) }, false);
         }
         try p.layers.append(gpa, .{ .tex = kept, .area = a });
     }
@@ -292,13 +298,13 @@ pub const Passes = struct {
             var t = try p.pool.take(f.r.device, aw, ah);
             defer p.pool.give(&t);
             const whole: [4]f32 = .{ 0, 0, @floatFromInt(aw), @floatFromInt(ah) };
-            p.pass(f.r, p.blur.?, layer, t, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } }, false);
-            p.pass(f.r, p.blur.?, t, layer, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } }, false);
+            p.pass(f.r, try p.fixed(f.r.device, .blur), layer, t, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 1, 0, @floatFromInt(aw), @floatFromInt(ah) } }, false);
+            p.pass(f.r, try p.fixed(f.r.device, .blur), t, layer, .{ .area = whole, .info = .{ 1, sigma, radius, 1 }, .dir = .{ 0, 1, @floatFromInt(aw), @floatFromInt(ah) } }, false);
         }
         // What was under it, then the layer over it.
         const box: d3d.Box = .{ .left = 0, .top = 0, .right = aw, .bottom = ah };
         callAs(void, f.r.context, d3d.ctx.copy_subresource_region, .{ f.tex, @as(u32, 0), @as(u32, @intCast(a[0])), @as(u32, @intCast(a[1])), @as(u32, 0), l.tex.tex.?, @as(u32, 0), &box });
-        p.passInto(f, p.layer.?, layer, .{ .area = areaOf(a) }, true);
+        p.passInto(f, try p.fixed(f.r.device, .layer), layer, .{ .area = areaOf(a) }, true);
     }
 
     /// Copies the pixels `a` (x0, y0, x1, y1) of the frame into `dst`.
@@ -361,15 +367,15 @@ pub const Passes = struct {
     }
 
     /// The pixel shader of an effect, compiled the first time it draws.
-    fn shaderFor(p: *Passes, device: Object, s: ?*const effect.Shader) Object {
-        const shader = s orelse return p.plain.?;
-        if (shader.hlsl.len == 0) return p.plain.?;
-        const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.plain.?;
+    fn shaderFor(p: *Passes, device: Object, s: ?*const effect.Shader) !Object {
+        const shader = s orelse return p.fixed(device, .plain);
+        if (shader.hlsl.len == 0) return p.fixed(device, .plain);
+        const gop = p.effects.getOrPut(gpa, @intFromPtr(shader)) catch return p.fixed(device, .plain);
         if (!gop.found_existing) gop.value_ptr.* = effectShader(device, shader.hlsl, shader.wide) catch |e| blk: {
             std.log.warn("myzig: effect {s}: {s}", .{ shader.name, @errorName(e) });
             break :blk null;
         };
-        return gop.value_ptr.* orelse p.plain.?;
+        return gop.value_ptr.* orelse p.fixed(device, .plain);
     }
 };
 
@@ -377,9 +383,24 @@ fn areaOf(a: [4]usize) [4]f32 {
     return .{ @floatFromInt(a[0]), @floatFromInt(a[1]), @floatFromInt(a[2] - a[0]), @floatFromInt(a[3] - a[1]) };
 }
 
+/// The app whose cache directory keeps the shaders compiled
+/// (`shader_cache.zig`); null: none does.
+pub var app_name: ?[]const u8 = null;
+var cache: @import("shader_cache.zig").Cache = .{};
+
+fn compiled(src: []const u8, entry: [*:0]const u8, target: [*:0]const u8) ![]const u8 {
+    if (cache.dir == null) if (app_name) |name| {
+        app_name = null;
+        if (@import("../paths.zig").appPath(gpa, .cache, name) catch null) |dir| {
+            defer gpa.free(dir);
+            cache.dir = std.fs.path.join(gpa, &.{ dir, "shaders" }) catch null;
+        }
+    };
+    return cache.get(src, entry, target, d3d.compile);
+}
+
 fn pixelShader(device: Object, src: []const u8, entry: [*:0]const u8) !Object {
-    const code = try d3d.compile(gpa, src, entry, "ps_4_0");
-    defer gpa.free(code);
+    const code = try compiled(src, entry, "ps_4_0");
     var ps: ?Object = null;
     if (failed(call(device, d3d.dev.create_pixel_shader, .{ code.ptr, code.len, @as(?Object, null), &ps }))) return error.ShaderCreate;
     return ps.?;

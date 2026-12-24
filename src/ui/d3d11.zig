@@ -570,6 +570,12 @@ pub const Renderer = struct {
 
 extern "kernel32" fn CloseHandle(h: *anyopaque) callconv(.winapi) i32;
 
+/// Has the effects' shaders kept in app `name`'s cache directory, once
+/// one is compiled. `name` stays.
+pub fn keepShaders(name: []const u8) void {
+    fx_mod.app_name = name;
+}
+
 fn queryOf(obj: Object, iid: *const d3d.GUID) ?Object {
     var out: ?Object = null;
     if (failed(call(obj, 0, .{ iid, &out }))) return null;

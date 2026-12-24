@@ -286,3 +286,27 @@ test "OpenGL's effects and layers keep their textures as their boxes move, and f
     }
     try testing.expectEqual(@as(usize, 0), r.fx.pool.count());
 }
+
+test "OpenGL makes an effect's passes when it first draws, and a layer's when one does" {
+    if (!linux) return error.SkipZigTest;
+    var s: Setup = undefined;
+    try s.init(false);
+    defer s.deinit();
+    const gpa = testing.allocator;
+    const effect = @import("effect.zig");
+    var list: std.ArrayList(gpu.Instance) = .empty;
+    defer list.deinit(gpa);
+    const fx = &s.r.fx;
+    const white: types.Color = .{ .r = 1, .g = 1, .b = 1 };
+    try list.append(gpa, .{ .rect = .{ 0, 0, 200, 20 }, .color = .{ 1, 0, 0, 1 } });
+    try list.append(gpa, .{ .rect = .{ 10, 4, 40, 30 }, .color = .{ 0, 0, 0, 0 }, .kind = gpu.Kind.effect });
+    try gpu.appendRows(gpa, &list, &effect.encode(&.{}));
+    (try s.r.drawOffscreen(gpa, list.items, .{ .w = 200, .h = 100 }, 2, white)).deinit(gpa);
+    try testing.expect(fx.down.id != 0 and fx.plain.id != 0);
+    try testing.expect(fx.blur.id == 0 and fx.layer.id == 0 and fx.clear.id == 0);
+    list.clearRetainingCapacity();
+    try list.append(gpa, .{ .rect = .{ 10, 50, 40, 30 }, .color = .{ 0, 0, 0, 0 }, .border_width = 2, .kind = gpu.Kind.layer });
+    try list.append(gpa, .{ .rect = .{ 10, 50, 40, 30 }, .color = .{ 0, 0, 0, 0 }, .border_width = 2, .kind = gpu.Kind.layer_end });
+    (try s.r.drawOffscreen(gpa, list.items, .{ .w = 200, .h = 100 }, 2, white)).deinit(gpa);
+    try testing.expect(fx.blur.id != 0 and fx.layer.id != 0 and fx.clear.id != 0);
+}

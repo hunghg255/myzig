@@ -172,6 +172,8 @@ ZSL is Zig's syntax for what a shader needs:
   with vectors (`v * 0.5`). `.xyzw` and `.rgba` swizzle.
 - Integers wrap. `<<`, `>>`, `&`, `|`, `^`, `~` and `%` are theirs, and
   `mod()` is the floats'.
+- Dividing an integer by zero gives all ones (`-1`, or the largest
+  `u32`), as Direct3D does. So does its `%`.
 - Hashes of `u32`s (PCG and the like) work the same on every backend.
 - Comments are `//`.
 

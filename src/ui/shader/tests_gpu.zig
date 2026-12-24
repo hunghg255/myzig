@@ -107,9 +107,16 @@ const Scene = struct {
     }
 };
 
+fn divisions(_: *Scene, c: *ui.Context) void {
+    _ = box.shaderBox(c, &shaders.divide, .{ .zero = 0, .one = 1 }, .{ .width = .fill, .height = .fill });
+    c.end();
+}
+
 fn compare(d: fx.Draw) !void {
     var s: Scene = .{};
     try fx.compareView(d, .init(&s, Scene.view), 300, 280);
+    // Exactly the twin's integers: a level apart would be another number.
+    try fx.compareViewWithin(d, .init(&s, divisions), 280, 20, 0.001, 0);
 }
 
 test "Direct3D draws shader boxes as the CPU twin does" {

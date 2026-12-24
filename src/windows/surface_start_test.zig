@@ -90,10 +90,23 @@ test "the first frame is on the CPU; Direct3D then draws its pixels, and drops b
     try t.expect(inked > 100);
 
     // The device is lost, say: the CPU draws the frame whole again.
-    s.dropDirect3D();
-    s.stale = true;
+    s.loseDirect3D(error.Lost);
     paint(s, h);
     try t.expectEqualSlices(u8, cpu, s.pixels);
+    try t.expect(s.startup == null);
+
+    // Once the wait is over, a frame starts making another, and the GPU
+    // draws the same pixels again.
+    s.retry.due = 0;
+    paint(s, h);
+    try t.expect(s.startup != null);
+    try awaitRenderer(s, h);
+    paint(s, h);
+    const again = s.direct3d orelse return error.NotMadeAgain;
+    try again.drawUnpresented(s.instances.items, s.scale, s.ctx.theme.background);
+    const redrawn = try again.readBackBuffer(t.allocator);
+    defer t.allocator.free(redrawn.bytes);
+    try t.expectEqualSlices(u8, back.bytes, redrawn.bytes);
 }
 
 test "a window closed while its renderer is being made waits for the thread and leaks nothing" {

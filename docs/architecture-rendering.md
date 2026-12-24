@@ -552,6 +552,9 @@ blocks the main thread for it, after mygo's.
 - A resize's frame presents at once.
 - Every present takes one token, so the object's count stays that of the
   frames the screen can take.
+- When the device is lost (a driver's update, say), frames are drawn on
+  the CPU. A later frame makes Direct3D again: after 0.5 s, then later
+  each time, five times at most (`ui/gpu_retry.zig`).
 
 **macOS.** The main thread never blocks in
 `-[CAMetalLayer nextDrawable]`, after mygo's. That call waits while the

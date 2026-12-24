@@ -183,4 +183,34 @@ pub const melt = shader.compileWith("test-melt",
     \\}
 , .{ .over = true });
 
-pub const all = [_]*const shader.Shader{ &rings, &noise, &lens, &ring, &wide, &melt };
+/// Integer divisions, one a band: by zero, the least integer by -1, of
+/// negatives, as operators and as assignments. Languages leave most of
+/// them undefined; every backend gives Direct3D's results.
+pub const divide = shader.compile("test-divide",
+    \\uniform zero: i32;
+    \\uniform one: i32;
+    \\pub fn fragment(pos: vec2) vec4 {
+    \\    const b = i32(pos.x / 20);
+    \\    const least = one << 31;
+    \\    var i: i32 = 7 + zero;
+    \\    var u: u32 = u32(7 + zero);
+    \\    if (b == 0) { i = i / zero; }
+    \\    if (b == 1) { i = i % zero; }
+    \\    if (b == 2) { i = least / (zero - one); }
+    \\    if (b == 3) { i = least % (zero - one); }
+    \\    if (b == 4) { i = -i / 2; }
+    \\    if (b == 5) { i = -i % 4; }
+    \\    if (b == 6) { i = -i / (zero - 3); }
+    \\    if (b == 7) { i = -i % (zero - 4); }
+    \\    if (b == 8) { i /= zero; }
+    \\    if (b == 9) { i %= zero - 4; }
+    \\    if (b == 10) { i = i32(u / u32(zero)); }
+    \\    if (b == 11) { u %= u32(zero); i = i32(u); }
+    \\    if (b == 12) { i = i32(u / u32(one + 1)); }
+    \\    if (b == 13) { i = i32(u % 4); }
+    \\    const v = u32(i);
+    \\    return vec4(f32(v >> 24) / 255, f32((v >> 12) & 255) / 255, f32(v & 255) / 255, 1);
+    \\}
+);
+
+pub const all = [_]*const shader.Shader{ &rings, &noise, &lens, &ring, &wide, &melt, &divide };

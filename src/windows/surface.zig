@@ -43,7 +43,8 @@ pub const Surface = struct {
     direct3d: ?*d3d11.Renderer = null,
     /// Direct3D being made, off the main thread.
     startup: ?*present_mod.Startup = null,
-    direct3d_tried: bool = false,
+    /// When to make it, and again after the device was lost.
+    retry: present_mod.Retry = .{},
     pixels: []u8 = &.{},
     pixel_w: usize = 0,
     pixel_h: usize = 0,
@@ -165,7 +166,16 @@ pub const Surface = struct {
         _ = w.PostMessageW(h, WM_FRAME, 0, 0);
     }
 
-    pub fn dropDirect3D(self: *Surface) void {
+    /// Direct3D failed (the device was lost, say): frames are drawn on the
+    /// CPU until it is made again (`retry`).
+    pub fn loseDirect3D(self: *Surface, e: anyerror) void {
+        std.log.warn("myzig: Direct3D failed ({s}): frames are drawn on the CPU", .{@errorName(e)});
+        self.dropDirect3D();
+        self.stale = true;
+        self.retry.lost(clock.now());
+    }
+
+    fn dropDirect3D(self: *Surface) void {
         self.latency.stop();
         self.pending = false;
         const r = self.direct3d orelse return;
@@ -174,33 +184,6 @@ pub const Surface = struct {
         r.deinit();
         self.gpa.destroy(r);
         self.direct3d = null;
-    }
-
-    /// The renderer on the GPU, once made: the first frame shown starts
-    /// making it (`present_mod.Startup`), and it and the frames until it is
-    /// there are drawn on the CPU.
-    fn gpuRenderer(self: *Surface, h: w.HWND, pw: usize, ph: usize) ?*d3d11.Renderer {
-        if (self.direct3d) |r| return r;
-        if (!self.direct3d_tried) {
-            self.direct3d_tried = true;
-            self.startup = present_mod.Startup.begin(self.gpa, h);
-            return null;
-        }
-        const s = self.startup orelse return null;
-        if (!s.ready()) return null;
-        self.startup = null;
-        const r = s.finish(pw, ph) orelse return null;
-        self.direct3d = r;
-        self.latency.handle = r.latency;
-        // Pictures go straight to the GPU: no copy of their atlas in memory.
-        self.text.images.useSink(.{ .ctx = r, .upload = d3d11.Renderer.uploadImage });
-        // Nor of the frame: drawn on the CPU again, it starts whole.
-        self.gpa.free(self.pixels);
-        self.pixels = &.{};
-        self.pixel_w = 0;
-        self.pixel_h = 0;
-        self.cpu_damage.deinit();
-        return r;
     }
 
     /// What the frame drawn last is, `pw` × `ph` pixels.
@@ -222,9 +205,7 @@ pub const Surface = struct {
         self.pending = false;
         self.latency.take(wait);
         r.present(sync) catch |e| {
-            std.log.warn("myzig: Direct3D failed ({s}): frames are drawn on the CPU", .{@errorName(e)});
-            self.dropDirect3D();
-            self.stale = true;
+            self.loseDirect3D(e);
             if (self.hwnd()) |h| _ = w.InvalidateRect(h, null, 0);
             return false;
         };
@@ -246,18 +227,16 @@ pub const Surface = struct {
 
     /// Draws the frame with Direct3D, only what changed, and presents it,
     /// or leaves it to present once the screen has room for it; false if
-    /// it can't (the device was lost, say), and it is drawn on the CPU from
-    /// then on.
+    /// it can't, and it is drawn on the CPU.
     fn present(self: *Surface, h: w.HWND, pw: usize, ph: usize) bool {
-        const r = self.gpuRenderer(h, pw, ph) orelse return false;
+        const r = present_mod.renderer(self, h, pw, ph) orelse return false;
         r.syncAtlas(self.text.atlas.mask(), self.text.atlas.generation, self.text.atlas.takeDirty());
         r.syncImages(&self.text.images);
         const before: [2]u32 = .{ r.width, r.height };
         r.resize(@intCast(pw), @intCast(ph)) catch {};
         const resized = before[0] != r.width or before[1] != r.height;
         _ = r.render(self.frameOf(pw, ph)) catch |e| {
-            std.log.warn("myzig: Direct3D failed ({s}): frames are drawn on the CPU", .{@errorName(e)});
-            self.dropDirect3D();
+            self.loseDirect3D(e);
             return false;
         };
         self.stale = false;

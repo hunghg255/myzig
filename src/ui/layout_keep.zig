@@ -140,6 +140,7 @@ pub fn Keep(comptime Layout: type, comptime free: fn (std.mem.Allocator, Layout)
 
         /// Lets go of the lines not used in the last `age` frames.
         fn sweep(self: *Self, gpa: std.mem.Allocator, age: u32) void {
+            const before = self.map.count();
             var it = self.map.iterator();
             while (it.next()) |kv| {
                 if (self.frame -% kv.value_ptr.used <= age) continue;
@@ -148,6 +149,10 @@ pub fn Keep(comptime Layout: type, comptime free: fn (std.mem.Allocator, Layout)
                 self.moves +%= 1;
                 // Removing rehashes nothing: the iterator goes on.
             }
+            // A removed line's slot stays marked, and the map counts it as
+            // room: once marks fill the map, looking for a new line walks
+            // all of it. `moves` changed above, so no `Mark` is followed.
+            if (self.map.count() < before) self.map.rehash(std.hash_map.AutoContext(u64){});
         }
     };
 }
@@ -188,6 +193,11 @@ test "lines that change every frame keep the cache within its size, never the la
             key += 1;
         }
         try std.testing.expect(k.map.count() <= slack * 5001 + 5000 + 1);
+        // Free slots end a search: lines let go leave some. Without them
+        // each new line walks the whole map.
+        var free: usize = 0;
+        for (k.map.metadata.?[0..k.map.capacity()]) |m| free += @intFromBool(m.isFree());
+        try std.testing.expect(free * 10 >= k.map.capacity());
     }
 }
 

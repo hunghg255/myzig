@@ -166,7 +166,8 @@ pub const Store = struct {
 
     /// Lets go of the texts not asked for since frame `since`.
     fn sweep(s: *Store, gpa: std.mem.Allocator, since: u64) void {
-        var i = s.items.items.len;
+        const before = s.items.items.len;
+        var i = before;
         while (i > 0) {
             i -= 1;
             const h = &s.items.items[i];
@@ -180,6 +181,9 @@ pub const Store = struct {
             }
             s.items.items.len = last;
         }
+        // Removed ids leave marks that fill the index as rows scroll by,
+        // until looking for a new one walks all of it.
+        if (s.items.items.len < before) s.index.rehash(std.hash_map.AutoContext(u64){});
     }
 };
 
@@ -269,4 +273,20 @@ pub fn wrap(c: *Context, held: ?*Held, t: *const ctx_mod.Content.Text, inner_w: 
     w.avail = inner_w;
     h.next +%= 1;
     return w.lines.items;
+}
+
+test "texts that scroll by leave the index room to end a search" {
+    const gpa = std.testing.allocator;
+    var s: Store = .{};
+    defer s.deinit(gpa);
+    // 20 new boxes a frame, swept as the frames do.
+    for (1..2000) |frame| {
+        s.begin();
+        for (0..20) |k| s.find(gpa, frame * 100 + k, frame).?.frame = frame;
+        if (frame % 60 == 0) s.sweep(gpa, frame - 2);
+    }
+    for (s.items.items, 0..) |h, i| try std.testing.expectEqual(@as(?u32, @intCast(i)), s.index.get(h.id));
+    var free: usize = 0;
+    for (s.index.metadata.?[0..s.index.capacity()]) |m| free += @intFromBool(m.isFree());
+    try std.testing.expect(free * 10 >= s.index.capacity());
 }

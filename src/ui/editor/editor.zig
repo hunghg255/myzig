@@ -257,7 +257,11 @@ fn hook(ctx: *anyopaque, c: *Context, ta: *TextArea, _: Geo, cmd: keys.Cmd) bool
 fn spans(ctx: *anyopaque, c: *Context, line: usize, str: []const u8) []const types.Span {
     const ed: *CodeEditor = @ptrCast(@alignCast(ctx));
     ed.syntax.sync(ed.area.doc.gpa, &ed.area.doc);
-    return ed.syntax.spans(c.alloc(), &ed.area.doc, line, str, c.theme.dark);
+    ed.syntax.beginFrame(c.frame);
+    const out = ed.syntax.spans(c.alloc(), &ed.area.doc, line, str, c.theme.dark);
+    // Lines shown whose states were not found yet: the next frame goes on.
+    if (ed.syntax.behind) c.animationFrame();
+    return out;
 }
 
 const match_color: types.Color = .hex(0xf2b84b);

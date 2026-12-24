@@ -263,6 +263,11 @@ test "a file of 100,000 lines builds and highlights only what is in view" {
     t.frame();
     try testing.expect(t.hasText("const v49999 = \"49999\"; // n"));
     try testing.expect(t.ctx.stats.nodes < 250);
+    // The jump's frame tokenizes a frame's share; the next ones the rest.
+    try testing.expect(s.ed.syntax.tokenized < 100 + @import("editor/syntax.zig").lines_per_frame);
+    var k: usize = 0;
+    while (s.ed.syntax.behind and k < 40) : (k += 1) t.frame();
+    try testing.expect(!s.ed.syntax.behind);
     // Typing there tokenizes a few lines, not the file again.
     const before = s.ed.syntax.tokenized;
     t.typeText("x");

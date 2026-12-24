@@ -16,6 +16,11 @@ pub const Language = hl.Language;
 
 /// How much of a line is tokenized (VS Code's maxTokenizationLineLength).
 pub const max_tokenized = 20_000;
+/// Lines a frame tokenizes to find the states of the lines it shows: a
+/// jump far into a long file finds them over a few frames, its lines
+/// colored from the state they had (or none) meanwhile, as VS Code's
+/// tokenizer catches up in the background.
+pub const lines_per_frame = 4000;
 pub const State = hl.State;
 
 /// The language of a file, by its extension (or its name: a language's).
@@ -46,6 +51,11 @@ pub const Syntax = struct {
     colors: ?hl.Colors = null,
     /// Lines tokenized to find states (tests count them).
     tokenized: usize = 0,
+    /// This frame's lines left to tokenize; whether some shown were not
+    /// reached (the editor asks for another frame).
+    frame: u64 = std.math.maxInt(u64),
+    left: usize = std.math.maxInt(usize),
+    behind: bool = false,
     /// The runs of long lines, kept across frames until the text changes.
     long: [32]Kept = @splat(.{}),
     next_kept: usize = 0,
@@ -102,12 +112,26 @@ pub const Syntax = struct {
         s.synced = true;
     }
 
-    /// Finds the states of the lines up to `line`.
+    /// A new frame: `lines_per_frame` lines to tokenize in it.
+    pub fn beginFrame(s: *Syntax, frame: u64) void {
+        if (s.frame == frame) return;
+        s.frame = frame;
+        s.left = lines_per_frame;
+        s.behind = false;
+    }
+
+    /// Finds the states of the lines up to `line`, as far as the frame's
+    /// lines left to tokenize go.
     fn ensure(s: *Syntax, arena: std.mem.Allocator, doc: *const TextDoc, line: usize, colors: hl.Colors) void {
         const lang = s.language orelse return;
         const n = s.starts.items.len;
         var scratch: std.ArrayList(types.Span) = .empty;
         while (s.valid <= line and s.valid < n) {
+            if (s.left == 0) {
+                s.behind = true;
+                break;
+            }
+            s.left -= 1;
             const prev = s.valid - 1;
             const str = doc.slice(arena, doc.lineStart(prev), @min(doc.lineEnd(prev), doc.lineStart(prev) + max_tokenized));
             scratch.clearRetainingCapacity();
@@ -192,4 +216,40 @@ test "states follow edits; only the lines from an edit are tokenized again" {
     try testing.expectEqual(State.none, s.starts.items[700]);
     try testing.expect(languageFor("x.unknown") == null);
     try testing.expect(languageFor("build.zig") != null);
+}
+
+test "a jump far into a long file finds the states over a few frames" {
+    const gpa = testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(gpa);
+    // A comment over the whole file: line 15 000 is in it.
+    try src.appendSlice(gpa, "/*\n");
+    for (0..20_000) |i| try src.print(gpa, "line {d}\n", .{i});
+    try src.appendSlice(gpa, "*/\n");
+    var doc = TextDoc.init(gpa, src.items);
+    defer doc.deinit();
+    var s: Syntax = .{};
+    defer s.deinit(gpa);
+    s.setLanguage(languageFor("main.js"));
+    s.sync(gpa, &doc);
+    const a = arena.allocator();
+    s.beginFrame(1);
+    _ = s.spans(a, &doc, 15_000, doc.line(a, 15_000), false);
+    try testing.expect(s.behind);
+    try testing.expect(s.tokenized <= lines_per_frame);
+    var f: u64 = 2;
+    while (s.behind) : (f += 1) {
+        try testing.expect(f < 10);
+        s.beginFrame(f);
+        _ = s.spans(a, &doc, 15_000, doc.line(a, 15_000), false);
+    }
+    try testing.expectEqual(State.comment, s.starts.items[15_000]);
+    // Found: the next frame tokenizes none.
+    const before = s.tokenized;
+    s.beginFrame(f);
+    _ = s.spans(a, &doc, 15_000, doc.line(a, 15_000), false);
+    try testing.expectEqual(before, s.tokenized);
+    try testing.expect(!s.behind);
 }

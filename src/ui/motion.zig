@@ -44,6 +44,7 @@ pub const trackColor = tracks.trackColor;
 pub const trackWith = tracks.trackWith;
 pub const setTrack = tracks.setTrack;
 pub const spin = tracks.spin;
+pub const spinSteps = tracks.spinSteps;
 pub const clockWith = tracks.clockWith;
 
 /// Whether values should go to their targets at once: the app's say

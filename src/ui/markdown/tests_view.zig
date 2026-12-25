@@ -263,3 +263,74 @@ test "a code line longer than max_highlight_line shows plain" {
     // The lines around it are highlighted.
     try testing.expectEqual(2, colored);
 }
+
+// A column is never narrower than its longest word as it is drawn: in
+// code (mono, wider) or bold, not as plain text, else the word runs over
+// the next column.
+test "a table's columns hold their longest words in code and bold" {
+    const src =
+        \\| | Desktop | Web before |
+        \\|---|---|---|
+        \\| Tab "bought outside", a pharmacy chosen | Compared with the stock of the **pharmacy** chosen (`frmAssignPrescription_cboPharmacy`) | Always compared with the **issuing store** |
+        \\| Store tab | Compared with the **filtered** issuing store | **Unfiltered** issuing store, may warn of a shortage |
+        \\
+    ;
+    var p = page(src);
+    defer p.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 760, .height = 500 });
+    defer t.deinit();
+    t.frame();
+    const code = boxWith(&t, "frmAssignPrescription").?;
+    const right = boxWith(&t, "Always compared").?;
+    // The code word as it is drawn: in its spans' fonts.
+    var word: f32 = 0;
+    for (t.ctx.nodes.items) |n| switch (n.content) {
+        .text => |tx| if (std.mem.indexOf(u8, tx.str, "(frmAssign")) |at| {
+            const end = std.mem.indexOfScalarPos(u8, tx.str, at, ')').? + 1;
+            word = @import("../text.zig").rich.layout(&t.text, tx.str[at..end], tx.style, tx.spans, at).width;
+        },
+        else => {},
+    };
+    try testing.expect(word > 0);
+    // Its column holds it, and the next column starts past it.
+    try testing.expect(code.w >= word - 0.5);
+    try testing.expect(code.x + word <= right.x + 0.5);
+}
+
+// The app's zoom (a text size setting) changes every text's width: a
+// table measured before lays out as one measured after, its words in
+// their columns.
+test "a table zoomed after it showed lays out as one shown zoomed" {
+    // On one line each at first; zoomed, wider than the page.
+    const src = "| | Desktop | Web before |\n|---|---|---|\n| Store tab | The **filtered** store: drugs blocked | **Unfiltered**, may warn |\n";
+    var p = page(src);
+    defer p.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&p, Page.view), .{ .width = 560, .height = 500 });
+    defer t.deinit();
+    t.frame();
+    t.ctx.setZoom(1.5);
+    t.frame();
+    t.frame();
+    // Zoomed before the table first showed.
+    var q = page("");
+    defer q.state.deinit();
+    var w: ui.Tester = undefined;
+    try w.init(testing.allocator, .init(&q, Page.view), .{ .width = 560, .height = 500 });
+    defer w.deinit();
+    w.ctx.setZoom(1.5);
+    w.frame();
+    q.src = src;
+    w.frame();
+    w.frame();
+    try testing.expect(boxWith(&w, "drugs blocked").?.h > 1.5 * boxWith(&w, "Store tab").?.h);
+    for ([_][]const u8{ "Web before", "drugs blocked", "may warn" }) |needle| {
+        const a = boxWith(&t, needle).?;
+        const b = boxWith(&w, needle).?;
+        if (@abs(a.x - b.x) > 0.5 or @abs(a.w - b.w) > 0.5) {
+            std.debug.print("{s}: zoomed later {any}, zoomed first {any}\n", .{ needle, a, b });
+            return error.TestUnexpectedResult;
+        }
+    }
+}

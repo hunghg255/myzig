@@ -199,17 +199,24 @@ pub const Cache = struct {
     }
 };
 
-/// Before a frame's layout: forgets everything if the fonts or the zoom
-/// changed, and, now and then, the boxes gone a while.
-pub fn beginFrame(c: *Context) void {
-    const k = &c.layout_cache;
+/// What texts are measured with: the text system's zoom, the scale and
+/// the theme's fonts. A text's width kept apart from the text system (a
+/// table's columns) is good while this is the same.
+pub fn generation(c: *const Context) u64 {
     var h = std.hash.Wyhash.init(0);
     h.update(std.mem.asBytes(&c.text.zoom));
     h.update(std.mem.asBytes(&c.scale));
     h.update(c.theme.font orelse "");
     h.update("\x00");
     h.update(c.theme.mono_font orelse "");
-    const gen = h.final();
+    return h.final();
+}
+
+/// Before a frame's layout: forgets everything if the fonts or the zoom
+/// changed, and, now and then, the boxes gone a while.
+pub fn beginFrame(c: *Context) void {
+    const k = &c.layout_cache;
+    const gen = generation(c);
     if (gen != k.gen) {
         k.held.clear(c.gpa);
         k.gen = gen;

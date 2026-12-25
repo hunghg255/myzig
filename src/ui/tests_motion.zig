@@ -356,3 +356,30 @@ test "with less motion a moved box is at once where the layout puts it; its colo
     try testing.expectEqual(@as(f32, 10), redBox(&t).?[1]);
     try testing.expect(!t.ctx.animating);
 }
+
+/// A spinner, smooth or in steps.
+const Spinner = struct {
+    steps: u16 = 0,
+    fn view(s: *Spinner, c: *ui.Context) void {
+        _ = c.open(.{ .width = .fill, .height = .fill }, null);
+        defer c.end();
+        const i = c.open(.{ .width = .{ .px = 16 }, .height = .{ .px = 16 }, .background = red }, "spin");
+        c.end();
+        if (s.steps == 0) motion.spin(c, i, 0.8) else motion.spinSteps(c, i, 0.8, s.steps);
+    }
+};
+
+test "a spinner in steps asks a frame at its next step, not at every refresh" {
+    var s: Spinner = .{};
+    var t: ui.Tester = undefined;
+    try tester(&t, &s, Spinner.view);
+    defer t.deinit();
+    t.frame();
+    // Smooth: every frame.
+    try testing.expect(t.ctx.animating);
+    s.steps = 12;
+    t.frame();
+    try testing.expect(!t.ctx.animating);
+    const due = t.ctx.frame_in orelse return error.NoFrameAsked;
+    try testing.expect(due > 0 and due <= 0.8 / 12.0 + 0.001);
+}

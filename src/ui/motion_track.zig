@@ -323,6 +323,16 @@ pub fn spin(c: *Context, index: u32, seconds: f64) void {
     use(c, t, .{ .index = index, .kind = .clock, .prop = .rotation, .period = seconds, .run = apply_mod.runSpin });
 }
 
+/// `spin` in `steps` steps a turn: a frame only at each step, not at every
+/// display refresh. A spinner of 0.8 s in 12 steps asks 15 frames a
+/// second where a smooth one asks 60 or 120, and looks as busy: twenty of
+/// them in a list cost a quarter of the frames, or less. 0 turns smoothly.
+pub fn spinSteps(c: *Context, index: u32, seconds: f64, steps: u16) void {
+    if (!(seconds > 0)) return;
+    const t = table(c) orelse return;
+    use(c, t, .{ .index = index, .kind = .clock, .prop = .rotation, .period = seconds, .steps = steps, .run = apply_mod.runSpin });
+}
+
 fn dataOf(data: anytype, comptime apply: fn (@TypeOf(data), f32, *Node) void, u: *Use) void {
     const D = @TypeOf(data);
     comptime std.debug.assert(@sizeOf(D) <= data_max and @alignOf(D) <= 16);

@@ -48,6 +48,10 @@ pub const Options = struct {
     env: []const []const u8 = &.{},
     /// No program: the terminal shows what `feed` gives it.
     no_program: bool = false,
+    /// The screen ends with how the program exited ("[Process exited with
+    /// code 2]"): false for a terminal whose text is read as the program's
+    /// output (a command an agent ran).
+    note_exit: bool = true,
     /// The colors in light and dark windows; the window's when null.
     theme: ?Theme = null,
     dark_theme: ?Theme = null,
@@ -271,12 +275,14 @@ pub const Terminal = struct {
             t.waiter = null;
         }
         t.lock.lockUncancelable(t.io);
-        var msg_buf: [64]u8 = undefined;
-        const msg = if (t.exit_code == 0) "[Process exited]" else std.fmt.bufPrint(&msg_buf, "[Process exited with code {d}]", .{t.exit_code}) catch "[Process exited]";
-        if (t.vt.cursor()[0] > 0) t.vt.write("\r\n");
-        t.vt.write("\x1b[0;2m");
-        t.vt.write(msg);
-        t.vt.write("\x1b[0m");
+        if (t.opts.note_exit) {
+            var msg_buf: [64]u8 = undefined;
+            const msg = if (t.exit_code == 0) "[Process exited]" else std.fmt.bufPrint(&msg_buf, "[Process exited with code {d}]", .{t.exit_code}) catch "[Process exited]";
+            if (t.vt.cursor()[0] > 0) t.vt.write("\r\n");
+            t.vt.write("\x1b[0;2m");
+            t.vt.write(msg);
+            t.vt.write("\x1b[0m");
+        }
         t.exited = true;
         t.chunks += 1;
         t.changed.broadcast(t.io);
@@ -386,23 +392,33 @@ pub const Terminal = struct {
         return t.chunks;
     }
 
+    /// Kills the program (and on POSIX its process group) if it runs; the
+    /// screen stays, and the exit comes as an `.exit` event. Any thread.
+    pub fn kill(t: *Terminal) void {
+        t.lockMain();
+        const ended = t.exited;
+        t.lock.unlock(t.io);
+        if (ended) return;
+        if (t.pty) |*p| p.kill();
+    }
+
     /// Whether the program exited, and its exit code (-1 if it never ran).
     pub fn exitCode(t: *Terminal) ?i32 {
-        t.lock.lockUncancelable(t.io);
+        t.lockMain();
         defer t.lock.unlock(t.io);
         return if (t.exited) t.exit_code else null;
     }
 
     /// The title the program set, allocated with `gpa`.
     pub fn title(t: *Terminal, gpa: std.mem.Allocator) ![]u8 {
-        t.lock.lockUncancelable(t.io);
+        t.lockMain();
         defer t.lock.unlock(t.io);
         return gpa.dupe(u8, t.vt.title());
     }
 
     /// The text of the screen and its scrollback, allocated with `gpa`.
     pub fn text(t: *Terminal, gpa: std.mem.Allocator) []u8 {
-        t.lock.lockUncancelable(t.io);
+        t.lockMain();
         defer t.lock.unlock(t.io);
         return t.vt.text(gpa);
     }
@@ -410,7 +426,7 @@ pub const Terminal = struct {
     /// The state as escape sequences, which restore it in a terminal of
     /// the same size; allocated with `gpa`.
     pub fn snapshot(t: *Terminal, gpa: std.mem.Allocator) ?[]u8 {
-        t.lock.lockUncancelable(t.io);
+        t.lockMain();
         defer t.lock.unlock(t.io);
         return t.vt.snapshot(gpa);
     }

@@ -34,6 +34,18 @@ when it exits.
   size the view's first frame gives it. A reader thread feeds its output to
   the emulator, a writer thread types into it in order, and events reach
   the app on the main thread through the mainthread plugin: nothing polls.
+- **Floods** of output stay smooth, after Herdr's way:
+  - The reader parses 16 KB at a time under the lock, and lets a frame
+    waiting for the lock go first between slices. A frame never waits for
+    more than a slice's parsing (about a tenth of a millisecond).
+  - A frame holds the lock only to copy the screen, and draws from the copy
+    while the reader goes on.
+  - Past 4 KB of output between two frames, the view draws 30 frames a
+    second (`flood_hz`), and output events wait for the frame already asked
+    for. A key's echo draws at once.
+  - `zig build test -Doptimize=ReleaseFast -Dtest-filter=perf:` prints the
+    view's frame times while output floods in, through a pty and from a
+    thread.
 - **The screen**: colors (16, 256, 24-bit), bold, italic, faint, inverse,
   invisible, underlines (in their own colors), lines through and over, the
   scrollback (10 MB of output by default) and the alternate screen, the

@@ -25,6 +25,9 @@ pub const Options = session.Options;
 pub const ScrollMultiplier = session.ScrollMultiplier;
 pub const Event = session.Event;
 pub const EventHandler = session.EventHandler;
+/// Output past `flood` bytes between two frames draws at `flood_hz`.
+pub const flood = session.flood;
+pub const flood_hz = session.flood_hz;
 pub const Theme = theme_mod.Theme;
 pub const CursorStyle = vt.CursorStyle;
 /// The theme Ghostty ships by name ("Catppuccin Mocha"), or null.

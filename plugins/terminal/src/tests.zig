@@ -196,4 +196,5 @@ test "the pointer, focus and pastes encode for the program" {
 test {
     _ = @import("tests_pty.zig");
     _ = @import("tests_view.zig");
+    _ = @import("tests_perf.zig");
 }

@@ -42,14 +42,20 @@ fn natural(v: *view.V, cell: u32, header: bool) f32 {
     return r.width;
 }
 
-/// The width of a cell's longest word, measured once.
+/// The width of a cell's longest word as it is drawn, measured once: in
+/// its spans' fonts (code is mono, bold heavier), else a column narrower
+/// than a code word lets it run over the next.
 fn narrowest(v: *view.V, cell: u32, header: bool) f32 {
     const r = v.rendered(cell);
     if (r.fit >= 0) return r.fit;
     const st = cellStyle(v, header, false);
+    const styled = text_mod.rich.styled(r.spans);
     var w: f32 = 0;
     var words = std.mem.tokenizeAny(u8, r.text, " \t\n");
-    while (words.next()) |word| w = @max(w, v.c.text.width(word, st));
+    while (words.next()) |word| {
+        const at = words.index - word.len;
+        w = @max(w, if (styled) text_mod.rich.layout(v.c.text, word, st, r.spans, at).width else v.c.text.width(word, st));
+    }
     r.fit = @ceil(w);
     return r.fit;
 }

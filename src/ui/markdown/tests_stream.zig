@@ -164,3 +164,63 @@ test "a link being written does not click until it is complete" {
     t.click(x, y);
     try testing.expectEqualStrings("https://example.com", p.clicked.?);
 }
+
+// A table streamed in a few characters at a time lays out as the same
+// table shown whole: no cell keeps the width it had while it was short.
+test "a streamed table lays out as the table shown whole" {
+    const table =
+        \\Before.
+        \\
+        \\| | Desktop | Web before |
+        \\|---|---|---|
+        \\| Tab "bought outside", a pharmacy chosen | Compared with the stock of the **pharmacy** chosen (`frmAssignPrescription_cboPharmacy`) | Always compared with the **issuing store** |
+        \\| Store tab | Compared with the **filtered** issuing store: drugs blocked, store limits | **Unfiltered** issuing store, so it may warn of a shortage |
+        \\
+        \\After.
+    ;
+    const P = struct {
+        state: md.Markdown,
+        len: usize = 0,
+        done: bool = false,
+        fn view(s: *@This(), c: *ui.Context) void {
+            ui.column(c, .{ .width = .fill, .height = .fill, .padding = .all(12) });
+            defer ui.end(c);
+            _ = md.markdown(c, table[0..s.len], .{ .state = &s.state, .streaming = !s.done });
+        }
+    };
+    var streamed: P = .{ .state = .init(testing.allocator) };
+    defer streamed.state.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&streamed, P.view), .{ .width = 720, .height = 500 });
+    defer t.deinit();
+    while (streamed.len < table.len) {
+        streamed.len = @min(table.len, streamed.len + 5);
+        t.frame();
+    }
+    streamed.done = true;
+    t.frame();
+    t.frame();
+    var whole: P = .{ .state = .init(testing.allocator), .len = table.len, .done = true };
+    defer whole.state.deinit();
+    var w: ui.Tester = undefined;
+    try w.init(testing.allocator, .init(&whole, P.view), .{ .width = 720, .height = 500 });
+    defer w.deinit();
+    w.frame();
+    w.frame();
+    for ([_][]const u8{ "Web before", "Always compared", "Store tab", "drugs blocked", "may warn" }) |needle| {
+        const a = boxWith(&t, needle) orelse return error.NotFound;
+        const b = boxWith(&w, needle) orelse return error.NotFound;
+        if (@abs(a.x - b.x) > 0.5 or @abs(a.w - b.w) > 0.5 or @abs(a.h - b.h) > 0.5) {
+            std.debug.print("{s}: streamed {any} whole {any}\n", .{ needle, a, b });
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+fn boxWith(t: *ui.Tester, s: []const u8) ?ui.Rect {
+    for (t.ctx.nodes.items) |n| switch (n.content) {
+        .text => |tx| if (std.mem.indexOf(u8, tx.str, s) != null) return n.rect,
+        else => {},
+    };
+    return null;
+}

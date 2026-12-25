@@ -412,6 +412,15 @@ pub const V = struct {
 };
 
 /// Shows `source` as Markdown; see the file's comment.
+/// What a block's rendered text and its measured widths (a table's
+/// cells, a code block's lines) are kept under: the palette, the size, and
+/// what texts are measured with (the app's zoom, the scale, the fonts). A
+/// zoom changes the key, so a table measured before it is measured again,
+/// rather than kept at widths its text no longer fits.
+fn keyOf(c: *const Context, pal: anytype, opts: Options) u64 {
+    return pal.key() ^ @as(u64, @intFromFloat(opts.size * 64)) ^ @import("../layout_cache.zig").generation(c);
+}
+
 pub fn markdown(c: *Context, source: []const u8, opts: Options) Result {
     var tmp: Document = undefined;
     var d: *Document = undefined;
@@ -425,7 +434,7 @@ pub fn markdown(c: *Context, source: []const u8, opts: Options) Result {
     d.setStreaming(opts.streaming);
     if (opts.state != null and opts.stream != null) d.setStream(source, opts.stream.?) else d.set(source);
     const pal = render.Palette.of(c.theme);
-    var v: V = .{ .c = c, .d = d, .state = opts.state, .opts = opts, .pal = pal, .key = pal.key() ^ @as(u64, @intFromFloat(opts.size * 64)), .em = opts.size, .fg = c.theme.text };
+    var v: V = .{ .c = c, .d = d, .state = opts.state, .opts = opts, .pal = pal, .key = keyOf(c, pal, opts), .em = opts.size, .fg = c.theme.text };
     const root = c.open(.{ .width = .fill, .gap = opts.size * 0.8, .selectable = opts.selectable }, opts.key);
     v.box = c.node(root).id;
     v.find = find_mod.prepare(&v);

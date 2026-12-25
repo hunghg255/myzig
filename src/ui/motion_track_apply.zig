@@ -152,7 +152,9 @@ fn clockStep(at: struct { f32, ?f32 }) Step {
 /// `spin`'s.
 pub fn runSpin(c: *Context, t: *track.Table, u: *track.Use, n: *Node) Step {
     const at = clockAt(u, c.time);
-    write(t, u.index, n, .rotation, at[0] * 360);
+    // In steps, the clock gives the step: a turn is that share of them.
+    const turn = if (u.steps == 0) at[0] else at[0] / @as(f32, @floatFromInt(u.steps));
+    write(t, u.index, n, .rotation, turn * 360);
     return clockStep(at);
 }
 

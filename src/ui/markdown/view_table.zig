@@ -162,11 +162,14 @@ pub fn block(v: *view.V, i: u32) void {
         break :blk if (c.rects.get(v.box)) |rc| rc.w else c.size.w;
     };
     const cols = t.columns;
-    for (natural_w[0..cols]) |*w| w.* = @min(w.*, v.opts.max_column_width);
-    table_layout.widths(natural_w[0..cols], fit_w[0..cols], avail - 2 - @as(f32, @floatFromInt(cols)) * 2 * t.pad_x, t.widths[0..cols]);
+    var widest_w: [64]f32 = natural_w;
+    for (widest_w[0..cols]) |*w| w.* = @min(w.*, v.opts.max_column_width);
+    table_layout.widths(widest_w[0..cols], fit_w[0..cols], avail - 2 - @as(f32, @floatFromInt(cols)) * 2 * t.pad_x, t.widths[0..cols]);
     var total: f32 = 0;
     for (t.widths[0..cols], natural_w[0..cols], 0..) |w, nat, k| {
         t.widths[k] = @ceil(w);
+        // Against its text's own width, not the most a column takes: text
+        // past that wraps too, or it would run over the next column.
         t.wraps[k] = t.widths[k] < nat;
         total += t.widths[k] + 2 * t.pad_x;
     }

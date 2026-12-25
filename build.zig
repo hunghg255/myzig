@@ -65,6 +65,14 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
         .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "mainthread", .module = mainthread } },
     });
+    // A terminal (Ghostty's emulator, loaded at run time; a PTY or ConPTY).
+    _ = b.addModule("terminal", .{
+        .root_source_file = b.path("plugins/terminal/src/terminal.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{ .{ .name = "myzig", .module = myzig }, .{ .name = "mainthread", .module = mainthread } },
+    });
     // Serial ports (COM), as Node's serialport.
     _ = b.addModule("serial", .{
         .root_source_file = b.path("plugins/serial/src/serial.zig"),

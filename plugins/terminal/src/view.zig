@@ -16,7 +16,8 @@ const keys = @import("keys.zig");
 const paint = @import("paint.zig");
 const select = @import("select.zig");
 const Theme = @import("theme.zig").Theme;
-const Terminal = @import("session.zig").Terminal;
+const session = @import("session.zig");
+const Terminal = session.Terminal;
 
 const mac = builtin.os.tag == .macos;
 const Input = @FieldType(ui.Context, "input");
@@ -90,11 +91,21 @@ pub fn view(c: *ui.Context, t: *Terminal, opts: ViewOptions) void {
     if (focused) keyboard(c, t);
     pointer(c, t, it, rect);
 
-    t.lock.lockUncancelable(t.io);
-    defer t.lock.unlock(t.io);
+    // A flood draws at `flood_hz`: the next frame is asked for here, and
+    // the output that comes before it waits for it (`Terminal.deliver`).
+    if (t.unseen.swap(0, .monotonic) > session.flood) {
+        const period: f32 = 1.0 / @as(f32, session.flood_hz);
+        c.frameIn(period);
+        t.frame_due = std.Io.Clock.awake.now(t.io).toNanoseconds() + @as(i96, @intFromFloat(period * 1e9));
+    } else t.frame_due = 0;
+    // The lock only to copy the terminal's state: the frame draws from
+    // the copy, while the reader goes on parsing.
     const r = if (s.render) |*e| e else return;
+    t.lockMain();
     r.update(t.vt);
-    paint.draw(c, r, s.grid, s.theme, focused, t.vt.scrollbar(), s.link);
+    const bar = t.vt.scrollbar();
+    t.lock.unlock(t.io);
+    paint.draw(c, r, s.grid, s.theme, focused, bar, s.link);
 }
 
 /// The theme of the window's appearance, while the app gives none for it.
@@ -104,7 +115,7 @@ fn followTheme(c: *ui.Context, t: *Terminal) void {
     s.dark = c.theme.dark;
     const th = if (c.theme.dark) (t.opts.dark_theme orelse t.opts.theme orelse Theme.dark) else (t.opts.theme orelse Theme.light);
     s.theme = th;
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     th.apply(t.vt);
     t.lock.unlock(t.io);
 }
@@ -123,7 +134,7 @@ fn measure(c: *ui.Context, t: *Terminal, rect: ui.Rect, pad: f32) void {
 }
 
 fn focusReport(t: *Terminal, gained: bool) void {
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     const on = t.vt.mode(.focus_event);
     t.lock.unlock(t.io);
     if (!on) return;
@@ -136,7 +147,7 @@ fn focusReport(t: *Terminal, gained: bool) void {
 fn sendKey(t: *Terminal, k: encode.KeyEvent) void {
     const s = &t.view_state;
     const enc = if (s.keys) |*e| e else return;
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     enc.sync(t.vt, false);
     const bytes = enc.encode(k);
     var out: [128]u8 = undefined;
@@ -253,7 +264,7 @@ fn binding(c: *ui.Context, t: *Terminal, sc: ui.Shortcut) bool {
 /// Copies the selection to the clipboard and lets go of it; false
 /// without one.
 fn copy(c: *ui.Context, t: *Terminal) bool {
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     const text = t.vt.selectionText(t.gpa);
     if (text != null) select.clear(t.vt);
     t.lock.unlock(t.io);
@@ -266,7 +277,7 @@ fn copy(c: *ui.Context, t: *Terminal) bool {
 
 /// Copies the selection to the clipboard, keeping it.
 fn copySelection(c: *ui.Context, t: *Terminal) void {
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     const text = t.vt.selectionText(t.gpa);
     t.lock.unlock(t.io);
     const s = text orelse return;
@@ -275,7 +286,7 @@ fn copySelection(c: *ui.Context, t: *Terminal) void {
 }
 
 fn selectAll(t: *Terminal) void {
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     defer t.lock.unlock(t.io);
     const sb = t.vt.scrollbar();
     const cols = t.vt.size()[0];
@@ -295,7 +306,7 @@ fn paste(t: *Terminal) bool {
 }
 
 fn scrollRows(t: *Terminal, rows: i64) void {
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     t.vt.scrollBy(rows);
     t.lock.unlock(t.io);
 }
@@ -315,7 +326,7 @@ fn pointer(c: *ui.Context, t: *Terminal, it: ui.Interaction, rect: ui.Rect) void
     const in = &c.input;
     const g = s.grid;
     const cell = cellAt(g, rect, in.mouse);
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     const tracking = t.vt.mouseTracking();
     const alt_screen = t.vt.altScreen();
     const alt_scroll = t.vt.mode(.alt_scroll);
@@ -349,7 +360,7 @@ fn pointer(c: *ui.Context, t: *Terminal, it: ui.Interaction, rect: ui.Rect) void
     // The link a click would open: underlined, with a hand.
     s.link = null;
     if (it.hovered and link_key and !in.down and s.drag == null) {
-        t.lock.lockUncancelable(t.io);
+        t.lockMain();
         const span = select.linkSpanAt(t.vt, cell[0], cell[1], g.cols, @import("links.zig").native);
         t.lock.unlock(t.io);
         if (span) |sp| {
@@ -367,7 +378,7 @@ fn pointer(c: *ui.Context, t: *Terminal, it: ui.Interaction, rect: ui.Rect) void
             s.extending = true;
         } else {
             const unit: select.Unit = if (in.click_count >= 3) .line else if (in.click_count == 2) .word else .cell;
-            t.lock.lockUncancelable(t.io);
+            t.lockMain();
             const d: select.Drag = .{ .x = cell[0], .y = select.screenRow(t.vt, cell[1]), .unit = unit };
             s.drag = d;
             if (unit == .cell) select.clear(t.vt) else select.extend(t.vt, d, cell[0], cell[1], g.cols);
@@ -379,7 +390,7 @@ fn pointer(c: *ui.Context, t: *Terminal, it: ui.Interaction, rect: ui.Rect) void
         } else if (s.extending) {
             if (cell[0] != s.last_cell[0] or cell[1] != s.last_cell[1]) _ = extendTo(t, cell);
         } else if (s.drag) |d| {
-            t.lock.lockUncancelable(t.io);
+            t.lockMain();
             if (d.unit != .cell or cell[0] != d.x or select.screenRow(t.vt, cell[1]) != d.y) select.extend(t.vt, d, cell[0], cell[1], g.cols);
             t.lock.unlock(t.io);
         }
@@ -404,7 +415,7 @@ fn pointer(c: *ui.Context, t: *Terminal, it: ui.Interaction, rect: ui.Rect) void
 
 /// Extends the selection to `cell` of the viewport; false without one.
 fn extendTo(t: *Terminal, cell: [2]u16) bool {
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     defer t.lock.unlock(t.io);
     const ref = t.vt.cellAt(cell[0], cell[1]) orelse return false;
     return t.vt.extendSelection(ref);
@@ -416,7 +427,7 @@ fn mouseReport(c: *ui.Context, t: *Terminal, rect: ui.Rect, action: encode.Mouse
     const g = s.grid;
     const sc = c.scale;
     var out: [64]u8 = undefined;
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     m.sync(t.vt, .{
         .screen_width = @intFromFloat(@max(1, rect.w * sc)),
         .screen_height = @intFromFloat(@max(1, rect.h * sc)),
@@ -434,7 +445,7 @@ fn mouseReport(c: *ui.Context, t: *Terminal, rect: ui.Rect, action: encode.Mouse
 
 fn openLink(t: *Terminal, cell: [2]u16) void {
     var buf: [2048]u8 = undefined;
-    t.lock.lockUncancelable(t.io);
+    t.lockMain();
     const found = select.linkAt(t.vt, cell[0], cell[1], t.view_state.grid.cols, @import("links.zig").native, &buf);
     t.lock.unlock(t.io);
     const l = found orelse return;

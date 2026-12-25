@@ -18,6 +18,13 @@ const encode = @import("encode.zig");
 /// stack, and std.Thread's signal stack alone is 256 KB of it in safe
 /// builds: a 256 KB stack fails `pthread_create` with EINVAL there.
 /// Windows commits the whole stack, so it keeps the small one.
+/// How much output the reader parses under the lock at once: about a
+/// millisecond of Ghostty's parsing.
+const slice = 16 << 10;
+/// Past this much output between two frames, the view draws at
+/// `flood_hz` (see `Terminal.unseen`).
+pub const flood = 4 << 10;
+pub const flood_hz = 30;
 const small_stack: usize = if (builtin.os.tag == .windows) 256 << 10 else 1 << 20;
 
 /// `.notify`: a program asked for a desktop notification (OSC 9, OSC
@@ -100,6 +107,18 @@ pub const Terminal = struct {
     changed: Io.Condition = .init,
     vt: vt.Vt,
     size: [4]u16 = .{ 80, 24, 8, 16 },
+    /// How many threads wait for `lock` on the main thread's side: the
+    /// reader lets them in between its chunks (`lockMain`), so a flood of
+    /// output never keeps a frame waiting more than a chunk's parsing.
+    main_waiting: std.atomic.Value(u32) = .init(0),
+    /// Bytes of output since the view last drew: past `flood`, the view
+    /// draws at `flood_hz` rather than at every batch, as Herdr's output
+    /// clock does, so a flood leaves the parser the time and the window
+    /// keeps answering. A few bytes (a key's echo) draw at once.
+    unseen: std.atomic.Value(usize) = .init(0),
+    /// When the frame the view asked for (`frameIn`) comes, in the awake
+    /// clock's nanoseconds; output before it waits for it. Main thread.
+    frame_due: i96 = 0,
     /// Output chunks processed so far: what `waitOutput` waits on.
     chunks: u64 = 0,
     title_changed: bool = false,
@@ -227,12 +246,23 @@ pub const Terminal = struct {
         while (true) {
             const n = p.read(&buf);
             if (n == 0) break;
-            t.lock.lockUncancelable(t.io);
-            t.vt.write(buf[0..n]);
-            t.notes.feed(buf[0..n]);
-            t.chunks += 1;
-            t.changed.broadcast(t.io);
-            t.lock.unlock(t.io);
+            // Parsed a slice at a time, the lock let go between: a frame
+            // waiting for it (`lockMain`) goes first, as Herdr's ingest
+            // yields to input and painting every few milliseconds.
+            var off: usize = 0;
+            while (off < n) {
+                const end = @min(n, off + slice);
+                t.lock.lockUncancelable(t.io);
+                t.vt.write(buf[off..end]);
+                t.notes.feed(buf[off..end]);
+                _ = t.unseen.fetchAdd(end - off, .monotonic);
+                t.chunks += 1;
+                t.changed.broadcast(t.io);
+                t.lock.unlock(t.io);
+                off = end;
+                var spins: u32 = 0;
+                while (t.main_waiting.load(.acquire) > 0 and spins < 10_000) : (spins += 1) std.Thread.yield() catch break;
+            }
             t.post(.output);
         }
         // The program's output ended: once it exited, say so.
@@ -286,6 +316,14 @@ pub const Terminal = struct {
         }
     }
 
+    /// Takes `lock` for the main thread: ahead of the reader's next slice
+    /// of output, which waits while it is held or wanted.
+    pub fn lockMain(t: *Terminal) void {
+        _ = t.main_waiting.fetchAdd(1, .acq_rel);
+        t.lock.lockUncancelable(t.io);
+        _ = t.main_waiting.fetchSub(1, .acq_rel);
+    }
+
     /// Sends `bytes` to the program as if typed. Any thread.
     pub fn send(t: *Terminal, bytes: []const u8) void {
         if (bytes.len == 0) return;
@@ -317,6 +355,7 @@ pub const Terminal = struct {
     pub fn feed(t: *Terminal, bytes: []const u8) void {
         t.lock.lockUncancelable(t.io);
         t.vt.write(bytes);
+        _ = t.unseen.fetchAdd(bytes.len, .monotonic);
         t.chunks += 1;
         t.changed.broadcast(t.io);
         t.lock.unlock(t.io);
@@ -396,7 +435,9 @@ pub const Terminal = struct {
             @memcpy(t.note_buf[0..t.note_len], t.notes.note[0..t.note_len]);
         }
         t.lock.unlock(t.io);
-        if (events & (1 << @intFromEnum(Event.output)) != 0) h.func(h.ctx, t, .output);
+        // A frame that will draw it is coming: the output waits for it.
+        const paced = std.Io.Clock.awake.now(t.io).toNanoseconds() < t.frame_due;
+        if (events & (1 << @intFromEnum(Event.output)) != 0 and !paced) h.func(h.ctx, t, .output);
         if (titled) h.func(h.ctx, t, .title);
         if (bells > 0) h.func(h.ctx, t, .bell);
         if (noted) h.func(h.ctx, t, .notify);

@@ -262,3 +262,25 @@ test "the view takes the focus from a field when asked, not on its own" {
     tester.frame();
     try testing.expect(t.view_state.focused);
 }
+
+// Herdr's output clock: a key's echo draws at once, a flood at 30 frames
+// a second, the output in between waiting for the frame asked for.
+test "a flood of output draws at the flood rate, a little output at once" {
+    var f: Fixture = .{};
+    try f.init();
+    defer f.deinit();
+    f.t.feed("a");
+    f.tester.frame();
+    try testing.expectEqual(@as(i96, 0), f.t.frame_due);
+    var big: [8 << 10]u8 = undefined;
+    for (&big, 0..) |*b, i| b.* = if (i % 80 == 79) '\n' else 'x';
+    f.t.feed(&big);
+    f.tester.frame();
+    const now = std.Io.Clock.awake.now(testing.io).toNanoseconds();
+    try testing.expect(f.t.frame_due > now);
+    try testing.expect(f.t.frame_due - now <= std.time.ns_per_s / terminal.flood_hz);
+    try testing.expect(f.tester.ctx.frame_in != null);
+    // The flood over, the next frame asks for no other.
+    f.tester.frame();
+    try testing.expectEqual(@as(i96, 0), f.t.frame_due);
+}

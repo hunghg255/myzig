@@ -28,6 +28,9 @@ pub const ViewOptions = struct {
     padding: f32 = 4,
     /// Takes the keyboard focus when nothing has it.
     autofocus: bool = false,
+    /// Takes the keyboard focus in this frame, from whatever has it: an
+    /// app's terminal just opened, or its tab just chosen.
+    focus: bool = false,
 };
 
 /// What a terminal's view keeps between frames.
@@ -72,7 +75,7 @@ pub fn view(c: *ui.Context, t: *Terminal, opts: ViewOptions) void {
     const box = c.open(.{ .width = .fill, .height = .fill, .grow = 1, .clip = true, .background = .hex(s.theme.background) }, "myzig-terminal");
     defer c.end();
     const it = c.interact(box, .{ .focusable = true });
-    if (opts.autofocus and c.focus == 0) c.focus = it.id;
+    if (opts.focus or (opts.autofocus and c.focus == 0)) c.focus = it.id;
     const rect = it.rect orelse {
         // The first frame has no layout yet: the next sizes the grid.
         c.animationFrame();

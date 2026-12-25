@@ -224,3 +224,41 @@ test "with the link key held, the link under the pointer is underlined" {
     f.tester.moveTo(p[0], p[1]);
     try testing.expect(f.t.view_state.link == null);
 }
+
+// `focus` takes the keyboard from a field that has it; `autofocus` does not.
+const Beside = struct {
+    t: *terminal.Terminal,
+    take: bool = false,
+    field: u64 = 0,
+    fn view(b: *Beside, c: *ui.Context) void {
+        _ = c.open(.{ .width = .fill, .height = .fill, .direction = .column }, null);
+        defer c.end();
+        const f = c.open(.{ .width = .fill, .height = .{ .px = 30 } }, "field");
+        c.end();
+        b.field = c.interact(f, .{ .focusable = true }).id;
+        terminal.view(c, b.t, .{ .autofocus = true, .focus = b.take });
+        b.take = false;
+    }
+};
+
+test "the view takes the focus from a field when asked, not on its own" {
+    terminal.library.load(testing.allocator, testing.io) catch |err| switch (err) {
+        error.GhosttyMissing => return error.SkipZigTest,
+        else => return err,
+    };
+    const t = try terminal.Terminal.create(testing.allocator, testing.io, .{ .no_program = true });
+    defer t.destroy();
+    var b: Beside = .{ .t = t };
+    var tester: ui.Tester = undefined;
+    try tester.init(testing.allocator, .init(&b, Beside.view), .{ .width = 400, .height = 240 });
+    defer tester.deinit();
+    tester.frame();
+    tester.frame();
+    tester.ctx.focus = b.field;
+    tester.frame();
+    try testing.expect(!t.view_state.focused);
+    b.take = true;
+    tester.frame();
+    tester.frame();
+    try testing.expect(t.view_state.focused);
+}

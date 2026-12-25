@@ -442,7 +442,7 @@ fn scrollIntoView(c: *Context, id: u64) void {
         if (top < r.y) d = top - r.y else if (top + target.h > r.y + r.h) d = @min(top - r.y, top + target.h - (r.y + r.h));
         const before = off.*;
         off.* = @max(0, off.* + d);
-        shift += off.* - before;
+        shift += @floatCast(off.* - before);
     }
 }
 

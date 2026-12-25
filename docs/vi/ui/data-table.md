@@ -46,4 +46,7 @@ if (result.resized) saveColumnPreferences();
 
 Bảng rộng hơn box của nó sẽ scroll ngang với `.sideways = true`. Nó giữ các cột đầu luôn hiện với `.frozen = n`. Xem [lists, trees and tables](lists.md).
 
+- Chỉ những cột trong tầm nhìn được dựng. Bảng 500 cột tốn bằng số cột vừa một màn hình.
+- `table.cell()` bỏ qua các cột còn lại, nên hãy dùng chỉ số nó trả về.
+
 Việc sắp xếp vẫn do app làm; `result.sorted` báo khi có thay đổi. Nếu lựa chọn phải giữ được qua sắp xếp lại hay lọc, hãy cung cấp key ổn định cho hàng, như [lists, trees and tables](lists.md) mô tả. Xem [ví dụ đầy đủ trong Gallery](../../../examples/gallery/data_table.zig).

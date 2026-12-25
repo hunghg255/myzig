@@ -215,7 +215,7 @@ pub fn outline(comptime T: type, c: *Context, state: *OutlineState(T), roots: []
     const id = c.peekId(null);
     const focused = c.focus == id;
     var result: Result = .{};
-    var scroll_to: ?f32 = null;
+    var scroll_to: ?f64 = null;
     if (focused) if (c.input.key) |k| {
         const at = indexOf(T, state, rows.items);
         const view_h = if (c.rects.get(id)) |r| r.h else c.size.h;
@@ -267,7 +267,7 @@ pub fn outline(comptime T: type, c: *Context, state: *OutlineState(T), roots: []
         }
         // Keep the row chosen in view.
         if (to != null) if (indexOf(T, state, rows.items)) |n| {
-            const top = opts.row_height * @as(f32, @floatFromInt(n));
+            const top = opts.row_height * @as(f64, @floatFromInt(n));
             scroll_to = structure.reveal(top, opts.row_height, c.scroll.get(id) orelse 0, view_h - opts.padding.vertical());
         };
     };

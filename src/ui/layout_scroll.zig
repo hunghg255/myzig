@@ -64,7 +64,7 @@ pub fn scrolled(c: *Context, index: u32) bool {
         const i = isl.base + m.rel;
         if (i >= nodes.len or nodes[i].id != m.id) return false;
         const limit = m.limit orelse return false;
-        const d = m.offset - @min(c.scroll.get(m.id) orelse 0, limit);
+        const d: f32 = @floatCast(m.offset - @min(c.scroll.get(m.id) orelse 0, limit));
         if (!shift.can(reach, d, 0)) return false;
         reach += @abs(d);
     }
@@ -93,7 +93,7 @@ pub fn scrolled(c: *Context, index: u32) bool {
         // As arranging keeps an offset within its content.
         const now = @min(c.scroll.get(m.id) orelse 0, limit);
         if (c.scroll.getPtr(m.id)) |at| at.* = now;
-        const d = m.offset - now;
+        const d: f32 = @floatCast(m.offset - now);
         m.offset = now;
         if (d == 0 or nodes[i].culled) continue;
         w.kids[m.rel] = if (nodes[i].style.direction == .row) .{ d, 0 } else .{ 0, d };

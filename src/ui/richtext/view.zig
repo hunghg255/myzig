@@ -147,7 +147,7 @@ pub fn view(c: *Context, rt: *RichText, box: types.Style, opts: Options) Result 
         .w = if (box.width == .px) box.width.px else c.size.w,
         .h = if (box.height == .px) box.height.px else c.size.h,
     };
-    var f: Frame = .{ .view = view_rect, .scroll = c.scroll.get(scroll_id) orelse 0, .pad = pad };
+    var f: Frame = .{ .view = view_rect, .scroll = @floatCast(c.scroll.get(scroll_id) orelse 0), .pad = pad };
     var g: Geo = .{
         .ts = c.text,
         .arena = c.alloc(),
@@ -179,7 +179,7 @@ pub fn view(c: *Context, rt: *RichText, box: types.Style, opts: Options) Result 
     if (rt.reveal) {
         reveal(c, rt, g, f, sc.caret_y);
         rt.reveal = false;
-        const s = c.scroll.get(scroll_id) orelse 0;
+        const s: f32 = @floatCast(c.scroll.get(scroll_id) orelse 0);
         if (s != f.scroll) {
             f.scroll = s;
             sc = layout.scan(g, f.scroll - pad.top - overscan, rt.sel.caret.block);

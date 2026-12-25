@@ -179,6 +179,7 @@ pub const Table = struct {
     /// the cells that scroll is open in this row.
     side: column_mod.Sideways = .{},
     in_rest: bool = false,
+    past_before: bool = false,
 
     /// The next row in view, opened, or null when the view is full: build
     /// its cells with `cell`.
@@ -190,6 +191,7 @@ pub const Table = struct {
         const box = c.open(.{ .direction = .row, .width = .fill, .height = .{ .px = t.opts.row_height }, .align_items = .stretch, .control = true }, null);
         t.row = i;
         t.next_col = 0;
+        t.past_before = false;
         const it = c.interact(box, .{});
         const picks = t.opts.drag_select or t.opts.cells or s.selection != null;
         const col = if (t.opts.cells) cells_mod.colAt(c, t.id, t.columns, t.side.frozen, t.side.x) else null;
@@ -294,18 +296,25 @@ pub const Table = struct {
     }
 
     /// The next column of the row, its cell opened for its content, or null
-    /// after the last.
+    /// after the last. Of a table scrolling sideways, only the columns in
+    /// view: use the index it returns.
     pub fn cell(t: *Table) ?usize {
         const c = t.c;
         std.debug.assert(t.row != null);
         t.closeCell();
+        if (t.next_col >= t.side.frozen) t.next_col = @max(t.next_col, t.side.first);
         while (t.next_col < t.columns.len and t.columns[t.next_col].hidden) t.next_col += 1;
-        if (t.next_col >= t.columns.len) return null;
+        if (t.next_col >= @min(t.columns.len, t.side.last)) return null;
         const col = t.next_col;
         t.next_col += 1;
         if (t.side.frozen > 0 and col >= t.side.frozen and !t.in_rest) {
             t.side.openRest(c);
             t.in_rest = true;
+        }
+        // The room of the columns scrolled out of view.
+        if (t.side.before > 0 and col >= t.side.frozen and !t.past_before) {
+            _ = c.leaf(.{ .width = .{ .px = t.side.before } }, .none, "cols-before");
+            t.past_before = true;
         }
         c.next_key_int = col;
         var style = column_mod.cellStyle(t.columns[col]);
@@ -414,7 +423,7 @@ pub fn table(c: *Context, state: *TableState, input_columns: []const Column, cou
     const id = c.peekId(null);
     const focused = c.focus == id;
     const picks = opts.drag_select or opts.cells or state.selection != null;
-    var scroll_to: ?f32 = null;
+    var scroll_to: ?f64 = null;
     if (focused) if (c.input.key) |k| {
         const view_h = if (c.rects.get(id)) |r| r.h else c.size.h;
         const page: usize = @intFromFloat(@max(1, @floor(view_h / opts.row_height) - 1));
@@ -438,7 +447,7 @@ pub fn table(c: *Context, state: *TableState, input_columns: []const Column, cou
                 if (state.cols) |cs| state.cols = .{ cs[1], cs[1] };
             };
             if (state.selection != null) _ = if (c.input.shift) Choice.extend(state, to, false) else Choice.only(state, to);
-            const top = opts.row_height * @as(f32, @floatFromInt(to));
+            const top = opts.row_height * @as(f64, @floatFromInt(to));
             scroll_to = structure.reveal(top, opts.row_height, c.scroll.get(id) orelse 0, view_h);
         } else if (opts.cells and columns.len > 0 and (k == .left or k == .right)) {
             _ = structure.takeKey(c);
@@ -474,7 +483,7 @@ pub fn table(c: *Context, state: *TableState, input_columns: []const Column, cou
         state.reveal = null;
         if (row < count) {
             const view_h = if (c.rects.get(id)) |r| r.h else c.size.h;
-            const top = opts.row_height * @as(f32, @floatFromInt(row));
+            const top = opts.row_height * @as(f64, @floatFromInt(row));
             scroll_to = structure.reveal(top, opts.row_height, c.scroll.get(id) orelse 0, view_h);
         }
     }

@@ -57,7 +57,7 @@ pub fn step(k: Key, current: ?usize, count: usize, back: Key, forth: Key, page: 
 
 /// The offset that shows the row from `top` to `top + h` in a view `view_h`
 /// tall scrolled to `offset`, or null when it already shows.
-pub fn reveal(top: f32, h: f32, offset: f32, view_h: f32) ?f32 {
+pub fn reveal(top: f64, h: f32, offset: f64, view_h: f32) ?f64 {
     if (top < offset) return top;
     if (top + h > offset + view_h) return @max(0, top + h - view_h);
     return null;
@@ -116,9 +116,9 @@ test "step" {
 
 test "reveal and prefix" {
     const t = std.testing;
-    try t.expectEqual(@as(?f32, null), reveal(20, 10, 0, 100));
-    try t.expectEqual(@as(?f32, 30), reveal(30, 10, 50, 100));
-    try t.expectEqual(@as(?f32, 50), reveal(140, 10, 0, 100));
+    try t.expectEqual(@as(?f64, null), reveal(20, 10, 0, 100));
+    try t.expectEqual(@as(?f64, 30), reveal(30, 10, 50, 100));
+    try t.expectEqual(@as(?f64, 50), reveal(140, 10, 0, 100));
     const names: []const []const u8 = &.{ "Inbox", "Sent", "Spam", "Drafts" };
     try t.expectEqual(@as(?usize, 1), matchPrefix(names, null, "s"));
     try t.expectEqual(@as(?usize, 2), matchPrefix(names, 1, "S"));

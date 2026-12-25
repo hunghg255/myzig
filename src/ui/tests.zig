@@ -431,7 +431,7 @@ test "a box that follows its end stays where the reader left it when content shr
     t.settle(1);
     const end_of = struct {
         fn f(tt: *ui.Tester, id: u64) [2]f32 {
-            return .{ tt.ctx.scroll.get(id) orelse 0, tt.ctx.scroll_max.get(id) orelse 0 };
+            return .{ @floatCast(tt.ctx.scroll.get(id) orelse 0), @floatCast(tt.ctx.scroll_max.get(id) orelse 0) };
         }
     }.f;
     // At the end, it follows what comes.

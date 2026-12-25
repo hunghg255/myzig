@@ -58,6 +58,42 @@ pub const Sideways = struct {
     frozen: usize = 0,
     frozen_w: f32 = 0,
     rest_w: f32 = 0,
+    /// Of the columns that scroll, those in view and `overscan` beyond
+    /// each edge: the first, one past the last, and the room before them.
+    first: usize = 0,
+    last: usize = std.math.maxInt(usize),
+    before: f32 = 0,
+
+    /// Points built past each edge: a drag scrolls once they are known.
+    const overscan: f32 = 64;
+
+    /// The columns in view, were the box as wide as its window: it may
+    /// have grown since the frame that laid it out (`view`), and then
+    /// also shows columns before `x`.
+    fn inView(s: *Sideways, columns: []const Column, window: f32) void {
+        const view = @max(s.view, window);
+        const from = @min(s.x, @max(0, s.total() - view)) - overscan;
+        const to = s.x + view + overscan;
+        s.first = s.frozen;
+        var at: f32 = 0;
+        for (columns[s.frozen..], s.frozen..) |col, i| {
+            if (col.hidden) continue;
+            if (at >= to) {
+                s.last = i;
+                return;
+            }
+            at += col.width;
+            if (at <= from) {
+                s.first = i + 1;
+                s.before = at;
+            }
+        }
+    }
+
+    /// Whether column `i` is built with what it holds.
+    pub fn shows(s: Sideways, i: usize) bool {
+        return i < s.frozen or (i >= s.first and i < s.last);
+    }
 
     pub fn total(s: Sideways) f32 {
         return s.frozen_w + s.rest_w;
@@ -118,7 +154,8 @@ pub fn sideways(c: *Context, input: []const Column, frozen: usize, view: f32) st
     // Narrower than the box, they leave room the rows still fill.
     whole = @max(whole, view);
     side.rest_w = whole - side.frozen_w;
-    side.x = std.math.clamp(c.scroll.get(side.id) orelse 0, 0, whole - view);
+    side.x = @floatCast(std.math.clamp(c.scroll.get(side.id) orelse 0, 0, whole - view));
+    side.inView(columns, c.size.w);
     return .{ .columns = columns, .side = side };
 }
 
@@ -164,9 +201,12 @@ pub fn header(c: *Context, state: anytype, columns: []const Column, count: usize
             const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 20);
             c.node(box).style.background = th.text.alpha(0.05 * hover);
         }
-        widgets.text(c, col.title, .{ .size = 12, .weight = .semibold, .color = if (sorted_by) th.text else th.muted });
-        if (col.sortable and sorted_by)
-            widgets.icon(c, if (state.sort.?.descending) "chevron.down" else "chevron.up", .{ .size = 10, .weight = .semibold, .color = th.muted });
+        // Out of view, its box takes the focus still, and shows nothing.
+        if (side.shows(i)) {
+            widgets.text(c, col.title, .{ .size = 12, .weight = .semibold, .color = if (sorted_by) th.text else th.muted });
+            if (col.sortable and sorted_by)
+                widgets.icon(c, if (state.sort.?.descending) "chevron.down" else "chevron.up", .{ .size = 10, .weight = .semibold, .color = th.muted });
+        }
         if (opts.column_widths) |widths| {
             if (!col.row_header) resize(c, box, &widths[i], col, result);
         }

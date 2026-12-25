@@ -244,7 +244,7 @@ fn hold(c: *Context, s: *Inks) void {
     }
     const r = s.nodes[box].rect;
     if (h.stale or h.seq +% 1 != c.layout_seq or h.done.items.len != kept + 1 or h.lo != c.island.lo) {
-        const gpa = c.gpa;
+        const gpa = isl.events.gpa;
         h.ink.resize(gpa, kept + 1) catch return;
         h.done.resize(gpa, kept + 1) catch return;
         @memset(h.done.items, false);

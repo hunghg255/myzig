@@ -26,7 +26,7 @@ pub const Glide = struct {
     ch: curve.Channel = .init(0, 0),
     done: f64 = 0,
     queued: f64 = 0,
-    seen: f32 = 0,
+    seen: f64 = 0,
     started: bool = false,
 
     /// How far the notches have yet to scroll the box.
@@ -38,8 +38,8 @@ pub const Glide = struct {
 pub const Glides = std.AutoHashMapUnmanaged(u64, Glide);
 
 /// The largest offset of box `id` in the last layout (none known: any).
-fn limitOf(c: *Context, id: u64) f32 {
-    return c.scroll_limit.get(id) orelse std.math.inf(f32);
+fn limitOf(c: *Context, id: u64) f64 {
+    return c.scroll_limit.get(id) orelse std.math.inf(f64);
 }
 
 /// Scrolls the innermost scrolling box under the pointer that a notch of
@@ -62,7 +62,7 @@ pub fn applyWheel(c: *Context, dy: f32) bool {
         const g = c.wheel.getPtr(h.id);
         const ahead: f64 = if (g) |x| x.ahead() else 0;
         const limit = limitOf(c, h.id);
-        const at = std.math.clamp((c.scroll.get(h.id) orelse 0) + @as(f32, @floatCast(ahead)), 0, limit);
+        const at = std.math.clamp((c.scroll.get(h.id) orelse 0) + ahead, 0, limit);
         if (std.math.clamp(at - dy, 0, limit) == at) continue;
         const gop = c.wheel.getOrPut(c.gpa, h.id) catch return true;
         if (!gop.found_existing) gop.value_ptr.* = .{ .seen = c.scroll.get(h.id) orelse 0 };
@@ -146,7 +146,7 @@ pub fn glide(c: *Context) void {
                 g.ch.retarget(g.ch.goal() + g.queued, animation);
                 g.queued = 0;
             }
-            const d: f32 = @floatCast(g.ch.value - g.done);
+            const d = g.ch.value - g.done;
             g.done = g.ch.value;
             const to = std.math.clamp(cur + d, 0, limitOf(c, id));
             c.scroll.put(c.gpa, id, to) catch {};

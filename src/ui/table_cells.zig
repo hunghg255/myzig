@@ -28,7 +28,7 @@ pub fn span(a: usize, b: usize) [2]usize {
 pub fn rowAt(c: *Context, id: u64, row_h: f32, count: usize) ?usize {
     if (count == 0) return null;
     const r = c.rects.get(id) orelse return null;
-    const y = c.input.mouse.y - r.y + (c.scroll.get(id) orelse 0);
+    const y = @as(f64, c.input.mouse.y - r.y) + (c.scroll.get(id) orelse 0);
     if (y < 0) return 0;
     const i: usize = @intFromFloat(@floor(y / @max(1, row_h)));
     return @min(i, count - 1);
@@ -71,7 +71,7 @@ pub fn autoScroll(c: *Context, id: u64) bool {
     if (y < r.y + edge) d = y - (r.y + edge) else if (y > r.y + r.h - edge) d = y - (r.y + r.h - edge);
     if (d == 0) return false;
     const off = c.scroll.get(id) orelse 0;
-    const limit = c.scroll_limit.get(id) orelse std.math.inf(f32);
+    const limit = c.scroll_limit.get(id) orelse std.math.inf(f64);
     const to = std.math.clamp(off + std.math.clamp(d, -40, 40) * 12 * c.dt, 0, limit);
     if (to == off) return false;
     c.scroll.put(c.gpa, id, to) catch return false;

@@ -78,7 +78,7 @@ fn fit(c: *Context, tb: *Table, view: f32) void {
     const fitted = column_mod.sideways(c, sd.given, tb.opts.frozen, view);
     var f = fitted.side;
     f.id = id;
-    sd.raw_x = c.scroll.get(id) orelse 0;
+    sd.raw_x = @floatCast(c.scroll.get(id) orelse 0);
     f.x = std.math.clamp(sd.raw_x, 0, f.total() - view);
     sd.at = f;
     for (tb.columns, fitted.columns) |*col, k| col.width = k.width;
@@ -88,7 +88,7 @@ fn fit(c: *Context, tb: *Table, view: f32) void {
 fn now(tb: *Table) struct { view: f32, x: f32 } {
     const c = tb.isl.c.?;
     const id = c.nodes.items[tb.isl.base + tb.side.scroller].id;
-    return .{ .view = if (c.rects.get(id)) |r| r.w else c.size.w, .x = c.scroll.get(id) orelse 0 };
+    return .{ .view = if (c.rects.get(id)) |r| r.w else c.size.w, .x = @floatCast(c.scroll.get(id) orelse 0) };
 }
 
 fn watch(p: *anyopaque) bool {

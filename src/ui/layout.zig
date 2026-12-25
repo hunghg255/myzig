@@ -17,6 +17,7 @@ const grid_layout = @import("grid_layout.zig");
 const flex = @import("layout_flex.zig");
 const baseline = @import("layout_baseline.zig");
 const cull = @import("layout_cull.zig");
+const scroll_base = @import("scroll_base.zig");
 const cache = @import("layout_cache.zig");
 const retained = @import("retained.zig");
 const lazy = @import("layout_lazy.zig");
@@ -264,7 +265,7 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
     if (n.first_child == none) {
         // An empty scrolling box scrolls nowhere: its offset goes to 0,
         // and the wheel passes it by.
-        if (st.scroll) _ = scrollOffset(c, n.id, st.*, 0, 0);
+        if (st.scroll) _ = scrollOffset(c, n.id, st.*, .{}, 0, 0);
         return;
     }
     if (n.content == .none) if (grid.lookup(c, index)) |spec|
@@ -345,7 +346,8 @@ pub fn arrangeBox(c: *Context, index: u32, rect_in: types.Rect) void {
             spacing += free / @as(f32, @floatFromInt(count - 1));
         },
     };
-    var scroll_y: f32 = if (st.scroll) scrollOffset(c, n.id, st.*, used, inner_main) else 0;
+    const room = scroll_base.of(c, index);
+    var scroll_y: f32 = if (st.scroll) scrollOffset(c, n.id, st.*, room, used, inner_main) else 0;
     if (st.scroll and st.follow_end and dir == .column) if (st.follow_glide) |a| {
         scroll_y -= glideLag(c, n, a, items, per, spacing, used, inner_main, inner.w);
     };
@@ -480,10 +482,11 @@ fn glideLag(c: *Context, n: *const ctx_mod.Node, g: *const @import("follow_glide
 }
 
 /// The offset of scrolling box `id`, whose content is `content_h` tall
-/// in `view_h`: kept within it, and following its end while the reader
-/// left it there.
-fn scrollOffset(c: *Context, id: u64, st: types.Style, content_h: f32, view_h: f32) f32 {
-    const max_scroll = @max(0, content_h - view_h);
+/// in `view_h` between what `room` leaves: kept within it, and following
+/// its end while the reader left it there. As far as its boxes are moved:
+/// from the room before them.
+fn scrollOffset(c: *Context, id: u64, st: types.Style, room: scroll_base.Base, content_h: f32, view_h: f32) f32 {
+    const max_scroll = @max(0, room.before + room.after + (content_h - view_h));
     c.scroll_limit.put(c.gpa, id, max_scroll) catch {};
     if (st.follow_end) {
         // It follows its end while the reader left it there: the
@@ -515,7 +518,7 @@ fn scrollOffset(c: *Context, id: u64, st: types.Style, content_h: f32, view_h: f
     const s = c.scroll.getPtr(id) orelse return 0;
     s.* = @min(s.*, max_scroll);
     if (st.follow_end) c.scroll_seen.put(c.gpa, id, s.*) catch {};
-    return s.*;
+    return @floatCast(s.* - room.before);
 }
 
 inline fn growOf(dir: types.Direction, st: *const types.Style) f32 {

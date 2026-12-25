@@ -89,20 +89,19 @@ pub const Context = struct {
     anims: std.AutoHashMapUnmanaged(u64, Anim) = .empty,
     /// What `motion.zig` animates: values, keyframes, timelines, transitions.
     motion: @import("motion_store.zig").Store = .{},
-    scroll: std.AutoHashMapUnmanaged(u64, f32) = .empty,
+    scroll: std.AutoHashMapUnmanaged(u64, f64) = .empty,
+    scroll_base: @import("scroll_base.zig").Map = .empty,
     edits: std.AutoHashMapUnmanaged(u64, EditState) = .empty,
     /// The largest scroll offset of each scrolling box in the last layout,
     /// for boxes that follow their end.
-    scroll_max: std.AutoHashMapUnmanaged(u64, f32) = .empty,
-    /// Whether each of those follows its end, and the offset layout last
-    /// left it at (a different one was moved by the reader or the app).
+    scroll_max: std.AutoHashMapUnmanaged(u64, f64) = .empty,
+    /// Whether each follows its end, and where layout last left it.
     scroll_follow: std.AutoHashMapUnmanaged(u64, bool) = .empty,
-    scroll_seen: std.AutoHashMapUnmanaged(u64, f32) = .empty,
+    scroll_seen: std.AutoHashMapUnmanaged(u64, f64) = .empty,
     /// How far such a box may follow this frame (`capScroll`), and the
     /// boxes whose offset the reader or the app moved in the last layout.
-    scroll_cap: std.AutoHashMapUnmanaged(u64, f32) = .empty,
+    scroll_cap: std.AutoHashMapUnmanaged(u64, f64) = .empty,
     scroll_moved: std.AutoHashMapUnmanaged(u64, void) = .empty,
-    /// The glides of boxes following their end (`follow_glide.zig`).
     follow_glides: @import("follow_glide.zig").Glides = .empty,
     /// What of each canvas asking for it the last frame showed
     /// (`canvas_visible.zig`).
@@ -112,7 +111,7 @@ pub const Context = struct {
     canvas_record: ?*const fn (c: *Context, id: u64, r: types.Rect, m: types.Affine, general: bool, outer: types.Rect, clip: types.Rect) void = null,
     /// The largest offset of every scrolling box in the last layout, and
     /// the notches of a mouse wheel gliding through them (`wheel.zig`).
-    scroll_limit: std.AutoHashMapUnmanaged(u64, f32) = .empty,
+    scroll_limit: std.AutoHashMapUnmanaged(u64, f64) = .empty,
     /// The bars painted in the last frame and this one, and the thumb being
     /// dragged (`scrollbar.zig`).
     bars: std.ArrayList(@import("scrollbar.zig").Bar) = .empty,
@@ -227,6 +226,7 @@ pub const Context = struct {
         c.anims.deinit(c.gpa);
         c.motion.deinit(c.gpa);
         c.scroll.deinit(c.gpa);
+        c.scroll_base.deinit(c.gpa);
         c.edits.deinit(c.gpa);
         c.scroll_max.deinit(c.gpa);
         c.scroll_follow.deinit(c.gpa);
@@ -545,7 +545,7 @@ pub const Context = struct {
     /// Lets the box `id`, which follows its end, follow no further than
     /// `offset` this frame: what was just started stays at the top while
     /// what it prints grows below, to be read from its start.
-    pub fn capScroll(c: *Context, id: u64, offset: f32) void {
+    pub fn capScroll(c: *Context, id: u64, offset: f64) void {
         c.scroll_cap.put(c.gpa, id, @max(0, offset)) catch {};
     }
 

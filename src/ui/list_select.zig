@@ -26,7 +26,7 @@ pub const Result = struct {
 /// Before the rows: follows the items, and reads the keys of a focused
 /// list `id` of `count` rows `row_h` tall in view `view_h`; where to
 /// scroll to show the cursor.
-pub fn begin(c: *Context, ch: *Choice, id: u64, count: usize, row_h: f32, view_h: f32, result: *Result) ?f32 {
+pub fn begin(c: *Context, ch: *Choice, id: u64, count: usize, row_h: f32, view_h: f32, result: *Result) ?f64 {
     Choice.sync(ch, count);
     if (c.focus != id) return null;
     result.focused = true;
@@ -47,7 +47,7 @@ pub fn begin(c: *Context, ch: *Choice, id: u64, count: usize, row_h: f32, view_h
     c.changed = true;
     const moved = if (c.input.shift and ch.selection != null) Choice.extend(ch, to, false) else Choice.only(ch, to);
     if (moved) result.changed = true;
-    const top = row_h * @as(f32, @floatFromInt(to));
+    const top = row_h * @as(f64, @floatFromInt(to));
     return structure.reveal(top, row_h, c.scroll.get(id) orelse 0, view_h);
 }
 

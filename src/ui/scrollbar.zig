@@ -27,7 +27,7 @@ pub const Bar = struct {
     track_start: f32,
     /// How far the thumb can travel, and the offset that takes it there.
     span: f32,
-    max: f32,
+    max: f64,
     /// How long the thumb is.
     thumb_len: f32,
     /// The hits recorded before this bar: those after it are over it.
@@ -41,20 +41,20 @@ pub const Drag = struct {
     grab: f32,
     track_start: f32,
     span: f32,
-    max: f32,
+    max: f64,
 };
 
 /// The bar of a box of `view` along its axis at `start`, with `content` to
 /// show and scrolled to `offset`; null when everything fits. `edge` is the
 /// far side of the box, across the axis, as far as it can be seen.
-pub const Geometry = struct { thumb: types.Rect, thumb_start: f32, track_start: f32, span: f32, max: f32, grip: types.Rect, track: types.Rect };
+pub const Geometry = struct { thumb: types.Rect, thumb_start: f32, track_start: f32, span: f32, max: f64, grip: types.Rect, track: types.Rect };
 
-pub fn geometry(horizontal: bool, start: f32, view: f32, content: f32, offset: f32, edge: f32) ?Geometry {
+pub fn geometry(horizontal: bool, start: f32, view: f32, content: f64, offset: f64, edge: f32) ?Geometry {
     if (content <= view + 0.5 or view <= 0) return null;
-    const length = @max(min_thumb, view * view / content);
+    const length = @max(min_thumb, @as(f32, @floatCast(view * view / content)));
     const span = @max(0, view - length);
     const max = content - view;
-    const at = start + span * std.math.clamp(offset / max, 0, 1);
+    const at = start + span * @as(f32, @floatCast(std.math.clamp(offset / max, 0, 1)));
     return .{
         .thumb_start = at,
         .track_start = start,

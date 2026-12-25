@@ -56,16 +56,16 @@ const S = struct {
     }
 };
 
-fn tester(s: *S) !ui.Tester {
-    var t: ui.Tester = undefined;
+/// In place: a tester points into itself.
+fn tester(t: *ui.Tester, s: *S) !void {
     try t.init(testing.allocator, .init(s, S.view), .{ .width = 300, .height = 400 });
     t.dt = 1.0 / 120.0;
-    return t;
 }
 
 test "a frame only tracks ask for keeps the tree: the view does not run" {
     var s: S = .{};
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     s.open = true;
     const builds = s.builds;
@@ -85,7 +85,8 @@ test "a frame only tracks ask for keeps the tree: the view does not run" {
 
 test "a view reading a moving value runs every frame" {
     var s: S = .{ .read = true };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     s.open = true;
     const motions = t.ctx.seen.counts.motion;
@@ -95,7 +96,8 @@ test "a view reading a moving value runs every frame" {
 
 test "a spinner turns in motion frames and never settles" {
     var s: S = .{ .spin = true };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     const motions = t.ctx.seen.counts.motion;
     t.advance(0.5);
@@ -106,7 +108,8 @@ test "a spinner turns in motion frames and never settles" {
 
 test "ui.spinner steps in motion frames, at its steps only" {
     var s: S = .{ .dots = true };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     t.frame();
     try testing.expect(t.ctx.frame_in != null);
@@ -126,7 +129,8 @@ test "ui.spinner steps in motion frames, at its steps only" {
 
 test "trackWith's look and colors move in motion frames" {
     var s: S = .{ .with = true };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     s.open = true;
     const motions = t.ctx.seen.counts.motion;
@@ -136,7 +140,8 @@ test "trackWith's look and colors move in motion frames" {
 
 test "kept parts (ui.memo) use their tracks again" {
     var s: S = .{ .memo = true, .rows = 40 };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     t.settle(1);
     s.open = true;
@@ -148,7 +153,8 @@ test "kept parts (ui.memo) use their tracks again" {
 
 test "with motion frames off, the frames are full ones" {
     var s: S = .{ .spin = true };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     t.ctx.tracks.?.on = false;
     t.advance(0.2);
@@ -157,7 +163,8 @@ test "with motion frames off, the frames are full ones" {
 
 test "input makes the next frame a full one" {
     var s: S = .{ .spin = true };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     t.ctx.tracks.?.check = false;
     t.advance(0.1);
@@ -175,7 +182,8 @@ test "input makes the next frame a full one" {
 
 test "a box a track moves under the pointer becomes hot: the view runs" {
     var s: S = .{ .rows = 0 };
-    var t = try tester(&s);
+    var t: ui.Tester = undefined;
+    try tester(&t, &s);
     defer t.deinit();
     t.ctx.tracks.?.check = false;
     t.moveTo(150, 20);

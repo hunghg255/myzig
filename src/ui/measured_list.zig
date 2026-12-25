@@ -17,6 +17,7 @@ const std = @import("std");
 const types = @import("types.zig");
 const layout = @import("layout.zig");
 const structure = @import("structure.zig");
+const scroll_base = @import("scroll_base.zig");
 const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
 
@@ -38,7 +39,7 @@ pub const State = struct {
     into: f64 = 0,
     /// The offset as this list last left it: another means it was moved,
     /// and the frame that happened in.
-    seen: f32 = 0,
+    seen: f64 = 0,
     moved_at: ?u64 = null,
     size: types.Size = .{},
 
@@ -127,6 +128,8 @@ pub const Rows = struct {
     following: bool,
     /// The box of the row being built.
     box: ?u32 = null,
+    /// The box that scrolls.
+    scroller: u32,
     /// How far the rows built moved those after them.
     shift: f64 = 0,
 
@@ -180,7 +183,7 @@ pub const Rows = struct {
             t.* += r.shift;
         };
         const tops = s.tops.items;
-        if (r.index < count) _ = c.leaf(.{ .height = .{ .px = @floatCast(tops[count] - tops[r.index] - gap) } }, .none, "list-after");
+        if (r.index < count) _ = c.leaf(.{ .height = .{ .px = scroll_base.after(c, r.scroller, tops[count] - tops[r.index] - gap) } }, .none, "list-after");
         c.end();
 
         // The rows' room is known now: the view's place within it.
@@ -188,7 +191,7 @@ pub const Rows = struct {
         const top = s.endPlace(count, r.view, pad);
         const y = @max(-pad.top, if (r.following) top else @min(s.place(), top));
         if (count > 0) s.anchorAt(y, count);
-        const offset: f32 = @floatCast(y + pad.top);
+        const offset = y + pad.top;
         // Following, layout takes it to the end, as a move of its own.
         if (!r.following and offset != (c.scroll.get(r.id) orelse 0)) {
             c.scroll.put(c.gpa, r.id, offset) catch {};
@@ -226,7 +229,7 @@ pub fn measuredList(c: *Context, s: *State, opts: Options) Rows {
     const offset = c.scroll.get(id) orelse 0;
     if (offset != s.seen) {
         s.moved_at = c.frame;
-        s.anchorAt(@as(f64, offset) - opts.padding.top, rows);
+        s.anchorAt(offset - opts.padding.top, rows);
     }
     var revealed = false;
     if (s.reveal) |row| {
@@ -234,7 +237,7 @@ pub fn measuredList(c: *Context, s: *State, opts: Options) Rows {
         if (row < opts.count) {
             const tops = s.tops.items;
             const h = tops[row + 1] - tops[row] - opts.gap;
-            if (structure.reveal(@floatCast(tops[row]), @floatCast(h), @floatCast(s.place()), @floatCast(view)) != null) {
+            if (structure.reveal(tops[row], @floatCast(h), s.place(), @floatCast(view)) != null) {
                 s.anchor = row;
                 s.into = if (row == 0) -opts.padding.top else 0;
                 s.moved_at = c.frame;
@@ -260,6 +263,6 @@ pub fn measuredList(c: *Context, s: *State, opts: Options) Rows {
     std.debug.assert(c.node(i).id == id);
     c.node(i).style.gap = opts.gap;
     const start = @min(s.anchor -| opts.overscan, opts.count);
-    if (start > 0) _ = c.leaf(.{ .height = .{ .px = @floatCast(s.tops.items[start] - opts.gap) } }, .none, "list-before");
-    return .{ .c = c, .s = s, .opts = opts, .id = id, .index = start, .first = start, .view = view, .past = opts.overscan, .following = following };
+    if (start > 0) _ = c.leaf(.{ .height = .{ .px = scroll_base.before(c, i, s.tops.items[start] - opts.gap) } }, .none, "list-before");
+    return .{ .c = c, .s = s, .opts = opts, .id = id, .scroller = i, .index = start, .first = start, .view = view, .past = opts.overscan, .following = following };
 }

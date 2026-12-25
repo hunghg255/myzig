@@ -16,7 +16,7 @@ const Context = @import("context.zig").Context;
 
 pub const on = builtin.mode == .debug;
 
-const Box = struct { id: u64, rect: types.Rect, offset: f32 };
+const Box = struct { id: u64, rect: types.Rect, offset: f64 };
 const Boxes = std.ArrayListUnmanaged(Box);
 
 pub const State = if (on) struct {

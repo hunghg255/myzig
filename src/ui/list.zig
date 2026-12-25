@@ -24,7 +24,7 @@ pub const Options = struct {
     /// Rows built beyond each edge of the view, for smooth scrolling.
     overscan: usize = 4,
     /// Scrolls the list to this offset (points) in this frame.
-    scroll_to: ?f32 = null,
+    scroll_to: ?f64 = null,
     /// Starts at the end, and keeps it in view as rows come, until the
     /// reader scrolls away from it, as a chat or a log does
     /// (`Style.follow_end`).
@@ -42,6 +42,7 @@ pub const Options = struct {
 
 const select = @import("selection_set.zig");
 const list_select = @import("list_select.zig");
+const scroll_base = @import("scroll_base.zig");
 
 pub const Rows = struct {
     c: *Context,
@@ -49,6 +50,8 @@ pub const Rows = struct {
     next_index: usize,
     last: usize,
     id: u64 = 0,
+    /// The box that scrolls.
+    box: u32 = 0,
     /// A row's box is open (with a choice).
     in_row: bool = false,
     result: list_select.Result = .{},
@@ -85,7 +88,10 @@ pub const Rows = struct {
         if (r.opts.choice) |ch| select.Choice.remember(ch);
         const pitch = r.opts.row_height + r.opts.gap;
         const after = r.opts.count - r.last;
-        if (after > 0) _ = r.c.leaf(.{ .height = .{ .px = pitch * @as(f32, @floatFromInt(after)) - r.opts.gap } }, .none, "list-after");
+        if (after > 0) {
+            const h = scroll_base.after(r.c, r.box, @as(f64, pitch) * @as(f64, @floatFromInt(after)) - r.opts.gap);
+            _ = r.c.leaf(.{ .height = .{ .px = h } }, .none, "list-after");
+        }
         r.c.end();
     }
 };
@@ -114,7 +120,7 @@ pub fn list(c: *Context, opts_in: Options) Rows {
     const view_h = if (c.rects.get(id)) |r| r.h else c.size.h;
     // The list knows its height: keep the offset inside it before building
     // the spacers that make it, which layout would otherwise clamp too late.
-    const content_h = pitch * @as(f32, @floatFromInt(opts.count)) - opts.gap + opts.padding.vertical();
+    const content_h = @as(f64, pitch) * @as(f64, @floatFromInt(opts.count)) - opts.gap + opts.padding.vertical();
     const max_scroll = @max(0, content_h - view_h);
     if (c.scroll.getPtr(id)) |sc| sc.* = std.math.clamp(sc.*, 0, max_scroll);
     // Following its end, the layout will show the end: the rows there.
@@ -128,7 +134,10 @@ pub fn list(c: *Context, opts_in: Options) Rows {
     const glide: f32 = if (c.follow_glides.get(id)) |g| @floatCast(@max(0, g.lag.value)) else 0;
     const first = first_visible -| (opts.overscan + @as(usize, @intFromFloat(@ceil(glide / pitch))));
     const last = @min(opts.count, first_visible + visible + opts.overscan);
-    if (first > 0) _ = c.leaf(.{ .height = .{ .px = pitch * @as(f32, @floatFromInt(first)) - opts.gap } }, .none, "list-before");
+    if (first > 0) {
+        const h = scroll_base.before(c, i, @as(f64, pitch) * @as(f64, @floatFromInt(first)) - opts.gap);
+        _ = c.leaf(.{ .height = .{ .px = h } }, .none, "list-before");
+    }
     // The spacers stand for rows and their gaps: the gap between them and
     // the first row built is the column's own.
     c.node(i).style.gap = opts.gap;
@@ -136,5 +145,5 @@ pub fn list(c: *Context, opts_in: Options) Rows {
         _ = c.interact(i, .{ .focusable = true });
         c.describe(id, .{ .role = .list, .set_size = @intCast(opts.count) });
     }
-    return .{ .c = c, .opts = opts, .next_index = @min(first, last), .last = last, .id = id, .result = result };
+    return .{ .c = c, .opts = opts, .next_index = @min(first, last), .last = last, .id = id, .box = i, .result = result };
 }

@@ -6,7 +6,7 @@ const ui = @import("ui.zig");
 const testing = std.testing;
 
 fn offset(t: *ui.Tester, id: u64) f32 {
-    return t.ctx.scroll.get(id) orelse 0;
+    return @floatCast(t.ctx.scroll.get(id) orelse 0);
 }
 
 const Tall = struct {

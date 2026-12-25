@@ -231,7 +231,7 @@ pub fn view(c: *Context, ta: *TextArea, box: types.Style, cfg: Config) Result {
     const edge_w = @max(20, text_w - pad.horizontal() - 6);
     const column_w = @as(f32, @floatFromInt(cfg.wrap_column)) * char_w + 1;
     const wrap_w: f32 = if (!cfg.wrap) 0 else if (cfg.wrap_column > 0) @min(edge_w, @max(20, column_w)) else edge_w;
-    var f: Frame = .{ .view = view_rect, .scroll = c.scroll.get(scroll_id) orelse 0, .gutter_w = gutter_w, .pad = pad, .text_w = text_w };
+    var f: Frame = .{ .view = view_rect, .scroll = @floatCast(c.scroll.get(scroll_id) orelse 0), .gutter_w = gutter_w, .pad = pad, .text_w = text_w };
     ta.long.beginFrame(ta.doc.gpa, c.frame);
     const g: Geo = .{
         .ts = c.text,
@@ -286,7 +286,7 @@ pub fn view(c: *Context, ta: *TextArea, box: types.Style, cfg: Config) Result {
     if (ta.reveal) {
         reveal(c, ta, g, f, caret_row, caret_pos.x);
         ta.reveal = false;
-        f.scroll = c.scroll.get(scroll_id) orelse 0;
+        f.scroll = @floatCast(c.scroll.get(scroll_id) orelse 0);
     }
 
     // The rows in view.

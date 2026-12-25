@@ -153,7 +153,7 @@ pub const Island = struct {
     grids: std.ArrayList(KeptGrid) = .empty,
 
     const KeptGrid = struct { id: u64, spec: @import("grid.zig").Spec };
-    const Mark = struct { id: u64, rel: u32, offset: f32, limit: ?f32 };
+    const Mark = struct { id: u64, rel: u32, offset: f64, limit: ?f64 };
     /// A box `offsetTo` moved by (dx, dy) since it was arranged.
     pub const Offset = struct { rel: u32, dx: f32, dy: f32 };
 

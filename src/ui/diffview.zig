@@ -267,7 +267,7 @@ pub fn diffView(c: *Context, dv: *DiffView, opts: Options) void {
     const row_h = x.row_h;
     _ = c.open(.{ .direction = .column, .width = opts.width, .height = opts.height, .background = if (th.dark) Color.hex(0x1e1f22) else Color.white, .clip = true }, null);
     defer c.end();
-    const to: ?f32 = if (dv.scroll_to) |r| @as(f32, @floatFromInt(r)) * row_h else null;
+    const to: ?f64 = if (dv.scroll_to) |r| @as(f64, @floatFromInt(r)) * row_h else null;
     dv.scroll_to = null;
     var rows = list.list(c, .{ .count = dv.rows.items.len, .row_height = row_h, .scroll_to = to });
     while (rows.next()) |i| {

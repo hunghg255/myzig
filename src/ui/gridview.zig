@@ -140,7 +140,7 @@ pub fn gridView(c: *Context, state: *GridState, opts: Options) GridView {
     };
     const focused = c.focus == id;
     var result: Result = .{};
-    var scroll_to: ?f32 = null;
+    var scroll_to: ?f64 = null;
     if (focused and opts.count > 0) if (c.input.key) |k| {
         const view_h = (if (last) |r| r.h else c.size.h) - opts.padding.vertical();
         const pitch = opts.row_height + opts.gap;
@@ -173,7 +173,7 @@ pub fn gridView(c: *Context, state: *GridState, opts: Options) GridView {
                 state.selected = n;
                 result.changed = true;
             }
-            const top = pitch * @as(f32, @floatFromInt(n / columns));
+            const top = pitch * @as(f64, @floatFromInt(n / columns));
             scroll_to = structure.reveal(top, opts.row_height, c.scroll.get(id) orelse 0, view_h);
         }
     };

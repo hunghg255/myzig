@@ -60,6 +60,7 @@ rows.end();
 
 - Để hiện hàng `i`, scroll tới `i * (row_height + gap)`.
 - Các box rỗng giữ chỗ cho những hàng ở trên và dưới vùng hiện. Thanh scroll là của toàn bộ danh sách.
+- Offset là số 64-bit (`f64`): danh sách một trăm triệu hàng vẫn scroll từng điểm tới tận cuối.
 
 <a id="choosing-rows"></a>
 

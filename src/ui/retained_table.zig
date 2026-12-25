@@ -9,6 +9,7 @@ const types = @import("types.zig");
 const Context = @import("context.zig").Context;
 const widgets = @import("widgets.zig");
 const structure = @import("structure.zig");
+const scroll_base = @import("scroll_base.zig");
 const column_mod = @import("table_columns.zig");
 const retained = @import("retained.zig");
 const controls = @import("retained_controls.zig");
@@ -226,11 +227,16 @@ pub const Table = struct {
             r.index = @intCast(j);
             if (odd) r.paint(tb.isl.node(r.box));
         }
-        const h = tb.opts.row_height;
+        const h: f64 = tb.opts.row_height;
         const after = e.count - e.lo - e.order.items.len;
-        const pad: types.Edges = .{ .top = h * @as(f32, @floatFromInt(e.lo)), .bottom = h * @as(f32, @floatFromInt(after)) };
+        const scroller = tb.isl.base + tb.list;
+        const was = scroll_base.of(tb.isl.c.?, scroller);
+        const pad: types.Edges = .{
+            .top = scroll_base.before(tb.isl.c.?, scroller, h * @as(f64, @floatFromInt(e.lo))),
+            .bottom = scroll_base.after(tb.isl.c.?, scroller, h * @as(f64, @floatFromInt(after))),
+        };
         const box = tb.isl.node(e.rel);
-        if (!std.meta.eql(box.style.padding, pad)) {
+        if (!std.meta.eql(box.style.padding, pad) or !std.meta.eql(was, scroll_base.of(tb.isl.c.?, scroller))) {
             box.style.padding = pad;
             tb.isl.resized(e.rel);
         }
@@ -248,7 +254,7 @@ pub const Table = struct {
         if (tb.drag != null and c.input.down and !c.input.pressed) _ = @import("table_cells.zig").autoScroll(c, id);
         const h = tb.opts.row_height;
         const view_h = if (c.rects.get(id)) |r| r.h else c.size.h;
-        const max = @max(0, h * @as(f32, @floatFromInt(count)) - view_h);
+        const max = @max(0, @as(f64, h) * @as(f64, @floatFromInt(count)) - view_h);
         const at = std.math.clamp(c.scroll.get(id) orelse 0, 0, max);
         const first_visible: usize = @intFromFloat(@floor(at / h));
         const visible: usize = @intFromFloat(@ceil(view_h / h) + 1);
@@ -302,10 +308,10 @@ pub const Table = struct {
             _ = structure.takeKey(c);
             c.changed = true;
             if (picks) choice.step(tb, c, to) else s.selected.set(e.key_at(e, to));
-            const top = tb.opts.row_height * @as(f32, @floatFromInt(to));
+            const top = tb.opts.row_height * @as(f64, @floatFromInt(to));
             const id = c.node(index).id;
             if (structure.reveal(top, tb.opts.row_height, c.scroll.get(id) orelse 0, view_h)) |y| {
-                const max = @max(0, tb.opts.row_height * @as(f32, @floatFromInt(count)) - view_h);
+                const max = @max(0, @as(f64, tb.opts.row_height) * @as(f64, @floatFromInt(count)) - view_h);
                 c.scroll.put(c.gpa, id, std.math.clamp(y, 0, max)) catch {};
             }
         } else _ = cells_mod.step(tb, c, k);

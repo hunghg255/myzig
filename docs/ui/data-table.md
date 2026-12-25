@@ -55,6 +55,10 @@ A table too wide for its box scrolls with `.sideways = true`. It keeps
 its first columns in view with `.frozen = n`. See
 [lists, trees and tables](lists.md).
 
+- Only the columns in view are built. A table of 500 columns costs what
+  a screenful does.
+- `table.cell()` skips the others, so use the index it returns.
+
 Sorting stays with the app; `result.sorted` reports a change. If the
 selection must survive reordering or filtering, supply stable row keys,
 as [lists, trees and tables](lists.md) describes. See the complete

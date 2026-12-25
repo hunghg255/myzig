@@ -63,6 +63,8 @@ scrolls. `next()` gives each row's index to build; `end()` closes it.
 - To show row `i`, scroll to `i * (row_height + gap)`.
 - Empty boxes stand for the rows out of view, so the scroll bar is the
   whole list's.
+- Offsets are 64-bit (`f64`): a list of a hundred million rows scrolls
+  by the point to its end.
 
 ### Choosing rows
 

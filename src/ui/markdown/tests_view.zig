@@ -334,3 +334,56 @@ test "a table zoomed after it showed lays out as one shown zoomed" {
         }
     }
 }
+
+/// Every text of the page as it is drawn stays in the box around it: a
+/// cell's words do not run over the next column, nor under the next row.
+fn expectTextsHeld(t: *ui.Tester, what: []const u8, width: f32) !void {
+    for (t.ctx.nodes.items) |n| switch (n.content) {
+        .text => |tx| {
+            if (n.parent == std.math.maxInt(u32)) continue;
+            const box = t.ctx.nodes.items[n.parent].rect;
+            var w: f32 = 0;
+            var h: f32 = 0;
+            if (tx.style.wrap) {
+                for (t.text.wrapAttributed(tx.str, tx.style, tx.spans, n.rect.w)) |l|
+                    w = @max(w, @import("../text.zig").rich.layout(&t.text, tx.str[l.start..l.end], tx.style, tx.spans, l.start).width);
+                h = n.rect.h;
+            } else w = @import("../text.zig").rich.layout(&t.text, tx.str, tx.style, tx.spans, 0).width;
+            if (n.rect.x + w > box.x + box.w + 1 or n.rect.y + h > box.y + box.h + 1) {
+                std.debug.print("{s} at {d}: \"{s}\" is {d:.1} wide, its box {d:.1} (wraps: {})\n", .{ what, width, tx.str[0..@min(tx.str.len, 50)], w, box.w, tx.style.wrap });
+                return error.TextOverflows;
+            }
+        },
+        else => {},
+    };
+}
+
+// The widest text a column takes (`max_column_width`) is where it starts
+// to wrap: with room for every column at that width the text used to stay
+// on one line, over the next column.
+test "a table's text stays in its column, whatever its length and the page's width" {
+    const tables = [_][2][]const u8{
+        .{ "long cells", "| Before | After |\n|---|---|\n| The stock was compared with the pharmacy chosen on the prescription form | The stock is compared with the issuing store, which may be another one |\n| a | b |\n" },
+        .{ "three", "| # | What changed in this release and why it did | Note |\n|---|---|---|\n| 1 | A message sent while the agent is still running goes into the queue and is sent after it | ok |\n" },
+        .{ "vietnamese", "| Mục | Lợi ích | Công sức |\n|---|---|---|\n| **1. Phân loại phiên Later / Settled** | Phiên xong thì đẩy xuống cuối, phiên chưa cần thì ẩn đến giờ hẹn rồi tự hiện lại. Sidebar gọn khi có nhiều phiên | Vừa |\n| **4. Chọn cho tin vào hàng đợi hay chen vào lượt** | Hiện đã có Enter và Ctrl+Enter | Nhỏ |\n" },
+        .{ "code", "| File | Role |\n|---|---|\n| `src/views/settings/running_agents_page_with_a_long_name.zig` and `other.zig` | **Draws** the page, `poll` measures the processes every two seconds |\n" },
+        .{ "a long word", "| Link | State |\n|---|---|\n| https://example.com/a/very/long/path/that/never/breaks/because/it/has/no/space/in/it/at/all.html | done |\n" },
+        .{ "a long code word", "| Name | State |\n|---|---|\n| `aVeryLongIdentifierThatGoesOnAndOnWithoutAnySpaceInItAtAllUntilItEnds` | done |\n" },
+        .{ "right aligned", "| A | B |\n|---:|:---:|\n| Compared with the stock of the pharmacy chosen on the prescription form | Always compared with the issuing store, so it may warn of a shortage |\n" },
+        .{ "breaks", "| A | B |\n|---|---|\n| one<br>two and the rest of a line that is long enough to need more room | x |\n" },
+    };
+    var failed = false;
+    for (tables) |tb| for ([_]f32{ 1200, 900, 760, 700, 620, 480, 320 }) |width| for ([_]f32{ 1, 1.25 }) |zoom| {
+        var p = page(tb[1]);
+        defer p.state.deinit();
+        var t: ui.Tester = undefined;
+        try t.init(testing.allocator, .init(&p, Page.view), .{ .width = width, .height = 700 });
+        defer t.deinit();
+        t.ctx.setZoom(zoom);
+        for (0..3) |_| t.frame();
+        expectTextsHeld(&t, tb[0], width) catch {
+            failed = true;
+        };
+    };
+    try testing.expect(!failed);
+}

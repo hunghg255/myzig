@@ -164,7 +164,10 @@ const first = doc.line(gpa, 0);        // without its newline
   `end(sel)`, each made with `edit(a, b, s)`.
 - History: `undo()` and `redo()` return the selection to restore. Also
   `canUndo()` and `canRedo()`.
-- `max_undo` is 1000 steps. `group_seconds` is 1 s: typing within it
+- `max_undo` is 1000 steps. `max_undo_bytes` is 64 MiB: past it the
+  oldest steps are dropped, the last always kept, so whole-file edits
+  of a large file can't hold gigabytes.
+- `group_seconds` is 1 s: typing within it
   joins the step before. `breakGroup()` makes the next typing a step of
   its own.
 - Changes: every edit bumps `version`. `spliceSeq()` is a sequence

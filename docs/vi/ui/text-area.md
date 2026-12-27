@@ -150,7 +150,8 @@ const first = doc.line(gpa, 0);        // không kèm ký tự xuống dòng
 - Sửa: `replace(a, b, s)` và `set(s)` mỗi lệnh là một bước undo. `reset(s)` bắt đầu một tài liệu mới.
 - Nhiều lần sửa gộp thành một bước giữa `begin(kind, sel, time)` và `end(sel)`, mỗi lần sửa dùng `edit(a, b, s)`.
 - Lịch sử: `undo()` và `redo()` trả về vùng chọn cần khôi phục. Có thêm `canUndo()` và `canRedo()`.
-- `max_undo` là 1000 bước. `group_seconds` là 1 giây: gõ trong khoảng đó thì gộp vào bước trước. `breakGroup()` làm lần gõ kế tiếp thành một bước riêng.
+- `max_undo` là 1000 bước. `max_undo_bytes` là 64 MiB: vượt quá thì các bước cũ nhất bị bỏ, bước cuối luôn được giữ, nên sửa cả file lớn nhiều lần không giữ tới hàng GB.
+- `group_seconds` là 1 giây: gõ trong khoảng đó thì gộp vào bước trước. `breakGroup()` làm lần gõ kế tiếp thành một bước riêng.
 - Thay đổi: mỗi lần sửa tăng `version`. `spliceSeq()` là một số thứ tự.
 - `splicesSince(seen)` cho các splice kể từ một số thứ tự: mỗi splice là một dòng, số dòng nó đã thay và số dòng nó đặt vào. Nó là null khi các splice đó đã bị bỏ, và bên đọc phải đọc lại tất cả.
 

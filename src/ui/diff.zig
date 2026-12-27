@@ -211,11 +211,20 @@ fn intern(gpa: std.mem.Allocator, a: []const []const u8, b: []const []const u8) 
 }
 
 /// The hunks of lines turning `a` into `b`.
+/// The lines both share at their start and end are set aside before the
+/// rest is numbered: an edit in a long file numbers only what is between,
+/// not every line of both sides.
 pub fn lines(gpa: std.mem.Allocator, a: []const []const u8, b: []const []const u8) ![]Hunk {
-    const ia = try intern(gpa, a, b);
+    var pre: usize = 0;
+    while (pre < a.len and pre < b.len and std.mem.eql(u8, a[pre], b[pre])) pre += 1;
+    var suf: usize = 0;
+    while (suf < a.len - pre and suf < b.len - pre and std.mem.eql(u8, a[a.len - 1 - suf], b[b.len - 1 - suf])) suf += 1;
+    const ia = try intern(gpa, a[pre .. a.len - suf], b[pre .. b.len - suf]);
     defer gpa.free(ia[0]);
     defer gpa.free(ia[1]);
-    return ints(gpa, ia[0], ia[1]);
+    const hs = try ints(gpa, ia[0], ia[1]);
+    for (hs) |*h| h.* = .{ .a0 = h.a0 + pre, .a1 = h.a1 + pre, .b0 = h.b0 + pre, .b1 = h.b1 + pre };
+    return hs;
 }
 
 /// The lines of `s` (without newlines): a text ending in a newline has

@@ -252,10 +252,14 @@ pub fn caretWidth(c: *const Context, w: f32) f32 {
 }
 
 /// Whether carets blink. They show for a half period from each move (a
-/// key, a click, an arrow), as the system's do, then blink. Off: always shown.
+/// key, a click, an arrow), as the system's do, then blink until
+/// `blink_stop`. Off: always shown.
 pub var caret_blink: bool = !@import("builtin").is_test;
 /// Half a blink, in seconds: Windows' default (530 ms).
 pub const blink_half: f64 = 0.53;
+/// Seconds after the caret last moved that it stops blinking and stays
+/// shown: 10, as Winc and macOS do, so an idle window draws no frames.
+pub const blink_stop: f64 = 10;
 
 /// The caret's color in this frame: `ink`, or clear while it is blinked
 /// off. The caret stays a box either way (the boxes after it keep their
@@ -269,9 +273,11 @@ pub fn caretInk(c: *Context, id: u64, at: usize, len: usize, ink: types.Color) t
         c.caret_key = key;
         c.caret_at = c.time;
     }
+    if (c.time - c.caret_at >= blink_stop) return ink;
     const t = @mod(c.time - c.caret_at, 2 * blink_half);
     const on = t < blink_half;
-    c.frameIn(@floatCast(if (on) blink_half - t else 2 * blink_half - t));
+    const next = if (on) blink_half - t else 2 * blink_half - t;
+    c.frameIn(@floatCast(@min(next, blink_stop - (c.time - c.caret_at))));
     return if (on) ink else ink.alpha(0);
 }
 

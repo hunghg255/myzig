@@ -347,3 +347,33 @@ test "the states of lines found in batches are those of line after line" {
         try testing.expectEqual(st, s.starts.items[i + 1]);
     }
 }
+
+test "finding ignoring case: at any byte of long lines, by the query's rarest letter" {
+    const gpa = testing.allocator;
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(gpa);
+    var prng: std.Random.DefaultPrng = .init(3);
+    const r = prng.random();
+    const pieces = [_][]const u8{ "the ", "THE ", "xyz", "Xy", "q", "\n", "e", "_", "tHeXyZ" };
+    for (0..2000) |_| try text.appendSlice(gpa, pieces[r.uintLessThan(usize, pieces.len)]);
+    var s: App = undefined;
+    var t: ui.Tester = undefined;
+    try setup(&t, &s, text.items, "a.txt");
+    defer t.deinit();
+    defer s.ed.deinit();
+    try testing.expect(t.shortcut(primary('f', false)));
+    for ([_][]const u8{ "thexyz", "E X", "q", "xyzq" }) |q| {
+        s.ed.find.query.set(q);
+        t.frame();
+        var want: usize = 0;
+        var i: usize = 0;
+        while (i + q.len <= text.items.len) : (i += 1) {
+            if (std.mem.indexOfScalar(u8, text.items[i .. i + q.len], '\n') != null) continue;
+            if (std.ascii.eqlIgnoreCase(text.items[i .. i + q.len], q)) {
+                want += 1;
+                i += q.len - 1;
+            }
+        }
+        try testing.expectEqual(want, s.ed.find.matches.items.len);
+    }
+}

@@ -25,6 +25,9 @@ const slice = 16 << 10;
 /// `flood_hz` (see `Terminal.unseen`).
 pub const flood = 4 << 10;
 pub const flood_hz = 30;
+/// The most input (typed, pasted, replies to queries) waiting for the
+/// program to read it: 16 MiB.
+const max_queue = 16 << 20;
 const small_stack: usize = if (builtin.os.tag == .windows) 256 << 10 else 1 << 20;
 
 /// `.notify`: a program asked for a desktop notification (OSC 9, OSC
@@ -336,6 +339,10 @@ pub const Terminal = struct {
         t.qlock.lockUncancelable(t.io);
         defer t.qlock.unlock(t.io);
         if (t.closing) return;
+        // A program that never reads (or a loop of queries it answers to
+        // itself) would grow the queue without end: past `max_queue` the
+        // rest is dropped, as Winc does at the same size.
+        if (t.queue.items.len + bytes.len > max_queue) return;
         t.queue.appendSlice(t.gpa, bytes) catch return;
         t.qcond.signal(t.io);
     }

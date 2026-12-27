@@ -525,3 +525,30 @@ test "a text area colors runs of its lines the app picks" {
     const pixels = try t.render(testing.allocator);
     defer pixels.deinit(testing.allocator);
 }
+
+test "a caret blinks from its last move, then stays shown and asks for no frames" {
+    var s: Notes = undefined;
+    var t: ui.Tester = undefined;
+    try setup(&t, &s, "");
+    defer t.deinit();
+    defer s.ta.deinit();
+    const tf = @import("textfield.zig");
+    const was = tf.caret_blink;
+    tf.caret_blink = true;
+    defer tf.caret_blink = was;
+    const ink: ui.Color = .{ .r = 0, .g = 0, .b = 0, .a = 1 };
+    const c = &t.ctx;
+    c.time = 100;
+    try testing.expectEqual(@as(f32, 1), tf.caretInk(c, 1, 0, 0, ink).a);
+    c.frame_in = null;
+    c.time = 100 + tf.blink_half * 1.5;
+    try testing.expectEqual(@as(f32, 0), tf.caretInk(c, 1, 0, 0, ink).a);
+    try testing.expect(c.frame_in != null);
+    c.frame_in = null;
+    c.time = 100 + tf.blink_stop + 0.8;
+    try testing.expectEqual(@as(f32, 1), tf.caretInk(c, 1, 0, 0, ink).a);
+    try testing.expect(c.frame_in == null);
+    // A move starts it over.
+    try testing.expectEqual(@as(f32, 1), tf.caretInk(c, 1, 3, 0, ink).a);
+    try testing.expect(c.frame_in != null);
+}

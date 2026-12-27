@@ -81,13 +81,48 @@ pub const Find = struct {
         return if (at) |a| .{ a, a + q.len } else null;
     }
 
+    /// The query's rarest byte found in either case, 32 bytes at a time,
+    /// the rest compared only there (the standard library's
+    /// `indexOfAnyPos` looks at a byte at a time).
     fn indexIgnoringCase(s: []const u8, from: usize, q: []const u8) ?usize {
+        if (q.len == 0) return if (from <= s.len) from else null;
         if (q.len > s.len) return null;
-        var i = from;
-        while (i + q.len <= s.len) : (i += 1) {
-            if (std.ascii.eqlIgnoreCase(s[i .. i + q.len], q)) return i;
+        var k: usize = 0;
+        for (q, 0..) |b, i| if (rank(b) < rank(q[k])) {
+            k = i;
+        };
+        const lo = std.ascii.toLower(q[k]);
+        const up = std.ascii.toUpper(q[k]);
+        const last = s.len - q.len;
+        var i = from + k;
+        while (i <= last + k) {
+            const at = indexOfEither(s[0 .. last + k + 1], i, lo, up) orelse return null;
+            if (std.ascii.eqlIgnoreCase(s[at - k .. at - k + q.len], q)) return at - k;
+            i = at + 1;
         }
         return null;
+    }
+
+    fn indexOfEither(s: []const u8, from: usize, a: u8, b: u8) ?usize {
+        const n = 32;
+        const V = @Vector(n, u8);
+        const yes: @Vector(n, bool) = @splat(true);
+        var i = from;
+        while (i + n <= s.len) : (i += n) {
+            const v: V = s[i..][0..n].*;
+            const mask: u32 = @bitCast(@select(bool, v == @as(V, @splat(a)), yes, v == @as(V, @splat(b))));
+            if (mask != 0) return i + @ctz(mask);
+        }
+        while (i < s.len) : (i += 1) if (s[i] == a or s[i] == b) return i;
+        return null;
+    }
+
+    /// How common a byte is in code and prose (higher more); upper case
+    /// as its letter, anything else rare.
+    fn rank(b: u8) u8 {
+        const common = " etaoinsrlcdhupmfgbyw.,;()_=\t";
+        const i = std.mem.indexOfScalar(u8, common, std.ascii.toLower(b)) orelse return 0;
+        return @intCast(common.len - i);
     }
 
     fn wholeWord(line: []const u8, m: [2]usize) bool {
@@ -112,9 +147,17 @@ pub const Find = struct {
 
     /// The first match at or after `at`, round the end.
     fn after(f: *const Find, at: usize) ?usize {
-        if (f.matches.items.len == 0) return null;
-        for (f.matches.items, 0..) |m, i| if (m[0] >= at) return i;
-        return 0;
+        const items = f.matches.items;
+        if (items.len == 0) return null;
+        // Matches are in order: halving, since frames ask twice and there
+        // may be 100 000 of them.
+        var lo: usize = 0;
+        var hi: usize = items.len;
+        while (lo < hi) {
+            const mid = (lo + hi) / 2;
+            if (items[mid][0] < at) lo = mid + 1 else hi = mid;
+        }
+        return if (lo < items.len) lo else 0;
     }
 
     /// Follows the selection: the match it is on, or the next.

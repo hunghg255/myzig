@@ -262,7 +262,7 @@ fn unseen(s: *const State, nodes: []const Node, index: u32) bool {
     while (i != none and i < nodes.len) : (i = nodes[i].parent) {
         if (nodes[i].culled) return true;
         const a = s.recs.get(i) orelse continue;
-        const clip = if (nodes[i].style.clip) nodes[i].rect.intersect(a.clip) else a.clip;
+        const clip = if (nodes[i].style.clip) paint.padBox(&nodes[i].style, nodes[i].rect).intersect(a.clip) else a.clip;
         const v = n.rect.intersect(clip);
         return n.culled and !(v.w > 0 and v.h > 0);
     }

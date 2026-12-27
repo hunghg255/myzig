@@ -66,8 +66,30 @@ pub fn paint(c: *Context, out: *std.ArrayList(metal.Instance)) void {
     metal.appendRows(c.gpa, out, p.rows.items) catch {};
 }
 
+/// The width of the border a box paints (none under a gradient).
+pub fn borderOf(st: *const types.Style) f32 {
+    return if (st.border != null and st.gradient == null) st.border_width else 0;
+}
+
+/// Where a clipping box clips its children: inside its border, as CSS
+/// clips to the padding box, so at the edges and round the corners they
+/// no longer paint over it.
+pub fn padBox(st: *const types.Style, r: types.Rect) types.Rect {
+    const bw = borderOf(st);
+    return if (bw > 0) r.inset(.all(bw)) else r;
+}
+
 fn snap(v: f32, scale: f32) f32 {
     return @round(v * scale) / scale;
+}
+
+/// A border's width in whole device pixels, one at least: at 1.25x or
+/// 1.5x a 1-point border otherwise covers a pixel and a grey part of the
+/// next. Its place is left alone (a retained island moves its boxes by
+/// parts of a pixel, and must paint as they would built there).
+fn snapWidth(w: f32, scale: f32) f32 {
+    if (w <= 0 or scale <= 0) return w;
+    return @max(1, @round(w * scale)) / scale;
 }
 
 fn push(c: *Context, out: *std.ArrayList(metal.Instance), inst: metal.Instance) void {
@@ -118,9 +140,12 @@ pub fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, 
     if (n.interactive and visible.w > 0 and visible.h > 0) c.next_hits.append(c.gpa, xf.hit(&p.sp, n.id, index, visible, false)) catch {};
 
     var child_clip = clip;
-    if (st.clip) child_clip = visible;
+    const bw = borderOf(st);
+    const inner = padBox(st, r);
+    const inner_visible = if (bw > 0) inner.intersect(clip) else visible;
+    if (st.clip) child_clip = inner_visible;
     if (st.scroll) {
-        child_clip = visible;
+        child_clip = inner_visible;
         var h = xf.hit(&p.sp, n.id, index, visible, true);
         h.with_shift = st.wheel_with_shift;
         c.next_hits.append(c.gpa, h) catch {};
@@ -136,7 +161,7 @@ pub fn paintNode(p: *Painter, index: u32, clip_in: types.Rect, opacity_in: f32, 
     if (kept) |fns| fns.children(p, index, child_clip, opacity, selectable) else paintChildren(p, n, child_clip, opacity, selectable);
     if ((st.clip or st.scroll) and st.radius > 0) {
         const s = if (p.sp.mode == .similar) p.sp.m.a else 1;
-        roundClip(out.items[first..], xf.toInstance(&p.sp, r), xf.toInstance(&p.sp, visible), st.radius * s, st.corners == .continuous);
+        if (st.radius > bw) roundClip(out.items[first..], xf.toInstance(&p.sp, inner), xf.toInstance(&p.sp, inner_visible), (st.radius - bw) * s, st.corners == .continuous);
     }
 
     if (st.scroll and st.scrollbar) {
@@ -194,7 +219,7 @@ pub fn paintOwn(p: *Painter, index: u32, n: *const ctx_mod.Node, clip: types.Rec
             .rect = rect4,
             .color = metal.color4((st.background orelse types.Color.transparent).alpha(opacity)),
             .border_color = metal.color4((st.border orelse types.Color.transparent).alpha(opacity)),
-            .border_width = if (st.border != null and st.gradient == null) st.border_width else 0,
+            .border_width = if (st.border != null and st.gradient == null) (if (p.sp.mode == .plain) snapWidth(st.border_width, c.scale) else st.border_width) else 0,
             .radius = st.corners.signed(st.radius),
             .clip = clip4,
         });

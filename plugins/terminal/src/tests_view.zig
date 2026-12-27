@@ -53,6 +53,11 @@ test "the view sizes the terminal in cells of its font" {
     try testing.expectEqual(@as(u16, @intFromFloat(@floor((240 - 8) / g.cell_h))), size[1]);
     f.tester.resize(200, 120);
     f.tester.frame();
+    // A new size waits to hold before the terminal takes it.
+    try testing.expectEqual(size[0], f.t.vt.size()[0]);
+    try testing.expect(f.tester.ctx.frame_in != null);
+    testing.io.sleep(.fromMilliseconds(160), .awake) catch {};
+    f.tester.frame();
     try testing.expect(f.t.vt.size()[0] < size[0]);
 }
 
@@ -263,8 +268,8 @@ test "the view takes the focus from a field when asked, not on its own" {
     try testing.expect(t.view_state.focused);
 }
 
-// Herdr's output clock: a key's echo draws at once, a flood at 30 frames
-// a second, the output in between waiting for the frame asked for.
+// Herdr's output clock: a key's echo draws at once, a flood that lasts at
+// 30 frames a second, the output in between waiting for the frame asked for.
 test "a flood of output draws at the flood rate, a little output at once" {
     var f: Fixture = .{};
     try f.init();
@@ -274,6 +279,13 @@ test "a flood of output draws at the flood rate, a little output at once" {
     try testing.expectEqual(@as(i96, 0), f.t.frame_due);
     var big: [8 << 10]u8 = undefined;
     for (&big, 0..) |*b, i| b.* = if (i % 80 == 79) '\n' else 'x';
+    // One screenful (an editor redrawing) draws at once; a flood that
+    // lasts is paced.
+    f.t.feed(&big);
+    f.tester.frame();
+    try testing.expectEqual(@as(i96, 0), f.t.frame_due);
+    f.t.feed(&big);
+    f.tester.frame();
     f.t.feed(&big);
     f.tester.frame();
     const now = std.Io.Clock.awake.now(testing.io).toNanoseconds();
@@ -283,4 +295,30 @@ test "a flood of output draws at the flood rate, a little output at once" {
     // The flood over, the next frame asks for no other.
     f.tester.frame();
     try testing.expectEqual(@as(i96, 0), f.t.frame_due);
+}
+
+// A program's synchronized output (mode 2026): the screen from before it
+// shows until the program lets go, so a half-drawn screen never does.
+test "synchronized output shows the screen once it is whole" {
+    var f: Fixture = .{};
+    try f.init();
+    defer f.deinit();
+    f.t.feed("before");
+    f.tester.frame();
+    try testing.expect(f.tester.hasText("before"));
+    f.t.feed("\x1b[?2026h\x1b[2J\x1b[Hhalf");
+    f.tester.frame();
+    try testing.expect(f.tester.hasText("before"));
+    try testing.expect(!f.tester.hasText("half"));
+    try testing.expect(f.tester.ctx.frame_in != null);
+    f.t.feed(" done\x1b[?2026l");
+    f.tester.frame();
+    try testing.expect(f.tester.hasText("half done"));
+    // A program that never lets go still shows, after the timeout.
+    f.t.feed("\x1b[?2026h\x1b[2J\x1b[Hstuck");
+    f.tester.frame();
+    try testing.expect(!f.tester.hasText("stuck"));
+    testing.io.sleep(.fromMilliseconds(160), .awake) catch {};
+    f.tester.frame();
+    try testing.expect(f.tester.hasText("stuck"));
 }

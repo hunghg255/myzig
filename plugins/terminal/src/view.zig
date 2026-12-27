@@ -55,6 +55,18 @@ pub const State = struct {
     dark: ?bool = null,
     theme: Theme = Theme.light,
     grid: paint.Grid = .{ .pad = 4, .cell_w = 8, .cell_h = 16, .font_size = 13, .cols = 80, .rows = 24 },
+    /// Frames in a row with more than `session.flood` of output before
+    /// them: a flood is paced once it lasts (`flood_frames`), not for one
+    /// full redraw of a program's screen (an editor scrolling).
+    heavy: u8 = 0,
+    /// Since when (awake clock, ns) the program has held synchronized
+    /// output (mode 2026) on, while the view showed the screen before it.
+    sync_since: i96 = 0,
+    /// A size the box changed to, waiting to hold `resize_settle_ns`
+    /// before the terminal (and its program) take it; since when.
+    pending: ?[2]u16 = null,
+    pending_since: i96 = 0,
+    resized: bool = false,
 
     pub fn deinit(s: *State) void {
         if (s.render) |r| r.deinit();
@@ -65,6 +77,18 @@ pub const State = struct {
 };
 
 pub const ViewState = State;
+
+/// Frames in a row of more than `session.flood` of output before the view
+/// draws at `session.flood_hz`.
+const flood_frames = 3;
+/// The longest the view keeps the screen from before a program's
+/// synchronized output (mode 2026), ns: 150 ms, as Winc and other
+/// terminals allow, past which a program that never lets go still shows.
+const sync_timeout_ns: i96 = 150 * std.time.ns_per_ms;
+/// How long a new size must hold before the terminal takes it, ns: 150 ms,
+/// past the frames of a divider dragged, short enough to feel at once
+/// when the drag stops.
+const resize_settle_ns: i96 = 150 * std.time.ns_per_ms;
 
 pub fn view(c: *ui.Context, t: *Terminal, opts: ViewOptions) void {
     const s = &t.view_state;
@@ -93,18 +117,32 @@ pub fn view(c: *ui.Context, t: *Terminal, opts: ViewOptions) void {
 
     // A flood draws at `flood_hz`: the next frame is asked for here, and
     // the output that comes before it waits for it (`Terminal.deliver`).
-    if (t.unseen.swap(0, .monotonic) > session.flood) {
+    // Only once it has lasted a few frames: one redraw of a full screen
+    // (an editor or `htop` scrolling) draws at once.
+    const now = std.Io.Clock.awake.now(t.io).toNanoseconds();
+    if (t.unseen.swap(0, .monotonic) > session.flood) s.heavy +|= 1 else s.heavy = 0;
+    if (s.heavy >= flood_frames) {
         const period: f32 = 1.0 / @as(f32, session.flood_hz);
         c.frameIn(period);
-        t.frame_due = std.Io.Clock.awake.now(t.io).toNanoseconds() + @as(i96, @intFromFloat(period * 1e9));
+        t.frame_due = now + @as(i96, @intFromFloat(period * 1e9));
     } else t.frame_due = 0;
     // The lock only to copy the terminal's state: the frame draws from
     // the copy, while the reader goes on parsing.
     const r = if (s.render) |*e| e else return;
     t.lockMain();
-    r.update(t.vt);
+    // While a program holds synchronized output (mode 2026), its screen is
+    // half drawn: the last copy shows until it lets go, or for
+    // `sync_timeout_ns` at most, as terminals that support it do.
+    const syncing = t.vt.mode(.sync_output);
+    if (!syncing) s.sync_since = 0 else if (s.sync_since == 0) s.sync_since = now;
+    const hold = syncing and now - s.sync_since < sync_timeout_ns;
+    if (!hold) {
+        r.update(t.vt);
+        if (syncing) s.sync_since = now;
+    }
     const bar = t.vt.scrollbar();
     t.lock.unlock(t.io);
+    if (hold) c.frameIn(@as(f32, @floatFromInt(sync_timeout_ns - (now - s.sync_since))) / 1e9);
     paint.draw(c, r, s.grid, s.theme, focused, bar, s.link);
 }
 
@@ -129,6 +167,25 @@ fn measure(c: *ui.Context, t: *Terminal, rect: ui.Rect, pad: f32) void {
     if (cw <= 0 or ch <= 0) return;
     const cols: u16 = @intFromFloat(std.math.clamp(@floor((rect.w - 2 * pad) / cw), 1, 0xFFFF));
     const rows: u16 = @intFromFloat(std.math.clamp(@floor((rect.h - 2 * pad) / ch), 1, 0xFFFF));
+    // A new number of cells waits for the size to hold: each resize
+    // reflows the scrollback and has the program redraw, many times a
+    // second while a divider is dragged. Meanwhile the old grid draws,
+    // clipped or with room to spare.
+    if (s.resized and (cols != s.grid.cols or rows != s.grid.rows)) {
+        const now = std.Io.Clock.awake.now(t.io).toNanoseconds();
+        const same = if (s.pending) |p| p[0] == cols and p[1] == rows else false;
+        if (!same) {
+            s.pending = .{ cols, rows };
+            s.pending_since = now;
+        }
+        const left = resize_settle_ns - (now - s.pending_since);
+        if (left > 0) {
+            c.frameIn(@as(f32, @floatFromInt(left)) / 1e9);
+            return;
+        }
+    }
+    s.pending = null;
+    s.resized = true;
     s.grid = .{ .pad = pad, .cell_w = cw, .cell_h = ch, .font_size = t.opts.font_size, .family = t.opts.font_family, .features = t.opts.font_features, .weight = t.opts.font_weight, .cols = cols, .rows = rows };
     t.resize(cols, rows, @intFromFloat(@round(cw * c.scale)), @intFromFloat(@round(ch * c.scale)));
 }

@@ -260,3 +260,41 @@ test "linear time: braces that never close, quotes that never close" {
         try testing.expect(ms < 2000);
     }
 }
+
+// `lineState`, which skips the spans and what words are, leaves the state
+// `line` leaves, line after line, in every kind of code.
+test "highlight: lineState leaves the states line leaves" {
+    const langs = [_][]const u8{ "zig", "ts", "go", "py", "json", "sh", "c", "rs", "java", "kt", "rb", "php", "lua", "sql", "ps1", "yaml", "toml", "css", "hs", "ml", "ex", "clj", "nix", "jl", "hcl", "r", "pl", "nim", "html", "md", "diff", "tex" };
+    const src =
+        \\const a = "x /* not */ y"; // done
+        \\/* a block
+        \\   still in it */ let b = `tpl ${c}
+        \\still \` going` + 'q';
+        \\s = """triple
+        \\inside ''' "" """ + f"{x}" + r"raw\" + b'y'
+        \\x = r#"rust raw "# still"# + r##"two"##; 'a lifetime
+        \\--[[ lua block ]] -- line {- haskell -} (* ml *) #| lisp |#
+        \\@decorator def fn(x): return x # comment
+        \\<div class="a"><!-- open
+        \\--> <script>let s = "</script>";</script>
+        \\\\ zig multiline "string
+        \\$var ${braced} @attr #include <x> 0x1F 1e9 x--y
+    ;
+    for (langs) |name| {
+        const lang = hl.language(name) orelse continue;
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        const ar = arena.allocator();
+        var out: std.ArrayList(types.Span) = .empty;
+        var a: hl.State = .none;
+        var b: hl.State = .none;
+        var it = std.mem.splitScalar(u8, src, '\n');
+        while (it.next()) |l| {
+            out.clearRetainingCapacity();
+            a = hl.line(ar, lang, l, a, 0, colors, &out);
+            out.clearRetainingCapacity();
+            b = hl.lineState(ar, lang, l, b, colors, &out);
+            try testing.expectEqual(a, b);
+        }
+    }
+}

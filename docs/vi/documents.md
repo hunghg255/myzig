@@ -253,6 +253,16 @@ Có `data_dir` thì một lúc sau khi người dùng ngừng sửa (`backup_del
 - Tệp đã bị xóa thì là `deleted`, và lưu sẽ ghi lại nó.
 - Lưu, revert và bỏ thay đổi đều xóa bản khôi phục của tài liệu.
 
+App tự giữ tài liệu của mình (các tab của một editor) có thể dùng cùng các bản khôi phục đó qua `myzig.recovery.Store`:
+
+| Hàm | Làm gì |
+|---|---|
+| `Store.init(gpa, io, data, kind)` | các bản khôi phục của một loại, trong `<data>/Recovery/<kind>` |
+| `save(entry, bytes)` | ghi một bản và dòng của nó trong index |
+| `remove(id)` | bỏ một bản (đã lưu, đã revert, đã đóng) |
+| `claim()` | các bản của những session không instance nào giữ |
+| `release(orphans, restored)` | xóa các bản đã khôi phục, giữ các bản khác |
+
 <a id="quitting"></a>
 
 ## Thoát

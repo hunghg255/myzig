@@ -56,6 +56,13 @@ const Step = struct {
         }
         s.changes.deinit(gpa);
     }
+
+    /// The bytes its changes keep.
+    fn bytes(s: *const Step) usize {
+        var n: usize = 0;
+        for (s.changes.items) |ch| n += ch.removed.len + ch.inserted.len;
+        return n;
+    }
 };
 
 pub const TextDoc = struct {
@@ -73,6 +80,12 @@ pub const TextDoc = struct {
     splice_base: u64 = 0,
     /// The most steps undo keeps.
     max_undo: usize = 1000,
+    /// The most bytes undo keeps, the oldest steps dropped first (the
+    /// last is always kept): a step that replaced a whole 20 MB file keeps
+    /// 40 MB, so a thousand of them would hold 40 GB. Winc keeps 64 MiB.
+    max_undo_bytes: usize = 64 << 20,
+    /// What the undo steps keep now.
+    undo_bytes: usize = 0,
     /// Seconds within which typing joins the step before.
     group_seconds: f64 = 1,
 
@@ -177,12 +190,31 @@ pub const TextDoc = struct {
             }
         }
         clearSteps(d.gpa, &d.redo_steps);
-        if (d.undo_steps.items.len >= d.max_undo) {
-            d.undo_steps.items[0].deinit(d.gpa);
-            _ = d.undo_steps.orderedRemove(0);
-        }
+        if (d.undo_steps.items.len >= d.max_undo) d.dropOldest(d.undo_steps.items.len + 1 - d.max_undo);
         d.undo_steps.append(d.gpa, .{ .before = sel, .after = sel, .kind = kind, .time = time }) catch return;
         d.open = kind != .other;
+    }
+
+    /// Drops the `n` oldest steps of undo.
+    fn dropOldest(d: *TextDoc, n: usize) void {
+        const k = @min(n, d.undo_steps.items.len);
+        for (d.undo_steps.items[0..k]) |*st| {
+            d.undo_bytes -= st.bytes();
+            st.deinit(d.gpa);
+        }
+        d.undo_steps.replaceRangeAssumeCapacity(0, k, &.{});
+    }
+
+    /// Keeps undo within `max_undo_bytes`, the last step whatever it holds.
+    fn trimUndo(d: *TextDoc) void {
+        if (d.undo_bytes <= d.max_undo_bytes) return;
+        var over = d.undo_bytes - d.max_undo_bytes;
+        var n: usize = 0;
+        while (n + 1 < d.undo_steps.items.len and over > 0) : (n += 1) {
+            const b = d.undo_steps.items[n].bytes();
+            over -|= b;
+        }
+        if (n > 0) d.dropOldest(n);
     }
 
     /// Ends the step with the selection after it.
@@ -213,14 +245,18 @@ pub const TextDoc = struct {
                 if (grown) |g| {
                     @memcpy(g[last.inserted.len..], s);
                     last.inserted = g;
+                    d.undo_bytes += s.len;
                     d.apply(a, b, s);
+                    d.trimUndo();
                     return;
                 }
             }
         }
         const inserted = d.gpa.dupe(u8, s) catch @panic("OOM");
         step.changes.append(d.gpa, .{ .at = a, .removed = removed, .inserted = inserted }) catch @panic("OOM");
+        d.undo_bytes += removed.len + inserted.len;
         d.apply(a, b, s);
+        d.trimUndo();
     }
 
     /// Replaces [a, b) with `s` as one step of undo.
@@ -241,6 +277,7 @@ pub const TextDoc = struct {
         d.rope = .init(d.gpa, s);
         clearSteps(d.gpa, &d.undo_steps);
         clearSteps(d.gpa, &d.redo_steps);
+        d.undo_bytes = 0;
         d.open = false;
         d.version += 1;
         d.splice_base = d.spliceSeq() + 1;
@@ -265,6 +302,7 @@ pub const TextDoc = struct {
             d.apply(ch.at, ch.at + ch.inserted.len, ch.removed);
         }
         d.open = false;
+        d.undo_bytes -= step.bytes();
         d.redo_steps.append(d.gpa, step) catch step.deinit(d.gpa);
         return step.before;
     }
@@ -275,7 +313,12 @@ pub const TextDoc = struct {
         for (step.changes.items) |ch| d.apply(ch.at, ch.at + ch.removed.len, ch.inserted);
         d.open = false;
         var s = step;
-        d.undo_steps.append(d.gpa, s) catch s.deinit(d.gpa);
+        d.undo_steps.append(d.gpa, s) catch {
+            s.deinit(d.gpa);
+            return step.after;
+        };
+        d.undo_bytes += step.bytes();
+        d.trimUndo();
         return step.after;
     }
 };
@@ -329,4 +372,27 @@ test "splices say which lines each edit replaced" {
     d.reset("new");
     try testing.expect(d.splicesSince(seen + 2) == null);
     try testing.expectEqual(@as(usize, 0), d.splicesSince(d.spliceSeq()).?.len);
+}
+
+test "undo keeps at most its bytes, the oldest steps dropped first and the last always kept" {
+    var d = TextDoc.init(testing.allocator, "");
+    defer d.deinit();
+    d.max_undo_bytes = 100;
+    const big: [30]u8 = @splat('x');
+    for (0..10) |_| d.replace(d.len(), d.len(), &big);
+    // Three steps of 30 bytes fit in 100; the oldest seven went.
+    try testing.expectEqual(@as(usize, 3), d.undo_steps.items.len);
+    try testing.expectEqual(@as(usize, 90), d.undo_bytes);
+    for (0..3) |_| _ = d.undo();
+    try testing.expectEqual(@as(usize, 0), d.undo_bytes);
+    try testing.expectEqual(@as(usize, 210), d.len());
+    for (0..3) |_| _ = d.redo();
+    try testing.expectEqual(@as(usize, 90), d.undo_bytes);
+    // One step larger than the limit is still kept, alone.
+    const all: [200]u8 = @splat('y');
+    d.set(&all);
+    try testing.expectEqual(@as(usize, 1), d.undo_steps.items.len);
+    try testing.expectEqual(@as(usize, 500), d.undo_bytes);
+    _ = d.undo();
+    try testing.expectEqual(@as(usize, 300), d.len());
 }

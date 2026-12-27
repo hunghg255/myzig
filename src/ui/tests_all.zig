@@ -116,6 +116,7 @@ test {
     _ = @import("textarea_view.zig");
     _ = @import("damage_test.zig");
     _ = @import("tests_paint_cull.zig");
+    _ = @import("tests_paint_border.zig");
     _ = @import("tests_paint_glyphs.zig");
     _ = @import("tests_idle.zig");
     _ = @import("tests_text_shaping.zig");

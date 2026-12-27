@@ -40,9 +40,16 @@ when it exits.
     more than a slice's parsing (about a tenth of a millisecond).
   - A frame holds the lock only to copy the screen, and draws from the copy
     while the reader goes on.
-  - Past 4 KB of output between two frames, the view draws 30 frames a
-    second (`flood_hz`), and output events wait for the frame already asked
-    for. A key's echo draws at once.
+  - Past 4 KB of output between two frames for three frames in a row, the
+    view draws 30 frames a second (`flood_hz`), and output events wait for
+    the frame already asked for. A key's echo, and one redraw of a full
+    screen (an editor scrolling), draw at once.
+  - While a program holds synchronized output (mode 2026), the view keeps
+    the screen from before it, for 150 ms at most, so a half-drawn screen
+    never shows.
+  - A new size waits until it has held for 150 ms: a divider dragged does
+    not reflow the scrollback and have the program redraw at each frame.
+  - Input waiting for the program is kept to 16 MB, the rest dropped.
   - `zig build test -Doptimize=ReleaseFast -Dtest-filter=perf:` prints the
     view's frame times while output floods in, through a pty and from a
     thread.

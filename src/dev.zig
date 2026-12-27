@@ -9,6 +9,9 @@
 //!                            rectangles, states) as JSON, to the file or stdout, and exit;
 //!                            with --myzig-script, after the steps; with --myzig-snapshot too.
 //!                            In builds with the inspector (Debug, -Dinspector=true)
+//!   --myzig-times=FILE      with --myzig-snapshot: each frame's wall time (ms), with the
+//!                            script step it ran in, written as `step<TAB>ms` lines: a
+//!                            benchmark of the whole app, headless
 //!   --myzig-dark            with --myzig-snapshot: the dark appearance
 //!   --myzig-wait=SECONDS    with --myzig-snapshot: run the event loop that long first, so
 //!                            processes, timers and replies the app waits for arrive
@@ -27,6 +30,7 @@ pub const Flags = struct {
     /// Never set, and no room, without the inspector.
     tree: if (inspector) ?[]const u8 else ?noreturn = null,
     script: []const u8 = "",
+    times: ?[]const u8 = null,
     dark: bool = false,
     hidden: bool = false,
     eval: ?[]const u8 = null,
@@ -40,6 +44,7 @@ pub const Flags = struct {
             if (value(arg, "--myzig-generate=")) |v| f.generate_dir = try arena.dupe(u8, v);
             if (value(arg, "--myzig-snapshot=")) |v| f.snapshot = try arena.dupe(u8, v);
             if (value(arg, "--myzig-script=")) |v| f.script = try arena.dupe(u8, v);
+            if (value(arg, "--myzig-times=")) |v| f.times = try arena.dupe(u8, v);
             if (value(arg, "--myzig-eval=")) |v| f.eval = try arena.dupe(u8, v);
             if (value(arg, "--myzig-wait=")) |v| f.wait = std.fmt.parseFloat(f64, v) catch 0;
             // `--myzig-tree` (stdout) or `--myzig-tree=PATH`; without the
@@ -90,8 +95,12 @@ pub fn snapshot(app: anytype) !void {
                 return a.accelerator(sc);
             }
         }.f };
+        var times: ui.Tester.Times = .{ .io = app.io, .gpa = app.gpa };
+        defer times.deinit();
+        if (app.flags.times != null) t.times = &times;
         t.settle(2);
         try t.runScript(app.flags.script);
+        if (app.flags.times) |path| try writeTimes(app.io, &times, path);
         // Without the inspector, only a snapshot runs offscreen.
         if (!inspector or app.flags.snapshot != null) {
             const path = app.flags.snapshot.?;
@@ -104,6 +113,16 @@ pub fn snapshot(app: anytype) !void {
         return;
     }
     return error.NoNativeWindow;
+}
+
+/// The frames' times, a `step<TAB>ms` line each, into the file at `path`.
+fn writeTimes(io: std.Io, times: *const ui.Tester.Times, path: []const u8) !void {
+    var buf: [4096]u8 = undefined;
+    const file = try std.Io.Dir.cwd().createFile(io, path, .{});
+    defer file.close(io);
+    var out = file.writer(io, &buf);
+    for (times.rows.items) |r| try out.interface.print("{s}\t{d:.3}\n", .{ r.step, r.ms });
+    try out.interface.flush();
 }
 
 /// The tester's element tree as JSON, into the file at `path` ("": stdout).

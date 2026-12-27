@@ -38,6 +38,8 @@ Cách dùng native UI có trong [hướng dẫn native UI](ui/README.md). Render
 3. **Paint** (`ui/paint.zig`). Cây đã layout trở thành các **instance** của renderer, theo thứ tự vẽ.
    - Instance là nền, viền, bóng, dãy glyph, icon, ảnh, gradient, hiệu ứng và mốc layer.
    - Mỗi instance có vùng clip của nó, kể cả clip bo góc. Box nằm ngoài vùng clip bị loại.
+   - Box clip cắt các box con ở mép trong của viền, như CSS clip theo padding box. Bán kính của clip bo góc là bán kính của box trừ độ dày viền.
+   - Độ dày viền được làm tròn theo pixel của thiết bị, ít nhất một pixel, nên viền 1 point vẫn sắc nét ở 1.25x và 1.5x.
    - Box có transform vẽ cây con trong không gian riêng của nó (`paint_xf.zig`). Gradient, transform và hiệu ứng thêm các hàng dữ liệu phía sau các instance.
    - Box tương tác ghi lại hình chữ nhật nhìn thấy được (`hit.zig`), kèm phép ánh xạ ngược cho box có transform. Nhờ đó con trỏ khớp với những gì được vẽ.
    - Box nào có **ink** nằm hẳn ngoài vùng clip thì bị bỏ qua cùng mọi thứ bên trong, như Blink và Flutter bỏ qua những gì ngoài cull rect. Một trang nghìn hàng bị clip chỉ vẽ các hàng đang thấy.

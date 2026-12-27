@@ -276,6 +276,17 @@ keeps documents loses nothing.
 - A file that was deleted is `deleted`, and saving writes it again.
 - Saving, reverting and discarding remove a document's copy.
 
+An app that keeps its own documents (an editor's tabs) can use the same
+copies through `myzig.recovery.Store`:
+
+| Call | What it does |
+|---|---|
+| `Store.init(gpa, io, data, kind)` | the copies of one kind, in `<data>/Recovery/<kind>` |
+| `save(entry, bytes)` | writes a copy and its line in the index |
+| `remove(id)` | forgets a copy (saved, reverted, closed) |
+| `claim()` | the copies of sessions no instance holds |
+| `release(orphans, restored)` | removes the copies restored, keeps the others |
+
 ## Quitting
 
 - `notes.quit()` quits once the documents are taken care of.

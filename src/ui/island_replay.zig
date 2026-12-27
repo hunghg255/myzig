@@ -163,6 +163,6 @@ pub fn node(r: *Recs, p: *Painter, base: u32, index: u32, clip: types.Rect, opac
         if (p.rec) |rec| rec.node(rec.ctx, p, index, clip, opacity, false, first, false);
     } else r.items.items[rel].stamp = r.now;
     if (n.interactive and shown) c.next_hits.append(c.gpa, xf.hit(&p.sp, n.id, index, visible, false)) catch {};
-    paint.paintChildren(p, n, if (st.clip) visible else clip, opacity, false);
+    paint.paintChildren(p, n, if (st.clip) paint.padBox(st, rect).intersect(clip) else clip, opacity, false);
     return true;
 }

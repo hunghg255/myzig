@@ -65,6 +65,11 @@ shaping happens during layout; glyph atlases are read during paint.
      pictures, gradients, effects and layer marks.
    - Each has its clip, rounded clips included. Boxes outside their clip
      are culled.
+   - A clipping box clips its children inside its border, as CSS clips
+     to the padding box. The rounded clip's radius is the box's radius
+     less the border.
+   - A border's width is rounded to whole device pixels, at least one,
+     so a 1-point border stays sharp at 1.25x and 1.5x.
    - Transformed boxes draw their subtree in their own space
      (`paint_xf.zig`). Gradients, transforms and effects add rows of data
      after the instances.

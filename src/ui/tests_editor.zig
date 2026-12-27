@@ -299,3 +299,81 @@ test "lines wrap at a column, or at the edge where that is nearer" {
     t.frame();
     try testing.expectEqual(at_edge, s.ed.area.wrap.rowsOf(&s.ed.area.doc, 0));
 }
+
+// The states found a batch of lines at a time match those found line by
+// line, across lines longer than a batch (read alone) and comments that
+// open and close around them.
+test "the states of lines found in batches are those of line after line" {
+    const syntax = @import("editor/syntax.zig");
+    const hl = @import("markdown/highlight.zig");
+    const gpa = testing.allocator;
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(gpa);
+    for (0..3000) |i| {
+        switch (i % 700) {
+            5 => try buf.appendSlice(gpa, "let a = 1; /* opens"),
+            9 => try buf.appendNTimes(gpa, 'x', 300 << 10),
+            11 => try buf.appendSlice(gpa, "closes */ let s = `a"),
+            12 => try buf.appendSlice(gpa, "b` + 'c';"),
+            else => try buf.print(gpa, "const v{d} = \"{d}\"; // n", .{ i, i }),
+        }
+        try buf.append(gpa, '\n');
+    }
+    var doc = ui.TextDoc.init(gpa, buf.items);
+    defer doc.deinit();
+    var s: syntax.Syntax = .{};
+    defer s.deinit(gpa);
+    s.setLanguage(syntax.languageFor("a.ts"));
+    s.sync(gpa, &doc);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const last = doc.lineCount() - 1;
+    var frame: u64 = 0;
+    while (s.valid <= last) : (frame += 1) {
+        _ = arena.reset(.retain_capacity);
+        s.beginFrame(frame);
+        _ = s.spans(arena.allocator(), &doc, last, "x", true);
+        try testing.expect(frame < 100);
+    }
+    // Line by line, as it was.
+    var out: std.ArrayList(ui.Span) = .empty;
+    var st: hl.State = .none;
+    const colors = hl.Colors.of(true);
+    for (0..last) |i| {
+        _ = arena.reset(.retain_capacity);
+        out = .empty;
+        const l = doc.line(arena.allocator(), i);
+        st = hl.line(arena.allocator(), s.language.?, l[0..@min(l.len, syntax.max_tokenized)], st, 0, colors, &out);
+        try testing.expectEqual(st, s.starts.items[i + 1]);
+    }
+}
+
+test "finding ignoring case: at any byte of long lines, by the query's rarest letter" {
+    const gpa = testing.allocator;
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(gpa);
+    var prng: std.Random.DefaultPrng = .init(3);
+    const r = prng.random();
+    const pieces = [_][]const u8{ "the ", "THE ", "xyz", "Xy", "q", "\n", "e", "_", "tHeXyZ" };
+    for (0..2000) |_| try text.appendSlice(gpa, pieces[r.uintLessThan(usize, pieces.len)]);
+    var s: App = undefined;
+    var t: ui.Tester = undefined;
+    try setup(&t, &s, text.items, "a.txt");
+    defer t.deinit();
+    defer s.ed.deinit();
+    try testing.expect(t.shortcut(primary('f', false)));
+    for ([_][]const u8{ "thexyz", "E X", "q", "xyzq" }) |q| {
+        s.ed.find.query.set(q);
+        t.frame();
+        var want: usize = 0;
+        var i: usize = 0;
+        while (i + q.len <= text.items.len) : (i += 1) {
+            if (std.mem.indexOfScalar(u8, text.items[i .. i + q.len], '\n') != null) continue;
+            if (std.ascii.eqlIgnoreCase(text.items[i .. i + q.len], q)) {
+                want += 1;
+                i += q.len - 1;
+            }
+        }
+        try testing.expectEqual(want, s.ed.find.matches.items.len);
+    }
+}

@@ -156,6 +156,10 @@ file name (null when there is none).
 - After an edit, only the lines from it are tokenized again, until one
   starts in the state it started in before. And only as far as the lines
   shown.
+- A jump far into a long file finds the states of the lines before it a
+  frame's share at a time (4000 lines). Those lines are read in batches
+  and only their strings and comments are followed, not what their words
+  are, so a frame of it takes a few milliseconds.
 - Of a line longer than 20 000 bytes, the first 20 000 are colored and
   the rest is plain, as VS Code does.
 - A long line's colors are kept until the text changes. Long lines are

@@ -78,6 +78,23 @@ pub const Tester = struct {
     clipboard: std.ArrayList(u8) = .empty,
     /// The simulated clock, advanced by `dt` each frame.
     time: f64 = 0,
+    /// Each frame's wall time with the script step it ran in, when set
+    /// (`--myzig-times`): for benchmarks of a whole app, headless.
+    times: ?*Times = null,
+
+    pub const Times = struct {
+        io: std.Io,
+        gpa: std.mem.Allocator,
+        rows: std.ArrayList(Row) = .empty,
+        /// The step running, a slice of the script.
+        step: []const u8 = "",
+
+        pub const Row = struct { step: []const u8, ms: f64 };
+
+        pub fn deinit(tm: *Times) void {
+            tm.rows.deinit(tm.gpa);
+        }
+    };
 
     /// Initializes in place (the context points into the tester) and runs
     /// the first frame.
@@ -124,7 +141,15 @@ pub const Tester = struct {
     /// frame: a motion frame where tracks are all that moves
     /// (`frame_motion.zig`), checked against a full one in tests.
     pub fn tick(t: *Tester) void {
+        const tm = t.times orelse {
+            _ = frame_mod.run(&t.ctx, t.view, &t.text, &t.instances, t.size, t.scale, t.theme, t.dt, t.time);
+            t.time += t.dt;
+            return;
+        };
+        const t0 = std.Io.Clock.awake.now(tm.io).toNanoseconds();
         _ = frame_mod.run(&t.ctx, t.view, &t.text, &t.instances, t.size, t.scale, t.theme, t.dt, t.time);
+        const ns = std.Io.Clock.awake.now(tm.io).toNanoseconds() - t0;
+        tm.rows.append(tm.gpa, .{ .step = tm.step, .ms = @as(f64, @floatFromInt(ns)) / 1e6 }) catch {};
         t.time += t.dt;
     }
 
@@ -427,7 +452,7 @@ pub const Tester = struct {
 
     /// Runs a script of steps separated by `;`: `click:TEXT`, `rclick:TEXT`
     /// (the right button, as for a context menu; `X,Y` too), `visible:TEXT`
-    /// (fails unless the text shows whole within the window), `move:TEXT`,
+    /// (fails unless the text shows whole within the window), `move:TEXT` (or `X,Y`),
     /// `type:TEXT` (a character an event), `key:enter|backspace|tab|escape|left|right`,
     /// `shortcut:ctrl+shift+p` (cmd, ctrl, alt, shift, then a character or
     /// up, down, left, right, enter, tab, escape, f1 to f12),
@@ -442,6 +467,7 @@ pub const Tester = struct {
         while (steps.next()) |raw| {
             const step = std.mem.trim(u8, raw, " ");
             if (step.len == 0) continue;
+            if (t.times) |tm| tm.step = step;
             const colon = std.mem.indexOfScalar(u8, step, ':') orelse step.len;
             const op = step[0..colon];
             const arg = if (colon < step.len) step[colon + 1 ..] else "";
@@ -455,8 +481,9 @@ pub const Tester = struct {
                 if (r.x < 0 or r.y < 0 or r.x + r.w > t.size.w or r.y + r.h > t.size.h) return error.TextOutOfView;
                 continue;
             } else if (std.mem.eql(u8, op, "move")) {
-                const r = t.findText(arg) orelse return error.TextNotFound;
-                t.moveTo(r.x + r.w / 2, r.y + r.h / 2);
+                // A text, or a point (`X,Y`): over what a wheel step scrolls.
+                const p = try t.place(arg);
+                t.moveTo(p.x, p.y);
             } else if (std.mem.eql(u8, op, "type")) {
                 t.typeChars(arg);
             } else if (std.mem.eql(u8, op, "drag")) {

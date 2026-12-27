@@ -199,9 +199,12 @@ pub const H = struct {
     out: *std.ArrayList(Span),
     base: usize,
     colors: Colors,
+    /// Only the state the line leaves is wanted (`lineState`): no spans,
+    /// and words are not looked up.
+    state_only: bool = false,
 
     pub fn span(h: *H, a: usize, b: usize, color: Color, italic: bool) void {
-        if (b <= a) return;
+        if (b <= a or h.state_only) return;
         h.out.append(h.gpa, .{ .start = @intCast(h.base + a), .end = @intCast(h.base + b), .color = color, .italic = italic }) catch {};
     }
 };
@@ -213,6 +216,15 @@ pub fn line(gpa: std.mem.Allocator, lang: *const Language, s: []const u8, state_
         .code => @import("highlight_code.zig").line(&h, lang, s, state_in),
         else => @import("highlight_markup.zig").line(gpa, lang, s, state_in, base, colors, out),
     };
+}
+
+/// The state one line leaves, as `line` returns it, without its spans:
+/// what the code editor finds for the lines before those it shows. Of code
+/// only the strings and comments are followed, not what the words are.
+pub fn lineState(gpa: std.mem.Allocator, lang: *const Language, s: []const u8, state_in: State, colors: Colors, scratch: *std.ArrayList(Span)) State {
+    if (lang.mode != .code) return line(gpa, lang, s, state_in, 0, colors, scratch);
+    var h: H = .{ .gpa = gpa, .out = scratch, .base = 0, .colors = colors, .state_only = true };
+    return @import("highlight_code.zig").line(&h, lang, s, state_in);
 }
 
 /// Highlights `code`, a line at a time, from `state`; returns what its

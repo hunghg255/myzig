@@ -27,8 +27,15 @@ fn identChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c >= 0x80;
 }
 
+/// Whether `w` is one of `list`. Every identifier of a line is looked up
+/// in the language's keywords and constants (some 60 words), so the length
+/// and first byte are compared before the rest: a call of `mem.eql` for
+/// each word took most of the time of tokenizing a long file.
 fn contains(list: []const []const u8, w: []const u8) bool {
-    for (list) |k| if (std.mem.eql(u8, k, w)) return true;
+    if (w.len == 0) return false;
+    for (list) |k| {
+        if (k.len == w.len and k[0] == w[0] and std.mem.eql(u8, k[1..], w[1..])) return true;
+    }
     return false;
 }
 
@@ -169,7 +176,8 @@ const Lexer = struct {
 };
 
 fn lineCommentAt(m: []const u8, s: []const u8, i: usize, strict: bool) bool {
-    if (!std.mem.startsWith(u8, s[i..], m)) return false;
+    // The first byte first: this runs at every token of every line.
+    if (m.len == 0 or s[i] != m[0] or !std.mem.startsWith(u8, s[i..], m)) return false;
     if (m[0] == '#') return i == 0 or s[i - 1] == ' ' or s[i - 1] == '\t';
     // `x--` and `--flag` aren't comments.
     if (strict and m[0] == '-') {
@@ -328,7 +336,7 @@ fn lineAt(h: *H, lang: *const Language, s: []const u8, state_in: State, depth: u
             h.span(i, s.len, c.comment, true);
             return state;
         };
-        if (block) |b| if (std.mem.startsWith(u8, rest, b[0])) {
+        if (block) |b| if (b[0].len > 0 and ch == b[0][0] and std.mem.startsWith(u8, rest, b[0])) {
             const e = std.mem.indexOfPos(u8, s, i + b[0].len, b[1]) orelse {
                 h.span(i, s.len, c.comment, true);
                 return .comment;
@@ -337,7 +345,7 @@ fn lineAt(h: *H, lang: *const Language, s: []const u8, state_in: State, depth: u
             i = e + b[1].len;
             continue;
         };
-        if (lang.triple and (std.mem.startsWith(u8, rest, "\"\"\"") or std.mem.startsWith(u8, rest, "'''"))) {
+        if (lang.triple and (ch == '"' or ch == '\'') and (std.mem.startsWith(u8, rest, "\"\"\"") or std.mem.startsWith(u8, rest, "'''"))) {
             i = l.body(i, i + 3, rest[0..3], triple_escapes, triple_interp) orelse
                 return if (ch == '"') .triple_double else .triple_single;
             continue;
@@ -443,6 +451,11 @@ fn lineAt(h: *H, lang: *const Language, s: []const u8, state_in: State, depth: u
                     } else i = l.body(i, j + 1, q, !is_raw, interp) orelse s.len;
                     continue;
                 }
+            }
+            // What a word is doesn't change the state the line leaves.
+            if (h.state_only) {
+                i = j;
+                continue;
             }
             var k = j;
             while (k < s.len and s[k] == ' ') k += 1;

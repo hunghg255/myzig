@@ -139,6 +139,7 @@ Editor tô màu những gì view [Markdown](markdown.md) tô màu, theo phần m
 
 - Các dòng được tách token từng dòng một, từ state mà dòng đó bắt đầu: trong comment khối, trong chuỗi nhiều dòng. State được lưu theo từng dòng.
 - Sau một lần sửa, chỉ các dòng từ chỗ sửa trở đi được tách token lại, cho tới khi gặp dòng bắt đầu ở đúng state như trước. Và chỉ tới hết các dòng đang hiện.
+- Khi nhảy tới một chỗ xa trong file dài, editor tìm state của các dòng phía trước theo phần của mỗi frame (4000 dòng). Các dòng đó được đọc theo lô và chỉ cần theo dõi chuỗi và comment, không cần biết từ nào là gì, nên mỗi frame chỉ mất vài mili giây.
 - Dòng dài hơn 20 000 byte thì chỉ 20 000 byte đầu được tô màu, phần còn lại để nguyên, giống VS Code.
 - Màu của dòng dài được giữ cho tới khi chữ thay đổi. Dòng dài được layout dần theo ngân sách của mỗi frame, giống [text area](text-area.md).
 

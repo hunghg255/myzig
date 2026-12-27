@@ -165,7 +165,7 @@ defer px.deinit(std.testing.allocator);
 
 | Bước | Tác dụng |
 |---|---|
-| `click:TEXT`, `move:TEXT` | bấm hoặc hover vào giữa một đoạn chữ |
+| `click:TEXT`, `move:TEXT` | bấm hoặc hover vào giữa một đoạn chữ (`move:X,Y` hover một điểm, cho bước `wheel` sau nó) |
 | `visible:TEXT` | thất bại nếu đoạn chữ không hiện trọn trong cửa sổ (`move:` tìm được cả chữ nằm ngoài) |
 | `rclick:TEXT` | bấm chuột phải vào giữa đoạn chữ (hoặc `X,Y` tính bằng điểm), như để mở context menu |
 | `type:TEXT` | gõ chữ |
@@ -192,6 +192,7 @@ Mọi app tạo bằng `myzig.App` đều đọc các cờ sau (`src/dev.zig`):
 | `--myzig-snapshot=PNG` | render cửa sổ UI native đầu tiên offscreen ra PNG, rồi thoát |
 | `--myzig-script=STEPS` | đi kèm snapshot: chạy các bước trước, như `runScript` |
 | `--myzig-tree[=JSON]` | ghi [cây phần tử](#the-element-tree) của cửa sổ native đầu tiên ra file, hoặc ra stdout, rồi thoát; sau kịch bản |
+| `--myzig-times=FILE` | đi kèm snapshot: ghi thời gian thật của từng frame, mỗi dòng `STEP<TAB>MS`, kèm bước của kịch bản mà frame đó chạy trong (để trống với các frame trước kịch bản) |
 | `--myzig-dark` | đi kèm snapshot: giao diện tối |
 | `--myzig-wait=SECONDS` | đi kèm snapshot: chạy event loop chừng ấy thời gian trước, để process, timer và phản hồi mà app chờ kịp tới |
 | `--myzig-eval=JS` | chạy JavaScript trong mỗi trang khi DOM sẵn sàng; trang báo kết quả bằng `myzig.log()` và kết thúc bằng `myzig.window.close()` |
@@ -199,6 +200,10 @@ Mọi app tạo bằng `myzig.App` đều đọc các cờ sau (`src/dev.zig`):
 | `--myzig-generate=DIR` | ghi ra client sinh tự động (`myzig.js`, `myzig.d.ts`) rồi thoát |
 
 Snapshot, tree, eval hoặc generate đều ngầm hiểu là ẩn cửa sổ.
+
+`--myzig-times` biến cả app thành một benchmark: chạy nó trên một file lớn
+kèm kịch bản, rồi so các frame của một bước với một ngân sách. Một frame ở
+đây gồm dựng view, layout và paint; phần hiển thị trên GPU không tính vào.
 
 ```sh
 zig-out/bin/gallery --myzig-snapshot=/tmp/g.png --myzig-script="click:Tasks;type:Hi;key:enter"

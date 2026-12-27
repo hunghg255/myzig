@@ -179,7 +179,7 @@ frames until animations settle.
 
 | Step | What it does |
 |---|---|
-| `click:TEXT`, `move:TEXT` | clicks or hovers the middle of a text |
+| `click:TEXT`, `move:TEXT` | clicks or hovers the middle of a text (`move:X,Y` hovers a point, for a wheel step after it) |
 | `visible:TEXT` | fails unless the text shows whole within the window (`move:` finds it outside too) |
 | `rclick:TEXT` | right-clicks the middle of a text (or `X,Y` in points), as for its context menu |
 | `type:TEXT` | types text |
@@ -204,6 +204,7 @@ Every app made with `myzig.App` reads these flags (`src/dev.zig`):
 | `--myzig-snapshot=PNG` | renders the first window of native UI offscreen to PNG, and exits |
 | `--myzig-script=STEPS` | with a snapshot: steps run first, as `runScript` |
 | `--myzig-tree[=JSON]` | writes the first native window's [element tree](#the-element-tree) to the file, or to stdout, and exits; after the script |
+| `--myzig-times=FILE` | with a snapshot: writes each frame's wall time, a `STEP<TAB>MS` line each, with the script step it ran in (none for the frames before the script) |
 | `--myzig-dark` | with a snapshot: the dark appearance |
 | `--myzig-wait=SECONDS` | with a snapshot: runs the event loop that long first, so that processes, timers and replies the app waits for arrive |
 | `--myzig-eval=JS` | evaluates JavaScript in each page once its DOM is ready; pages report with `myzig.log()` and finish with `myzig.window.close()` |
@@ -211,6 +212,11 @@ Every app made with `myzig.App` reads these flags (`src/dev.zig`):
 | `--myzig-generate=DIR` | writes the generated client (`myzig.js`, `myzig.d.ts`) and exits |
 
 A snapshot, a tree, an evaluation or a generation implies hidden windows.
+
+`--myzig-times` makes a benchmark of a whole app: run it on a large file
+with a script, then hold the frames of a step to a budget. A frame there is
+the view built, laid out and painted; presenting it on the GPU is not in
+it.
 
 ```sh
 zig-out/bin/gallery --myzig-snapshot=/tmp/g.png --myzig-script="click:Tasks;type:Hi;key:enter"

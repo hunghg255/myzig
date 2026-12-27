@@ -22,6 +22,9 @@ pub const max_tokenized = 20_000;
 /// tokenizer catches up in the background.
 pub const lines_per_frame = 4000;
 pub const State = hl.State;
+/// The most lines and bytes read from the document at once to find states.
+const batch_lines = 512;
+const batch_bytes = 256 << 10;
 
 /// The language of a file, by its extension (or its name: a language's).
 pub fn languageFor(name: []const u8) ?*const Language {
@@ -121,29 +124,46 @@ pub const Syntax = struct {
     }
 
     /// Finds the states of the lines up to `line`, as far as the frame's
-    /// lines left to tokenize go.
+    /// lines left to tokenize go. The lines are read from the rope a batch
+    /// at a time (`batch_bytes`), not one by one: a line read alone walks
+    /// the rope three times and copies itself, which took most of the time
+    /// of a jump far into a long file.
     fn ensure(s: *Syntax, arena: std.mem.Allocator, doc: *const TextDoc, line: usize, colors: hl.Colors) void {
         const lang = s.language orelse return;
         const n = s.starts.items.len;
         var scratch: std.ArrayList(types.Span) = .empty;
-        while (s.valid <= line and s.valid < n) {
+        outer: while (s.valid <= line and s.valid < n) {
             if (s.left == 0) {
                 s.behind = true;
                 break;
             }
-            s.left -= 1;
-            const prev = s.valid - 1;
-            const str = doc.slice(arena, doc.lineStart(prev), @min(doc.lineEnd(prev), doc.lineStart(prev) + max_tokenized));
-            scratch.clearRetainingCapacity();
-            const st = hl.line(arena, lang, str, s.starts.items[prev], 0, colors, &scratch);
-            s.tokenized += 1;
-            const next = s.valid;
-            if (next >= s.resume_at and next < s.known and s.starts.items[next] == st) {
-                s.valid = s.known;
-                continue;
+            // Lines p0..p1 give the states of the lines after them.
+            const p0 = s.valid - 1;
+            const p1 = @min(@min(line, n - 1) - 1, p0 + @min(s.left, batch_lines) - 1);
+            const a = doc.lineStart(p0);
+            const b = @min(doc.lineEnd(p1), a + batch_bytes);
+            const chunk = doc.slice(arena, a, b);
+            var at: usize = 0;
+            var prev = p0;
+            while (prev <= p1) : (prev += 1) {
+                const nl = std.mem.indexOfScalarPos(u8, chunk, at, '\n');
+                // The batch cut this line (a long one): read it alone.
+                const whole = nl != null or prev == p1 and b == doc.lineEnd(p1);
+                const str = if (whole) chunk[at .. nl orelse chunk.len] else doc.slice(arena, doc.lineStart(prev), @min(doc.lineEnd(prev), doc.lineStart(prev) + max_tokenized));
+                s.left -= 1;
+                scratch.clearRetainingCapacity();
+                const st = hl.lineState(arena, lang, str[0..@min(str.len, max_tokenized)], s.starts.items[prev], colors, &scratch);
+                s.tokenized += 1;
+                const next = prev + 1;
+                if (next >= s.resume_at and next < s.known and s.starts.items[next] == st) {
+                    s.valid = s.known;
+                    continue :outer;
+                }
+                s.starts.items[next] = st;
+                s.valid = next + 1;
+                if (!whole) continue :outer;
+                at = (nl orelse chunk.len) + 1;
             }
-            s.starts.items[next] = st;
-            s.valid = next + 1;
         }
         if (s.valid > s.known) s.known = s.valid;
     }

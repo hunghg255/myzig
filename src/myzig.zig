@@ -158,6 +158,10 @@ pub const Autosave = @import("documents.zig").Autosave;
 pub const DocumentHost = @import("document_app.zig").AppHost(App, Window, plat.dialog, plat.menu);
 /// Watching a file for other apps' changes.
 pub const file_watch = @import("file_watch.zig");
+/// Recovery copies of unsaved documents, for apps that keep their own
+/// (an editor's tabs): `recovery.Store` writes them in a locked session
+/// and claims a crashed instance's at the next launch. `Documents` uses it.
+pub const recovery = @import("document_recovery.zig");
 /// Sound: WAV decoded or streamed, players, mixing, the system's output.
 pub const audio = @import("audio/audio.zig");
 /// Data that drags carry: items in typed formats, effects.
